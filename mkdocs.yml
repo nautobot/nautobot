@@ -12,7 +12,6 @@ copyright: "Copyright &copy; The Authors"
 use_directory_urls: false
 strict: true
 theme:
-  name: "material"
   navigation_depth: 4
   custom_dir: "nautobot/docs/assets/overrides"
   hljs_languages:
@@ -52,6 +51,7 @@ theme:
       toggle:
         icon: "material/weather-night"
         name: "Switch to light mode"
+  variant: "classic"
 
 # The animated *.gif files in nautobot/docs/media are only used in the README.
 # Since their file size is quite large, we exclude them from the built docs.
@@ -117,16 +117,39 @@ markdown_extensions:
 
 plugins:
   - "search"
-  - "gen-files":
-      scripts:
-        - nautobot/docs/generate_code_reference_pages.py
   - "glightbox":
       manual: true # See https://blueswen.github.io/mkdocs-glightbox/flexibility/enable-by-image-or-page/
   - "macros":
-      module_name: "nautobot/docs/macros"
       on_error_fail: true
       on_undefined: "strict"
       render_by_default: false # Only enable macros and Jinja2 rendering on specific pages
+  - "api-autonav":
+      modules:
+        - "nautobot/"
+      exclude:
+        - "nautobot.circuits"
+        - "nautobot.cloud"
+        - "nautobot.core"
+        - "nautobot.data_validation"
+        - "nautobot.dcim"
+        - "nautobot.extras"
+        - "nautobot.generate_secret_key"
+        - "nautobot.ipam"
+        - "nautobot.load_balancers"
+        - "nautobot.playwright"
+        - "nautobot.tenancy"
+        - "nautobot.users"
+        - "nautobot.virtualization"
+        - "nautobot.vpn"
+        - "nautobot.wireless"
+      module_options:
+        "nautobot$":
+          members: false
+      nav_section_title: "Code Reference"
+      nav_item_prefix: ""
+      api_root_uri: "code-reference/"
+      on_implicit_namespace_package: "skip"
+      show_full_namespace: true
   - "section-index"
   - "mkdocstrings":
       default_handler: "python"
@@ -690,33 +713,7 @@ nav:
               - Object Detail & List Views: "development/apps/api/ui-extensions/object-views.md"
               - User Facing Messages: "development/apps/api/ui-extensions/user-facing-messages.md"
           - Testing: "development/apps/api/testing.md"
-          - Code Reference:
-              - nautobot.apps: "code-reference/nautobot/apps/__init__.md"
-              - nautobot.apps.admin: "code-reference/nautobot/apps/admin.md"
-              - nautobot.apps.api: "code-reference/nautobot/apps/api.md"
-              - nautobot.apps.change_logging: "code-reference/nautobot/apps/change_logging.md"
-              - nautobot.apps.choices: "code-reference/nautobot/apps/choices.md"
-              - nautobot.apps.config: "code-reference/nautobot/apps/config.md"
-              - nautobot.apps.constants: "code-reference/nautobot/apps/constants.md"
-              - nautobot.apps.datasources: "code-reference/nautobot/apps/datasources.md"
-              - nautobot.apps.dcim: "code-reference/nautobot/apps/dcim.md"
-              - nautobot.apps.events: "code-reference/nautobot/apps/events.md"
-              - nautobot.apps.exceptions: "code-reference/nautobot/apps/exceptions.md"
-              - nautobot.apps.factory: "code-reference/nautobot/apps/factory.md"
-              - nautobot.apps.filters: "code-reference/nautobot/apps/filters.md"
-              - nautobot.apps.forms: "code-reference/nautobot/apps/forms.md"
-              - nautobot.apps.graphql: "code-reference/nautobot/apps/graphql.md"
-              - nautobot.apps.jobs: "code-reference/nautobot/apps/jobs.md"
-              - nautobot.apps.models: "code-reference/nautobot/apps/models.md"
-              - nautobot.apps.querysets: "code-reference/nautobot/apps/querysets.md"
-              - nautobot.apps.secrets: "code-reference/nautobot/apps/secrets.md"
-              - nautobot.apps.tables: "code-reference/nautobot/apps/tables.md"
-              - nautobot.apps.templatetags: "code-reference/nautobot/apps/templatetags.md"
-              - nautobot.apps.testing: "code-reference/nautobot/apps/testing.md"
-              - nautobot.apps.ui: "code-reference/nautobot/apps/ui.md"
-              - nautobot.apps.urls: "code-reference/nautobot/apps/urls.md"
-              - nautobot.apps.utils: "code-reference/nautobot/apps/utils.md"
-              - nautobot.apps.views: "code-reference/nautobot/apps/views.md"
+          - Code Reference
           - Migration Guides:
               - From Nautobot v1 to v2:
                   - Overview: "development/apps/migration/from-v1/overview.md"

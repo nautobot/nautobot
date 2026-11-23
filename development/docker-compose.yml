@@ -85,11 +85,11 @@ services:
         - "4444:4444"
         - "15900:5900"
     shm_size: 2g
-  mkdocs:
+  zensical:
     profiles:
-      - mkdocs
+      - zensical
     image: "local/nautobot-dev:local-${NAUTOBOT_VER}-py${PYTHON_VER}"
-    entrypoint: "mkdocs serve --livereload -a '0.0.0.0:8001'"
+    entrypoint: "zensical serve --dev-addr '0.0.0.0:8001'"
     healthcheck:
       disable: true
     tty: true

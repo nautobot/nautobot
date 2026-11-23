@@ -1,5 +1,7 @@
 ---
 render_macros: true
+include_yaml:
+  "searchable_fields": "nautobot/core/searchable_fields.yaml"
 ---
 
 # Searchable Fields by Model
