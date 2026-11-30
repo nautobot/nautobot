@@ -96,13 +96,16 @@ class DetailPage(BasePage):
         return self.panel(title, within=self._tab_pane(tab_id))
 
     def expect_tab_panel_to_contain(self, tab_id, title, text):
-        """Assert (auto-retrying) that exactly one panel titled *title* in tab *tab_id* shows *text*, and that the panel is visible."""
-        expect(self._tab_panel(tab_id, title).filter(has_text=text)).to_be_visible()
+        """Assert (auto-retrying) that tab *tab_id* has exactly one visible panel titled *title* and that the panel contains *text*."""
+        panel = self._tab_panel(tab_id, title)
+        expect(panel).to_be_visible()
+        expect(panel).to_contain_text(text)
 
     def expect_no_tab_panel_to_contain(self, tab_id, title, text):
-        """Assert (auto-retrying) that the tab *tab_id* exists and no panel titled *title* in it shows *text*, even as hidden text."""
-        expect(self._tab_pane(tab_id)).to_have_count(1)
-        expect(self._tab_panel(tab_id, title).filter(has_text=text)).to_have_count(0)
+        """Assert (auto-retrying) that tab *tab_id* has exactly one panel titled *title* and that the panel does not contain *text*, even as hidden text."""
+        panel = self._tab_panel(tab_id, title)
+        expect(panel).to_have_count(1)
+        expect(panel).not_to_contain_text(text)
 
     # -------------------------------------------------------------------------
     # Relationships panel
