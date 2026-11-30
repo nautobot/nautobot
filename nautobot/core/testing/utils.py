@@ -128,12 +128,13 @@ def create_test_user(username="testuser", permissions=None):
 
 def create_test_device(name=None, location_name=None, test_uuid=None):
     """
-    Create a Device, and the LocationType, Location, Role, Manufacturer and DeviceType it needs if they do not exist.
+    Create a Device, and the LocationType, Location, Role, Manufacturer and DeviceType that it needs if they do not exist.
 
     Args:
         name (str): Device name. Defaults to a name that includes `test_uuid`.
         location_name (str): Location name. Defaults to a name that includes `test_uuid`.
-        test_uuid (str): Suffix for the generated object names. Defaults to a new UUID, so repeated calls do not collide.
+        test_uuid (str): Suffix for the default object names. Defaults to a new UUID, so that repeated calls create
+            separate objects. Every call uses the same Role, named "Device Role".
 
     Returns:
         (Device): The new device.
