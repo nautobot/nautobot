@@ -27,6 +27,7 @@ theme:
     - "content.code.copy"
     - "content.tabs.link"
     - "navigation.footer"
+    - "navigation.prune"
     - "navigation.tabs"
     - "navigation.tabs.sticky"
     - "navigation.tracking"
