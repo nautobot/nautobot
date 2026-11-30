@@ -2467,7 +2467,21 @@ class JobModelTest(ModelTestCases.BaseModelTestCase):
     def test_latest_result(self):
         self.assertEqual(self.local_job.latest_result, self.local_job.job_results.only("status").first())
         self.assertEqual(self.app_job.latest_result, self.app_job.job_results.only("status").first())
-        # TODO(Glenn): create some JobResults and test that this works correctly for them as well.
+
+    def test_latest_result_returns_most_recent_job_result(self):
+        older = JobResult.objects.create(job_model=self.local_job, name=self.local_job.name)
+        newer = JobResult.objects.create(job_model=self.local_job, name=self.local_job.name)
+        JobResult.objects.filter(pk=older.pk).update(date_created=now() - timedelta(days=1))
+        JobResult.objects.filter(pk=newer.pk).update(date_created=now())
+        job = JobModel.objects.get(pk=self.local_job.pk)
+        self.assertEqual(job.latest_result.pk, newer.pk)
+
+    def test_latest_result_without_job_results_queries_once(self):
+        self.local_job.job_results.all().delete()
+        job = JobModel.objects.get(pk=self.local_job.pk)
+        with self.assertNumQueries(1):
+            self.assertIsNone(job.latest_result)
+            self.assertIsNone(job.latest_result)
 
     def test_defaults(self):
         """Verify that defaults for discovered JobModel instances are as expected."""
