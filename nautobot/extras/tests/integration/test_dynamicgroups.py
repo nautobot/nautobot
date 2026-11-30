@@ -4,12 +4,11 @@ from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 from selenium.webdriver.common.keys import Keys
 
+from nautobot.core.testing import create_test_device
 from nautobot.core.testing.integration import ObjectsListMixin, SeleniumTestCase
 from nautobot.dcim.models import Controller, Device
 from nautobot.extras.choices import DynamicGroupTypeChoices
 from nautobot.extras.models import DynamicGroup
-
-from . import create_test_device
 
 
 class DynamicGroupTestCase(SeleniumTestCase, ObjectsListMixin):

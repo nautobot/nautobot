@@ -3,11 +3,11 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions
 from selenium.webdriver.support.ui import WebDriverWait
 
+from nautobot.core.testing import create_test_device
 from nautobot.core.testing.integration import SeleniumTestCase
 from nautobot.dcim.choices import InterfaceTypeChoices
 from nautobot.dcim.models import Cable, CableType, Interface
 from nautobot.extras.models import Status
-from nautobot.extras.tests.integration import create_test_device
 
 
 class BreakoutCablesTestCase(SeleniumTestCase):

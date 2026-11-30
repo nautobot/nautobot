@@ -12,6 +12,7 @@ from nautobot.core.testing.filters import FilterTestCases
 from nautobot.core.testing.mixins import NautobotTestCaseMixin, NautobotTestClient
 from nautobot.core.testing.utils import (
     AssertNoRepeatedQueries,
+    create_test_device,
     create_test_user,
     disable_warnings,
     extract_form_failures,
@@ -36,6 +37,7 @@ __all__ = (
     "TestCase",
     "ViewTestCases",
     "create_job_result_and_run_job",
+    "create_test_device",
     "create_test_user",
     "disable_warnings",
     "extract_form_failures",

@@ -5,9 +5,11 @@ import random
 import re
 import string
 import unittest
+import uuid
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import FieldDoesNotExist
 from django.db import connection
 from django.db.models import Q
@@ -23,6 +25,8 @@ from nautobot.core.models.sensitive_fields import (
     WITHHELD_ATTR,
 )
 from nautobot.core.templatetags.helpers import bettertitle
+from nautobot.dcim.models import Device, DeviceType, Location, LocationType, Manufacturer
+from nautobot.extras.models import Role, Status
 
 # Use the proper swappable User model
 User = get_user_model()
@@ -120,6 +124,57 @@ def create_test_user(username="testuser", permissions=None):
         user.user_permissions.add(perm)
 
     return user
+
+
+def create_test_device(name=None, location_name=None, test_uuid=None):
+    """
+    Create a Device, and the LocationType, Location, Role, Manufacturer and DeviceType it needs if they do not exist.
+
+    Args:
+        name (str): Device name. Defaults to a name that includes `test_uuid`.
+        location_name (str): Location name. Defaults to a name that includes `test_uuid`.
+        test_uuid (str): Suffix for the generated object names. Defaults to a new UUID, so repeated calls do not collide.
+
+    Returns:
+        (Device): The new device.
+    """
+    if not test_uuid:
+        test_uuid = str(uuid.uuid4())
+    if not name:
+        name = f"Test Device {test_uuid}"
+    if not location_name:
+        location_name = f"Test Location {test_uuid}"
+
+    location_type, location_type_created = LocationType.objects.get_or_create(name=f"Test Location Type {test_uuid}")
+    if location_type_created:
+        location_type.content_types.add(ContentType.objects.get_for_model(Device))
+        location_type.save()
+
+    location_status = Status.objects.get_for_model(Location).first()
+    location, _ = Location.objects.get_or_create(
+        name=location_name,
+        status=location_status,
+        location_type=location_type,
+    )
+
+    device_role, device_role_created = Role.objects.get_or_create(name="Device Role")
+    if device_role_created:
+        device_role.content_types.add(ContentType.objects.get_for_model(Device))
+        device_role.save()
+
+    manufacturer, _ = Manufacturer.objects.get_or_create(
+        name=f"Test Manufacturer {test_uuid}",
+    )
+
+    device_type, _ = DeviceType.objects.get_or_create(manufacturer=manufacturer, model=f"Test Model {test_uuid}")
+
+    return Device.objects.create(
+        name=name,
+        role=device_role,
+        device_type=device_type,
+        location=location,
+        status=location_status,
+    )
 
 
 def extract_form_failures(content):

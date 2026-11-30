@@ -1,6 +1,6 @@
 from unittest import TestCase as UnitTestTestCase
 
-from nautobot.core.testing import AssertNoRepeatedQueries
+from nautobot.core.testing import AssertNoRepeatedQueries, create_test_device, TestCase
 
 
 class NormalizeSQLTestCase(UnitTestTestCase):
@@ -210,3 +210,19 @@ class AssertNoRepeatedQueriesContextManagerTestCase(UnitTestTestCase):
         error_msg = str(cm.exception)
         # high_count (20x) should appear before low_count (6x)
         self.assertLess(error_msg.index("[20x]"), error_msg.index("[6x]"))
+
+
+class CreateTestDeviceTestCase(TestCase):
+    """Tests for `create_test_device`."""
+
+    def test_repeated_calls_create_separate_devices(self):
+        first = create_test_device()
+        second = create_test_device()
+        self.assertNotEqual(first.name, second.name)
+        self.assertNotEqual(first.location, second.location)
+        self.assertNotEqual(first.device_type, second.device_type)
+
+    def test_uses_the_given_names(self):
+        device = create_test_device(name="Device A", location_name="Location A")
+        self.assertEqual(device.name, "Device A")
+        self.assertEqual(device.location.name, "Location A")

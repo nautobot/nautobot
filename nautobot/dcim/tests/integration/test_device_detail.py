@@ -3,11 +3,11 @@ from unittest import mock
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
+from nautobot.core.testing import create_test_device
 from nautobot.core.testing.integration import CollapseAllButtonTestCase, SeleniumTestCase
 from nautobot.core.ui.object_detail import Button, Panel
 from nautobot.dcim.models import Device
 from nautobot.extras.models import ComputedField, CustomField
-from nautobot.extras.tests.integration import create_test_device
 
 
 class DeviceDetailTestCase(SeleniumTestCase):

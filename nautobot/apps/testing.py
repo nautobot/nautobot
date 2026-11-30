@@ -17,6 +17,7 @@ from nautobot.core.testing.mixins import NautobotTestCaseMixin, NautobotTestClie
 from nautobot.core.testing.models import ModelTestCases
 from nautobot.core.testing.schema import OpenAPISchemaTestCases
 from nautobot.core.testing.utils import (
+    create_test_device,
     create_test_user,
     disable_warnings,
     extract_form_failures,
@@ -87,6 +88,7 @@ __all__ = (
     "TransactionTestCase",
     "ViewTestCases",
     "create_job_result_and_run_job",
+    "create_test_device",
     "create_test_user",
     "disable_warnings",
     "extract_form_failures",

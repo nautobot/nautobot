@@ -5,12 +5,12 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.support import expected_conditions
 from selenium.webdriver.support.ui import WebDriverWait
 
+from nautobot.core.testing import create_test_device
 from nautobot.core.testing.integration import (
     BulkOperationsTestCases,
     SeleniumTestCase,
 )
 from nautobot.dcim.models import Controller, Device
-from nautobot.extras.tests.integration import create_test_device
 
 
 class DeviceBulkOperationsTestCase(BulkOperationsTestCases.BulkOperationsTestCase):

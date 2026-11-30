@@ -2,11 +2,10 @@ from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 from selenium.webdriver.common.keys import Keys
 
+from nautobot.core.testing import create_test_device
 from nautobot.core.testing.integration import ObjectDetailsMixin, SeleniumTestCase
 from nautobot.dcim.models import Device
 from nautobot.extras.models import CustomField, CustomFieldChoice
-
-from . import create_test_device
 
 
 class CustomFieldTestCase(SeleniumTestCase, ObjectDetailsMixin):

@@ -1,12 +1,11 @@
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 
+from nautobot.core.testing import create_test_device
 from nautobot.core.testing.integration import ObjectDetailsMixin, SeleniumTestCase
 from nautobot.dcim.models import Device, PowerPanel
 from nautobot.extras.choices import RelationshipTypeChoices
 from nautobot.extras.models import Relationship, RelationshipAssociation
-
-from . import create_test_device
 
 
 class RelationshipsTestCase(SeleniumTestCase, ObjectDetailsMixin):
