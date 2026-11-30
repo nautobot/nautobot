@@ -14,14 +14,25 @@ BLOCKING_ON_DELETE = (PROTECT, RESTRICT, DO_NOTHING)
 
 class RelationsOfConcern(NamedTuple):
     """
-    The relations that `find_relations_of_concern` found, each a list sorted by lookup.
+    The relations that matter when deleting records of a "base" model, each a list sorted by lookup path.
 
-    `blocking`, `cascading` and `followed` contain `(lookup, related_model)` pairs, where `lookup` is a lookup path
-    from the searched model and `related_model` is the model at its end.
+    Each of `blocking`, `cascading`, and `followed` is a list of `(lookup_path, related_model)` pairs, where
+    `lookup_path` is a QuerySet lookup path from the base model to records of type `related_model`.
 
-    `hidden_blocking` contains `(lookup, field)` pairs for foreign keys that have no reverse lookup, because they are
-    declared with a `related_name` ending in `+`. `lookup` reaches the referenced records from the searched model, or
-    is empty when they are the searched model's own records, and `field` is the foreign key that references them.
+    - `blocking`: if any record exists at the end of one of these paths, the base-model record must not be deleted.
+      These are relations with `on_delete` set to `PROTECT`, `RESTRICT` or `DO_NOTHING`, and cascades that loop back
+      to a model already being searched, whose deeper records cannot be checked.
+    - `cascading`: records at the end of these paths would be deleted along with the base-model record, and the
+      caller has not accepted that. These are `CASCADE` relations, when `force_cascade_delete` is off, to models
+      that are not pre-approved.
+    - `followed`: records at the end of these paths would be deleted along with the base-model record, and the
+      caller has accepted that. These are relations to a pre-approved model, whatever their `on_delete`, and, with
+      `force_cascade_delete`, every `CASCADE` relation. The search continues through them.
+
+    `hidden_blocking` is a list of `(partial_lookup_path, fk_field)` pairs, describing foreign keys that have no
+    reverse lookup, because they were declared with a `related_name` ending in `+`. `partial_lookup_path` (which may
+    be an empty string) is the lookup path from the base model to the records that `fk_field` references, and
+    `fk_field` is the foreign key with no reverse lookup.
     """
 
     blocking: list
@@ -32,21 +43,27 @@ class RelationsOfConcern(NamedTuple):
 
 def _get_reverse_relations(model):
     """
-    List the relations of `model` affected by a delete operation.
+    List the relations through which deleting a `model` record affects records of other models.
 
     Returns:
-        (list): `(lookup, related_model, on_delete)` triples, where `lookup` reaches the related records from `model`.
+        (list): A list of `(lookup_path, related_model, on_delete)` triples. `lookup_path` is the QuerySet lookup path
+            from `model` to reach `related_model` instances, and `on_delete` is the behavior applied to those
+            `related_model` records when a `model` record is deleted (`PROTECT`, `CASCADE`, etc.).
     """
-    # A ManyToManyRel has no `on_delete`; deleting a record deletes only its rows in the through table. A custom
-    # through model is listed here as a separate model, through its ForeignKey to `model`.
-    # A GenericRel is the reverse side of a GenericRelation on another model that points at `model`, for example
-    # `ObjectMetadata` gets one for every model's `associated_object_metadata`. Django gives it `DO_NOTHING`, but
-    # deleting a `model` record leaves the other model's records alone, so it is not a concern.
     # TODO: Handle DB_CASCADE and the other database-level `on_delete` options when Nautobot adopts Django 6.1.
     reverse_relations = [
         (relation.field.related_query_name(), relation.related_model, relation.on_delete)
         for relation in model._meta.related_objects
-        if relation.on_delete is not None and not isinstance(relation, GenericRel)
+        # A ManyToManyRel has no `on_delete`, so many-to-many relations are excluded. With an automatically
+        # created through table, deleting a record deletes only its rows there. A declared `through` model
+        # has its own ForeignKey to `model`, which is listed separately in `related_objects` with its own
+        # `on_delete`, so it is included through that ForeignKey.
+        if relation.on_delete is not None
+        # A GenericRel is the reverse side of a `GenericRelation` that points to `model`, for example
+        # `ObjectMetadata` gets a GenericRel for every model's `associated_object_metadata` GenericRelation.
+        # Django gives it `on_delete=DO_NOTHING`, but no database foreign key backs it, and deleting a `model`
+        # record leaves the records of the model that declares the GenericRelation unchanged.
+        and not isinstance(relation, GenericRel)
     ]
     # Deleting a record also deletes the records that a GenericRelation on its model points to.
     reverse_relations += [
@@ -63,7 +80,9 @@ def _get_hidden_foreign_keys(model):
 
     `_meta.related_objects` leaves out a relation whose `related_name` ends in `+`, but Django still applies its
     `on_delete` when a `model` record is deleted. No lookup path can include such a relation, so every `on_delete`
-    other than the `SET...` options is a concern. The foreign keys of an automatically created many-to-many through table are left out,
+    other than the `SET...` options is a concern.
+
+    The foreign keys of an automatically created many-to-many through table are left out,
     because deleting a record deletes only its rows there.
 
     Returns:
@@ -82,22 +101,25 @@ def _get_hidden_foreign_keys(model):
 
 def find_relations_of_concern(model, preapproved_models_that_can_be_deleted=(), force_cascade_delete=False):
     """
-    Find the reverse model relations that would fail or be deleted as a result of deleting the provided `model`
+    Find the reverse model relations that would fail or be deleted as a result of deleting the provided `model`.
 
     The search continues through every relation that a deletion cascades through, so that it finds a relation several
     steps away from `model` as well as one that points at `model` directly. Each relation is reported as a
     lookup path from `model`, such as `job_log_entries__example_models`.
 
-    - A relation with `on_delete` set to `PROTECT`, `RESTRICT` or `DO_NOTHING` is reported as blocking. A
+    - A relation with `on_delete` set to `PROTECT`, `RESTRICT` or `DO_NOTHING` is reported as `blocking`. A
       referenced record cannot be deleted, or deleting it would leave the referencing record pointing at a row
-      that no longer exists. `RESTRICT` is treated as blocking even where Django would allow the deletion, which is
+      that no longer exists. `RESTRICT` is treated as `blocking` even where Django would allow the deletion, which is
       when the referencing record is deleted by the same cascade.
-    - A relation with `on_delete=CASCADE`, or a `GenericRelation`, is reported as cascading, because deleting a
-      referenced record also deletes the referencing records. With `force_cascade_delete` the search continues
-      past it instead, to find any blocking relation on the records that the cascade would delete.
-    - A cascade that returns to a model whose relations are already being searched is reported as blocking. A
+    - A relation with `on_delete=CASCADE`, or a `GenericRelation`, is reported as `cascading`, because deleting a
+      referenced record also deletes the referencing records. With `force_cascade_delete`, it is reported as
+      `followed` instead, and the search continues past it to find any blocking relation on the records that the
+      cascade would delete.
+    - A relation to a model in `preapproved_models_that_can_be_deleted` is reported as `followed`, whatever its
+      `on_delete`, and the search continues past it in the same way.
+    - A cascade that returns to a model whose relations are already being searched is reported as `blocking`. A
       lookup path cannot repeat the cycle to every depth, so the records deeper in the cycle cannot be checked.
-    - A foreign key with no reverse lookup, because its `related_name` ends in `+`, is reported in `hidden_blocking`
+    - A foreign key with no reverse lookup, because its `related_name` ends in `+`, is reported as `hidden_blocking`
       unless its `on_delete` is one of the `SET...` options. No lookup path can include it, so the records that
       reference through it cannot be checked.
     - A relation with `on_delete` set to `SET_NULL`, `SET_DEFAULT` or `SET(...)`, or a many-to-many relation, is
@@ -105,16 +127,14 @@ def find_relations_of_concern(model, preapproved_models_that_can_be_deleted=(), 
 
     Args:
         model (Model): The model whose records are to be deleted.
-        preapproved_models_that_can_be_deleted (tuple): Models whose records referencing `model` the caller
-            deletes itself before it deletes the `model` records, whatever their `on_delete`. Their own relations
-            are still searched. This applies only to relations that point at `model` directly, because only those
-            records are deleted by the caller.
+        preapproved_models_that_can_be_deleted (iterable): Models that reference `model` directly via a ForeignKey or a
+            GenericForeignKey, but which are either acceptable to automatically cascade-delete (if applicable) or
+            which will be handled in some other way by the caller, such that their presence does not need to block
+            deletion of `model` records. These models' own descendant relations are still searched as described above.
         force_cascade_delete (bool): Whether the caller accepts the deletion of records reached by a cascade.
 
     Returns:
-        (RelationsOfConcern): The relations found. `followed` contains the relations that the search continued
-            through, which are the relations to a preapproved model and, with `force_cascade_delete`, every cascading
-            relation. Their records are deleted along with the `model` records.
+        (RelationsOfConcern): The relations found; see `RelationsOfConcern`.
     """
     # Many models are reached by more than one path. For example, every `BaseModel` has GenericRelations to
     # `ObjectMetadata` and `DataCompliance`, which are `BaseModel`s too. Each model's relations are therefore
@@ -223,10 +243,9 @@ def exclude_records_whose_relations_block_deletion(
 
     Args:
         queryset (QuerySet): The records being considered for deletion.
-        model (Model): The model the queryset selects from.
-        preapproved_models_that_can_be_deleted (tuple): Models whose records referencing `model` the caller
-            deletes itself before it deletes the `model` records.
-        force_cascade_delete (bool): Whether the caller accepts the deletion of records reached by a cascade.
+        model (Model): The model the `queryset` selects from.
+        preapproved_models_that_can_be_deleted (iterable): See `find_relations_of_concern`.
+        force_cascade_delete (bool): See `find_relations_of_concern`.
         logger (Logger): The job logger that the skipped records are reported to.
 
     Returns:
@@ -289,16 +308,18 @@ def exclude_records_whose_dependents_the_user_cannot_delete(
     Remove from a queryset the records whose deletion would delete records that the user may not delete.
 
     Deleting a record deletes the records that cascade from it, whatever the user's permissions on them. A user who
-    may delete a record, but not everything that is deleted with it, would otherwise delete those records too. The
-    records that are checked are those reached through the `followed` relations that `find_relations_of_concern`
-    returns for the same arguments. A model whose queryset has no
-    `restrict()` method is not permission-checked, so its records count as permitted. The number of records skipped
-    for each relation is logged.
+    may delete a record, but lacks permission to delete everything else that would be deleted with it, must not be
+    permitted to delete that record, so this function excludes such records.
+
+    The records checked are those reached through the `followed` relations that
+    `find_relations_of_concern(model, preapproved_models_that_can_be_deleted, force_cascade_delete)` returns.
+
+    The number of records thus skipped for each relation is logged.
 
     Args:
         queryset (QuerySet): The records being considered for deletion.
-        model (Model): The model the queryset selects from.
-        preapproved_models_that_can_be_deleted (tuple): See `find_relations_of_concern`.
+        model (Model): The model the `queryset` selects from.
+        preapproved_models_that_can_be_deleted (iterable): See `find_relations_of_concern`.
         force_cascade_delete (bool): See `find_relations_of_concern`.
         user (User): The user whose permissions are checked.
         logger (Logger): The job logger that the skipped records are reported to.
