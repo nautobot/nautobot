@@ -32,7 +32,7 @@ class RelationsOfConcern(NamedTuple):
 
 def _get_reverse_relations(model):
     """
-    List the relations through which deleting a `model` record affects other records.
+    List the relations of `model` affected by a delete operation.
 
     Returns:
         (list): `(lookup, related_model, on_delete)` triples, where `lookup` reaches the related records from `model`.
@@ -82,7 +82,7 @@ def _get_hidden_foreign_keys(model):
 
 def find_relations_of_concern(model, preapproved_models_that_can_be_deleted=(), force_cascade_delete=False):
     """
-    Find the reverse relations through which deleting `model` records would fail or would delete other records.
+    Find the reverse model relations that would fail or be deleted as a result of deleting the provided `model`
 
     The search continues through every relation that a deletion cascades through, so that it finds a relation several
     steps away from `model` as well as one that points at `model` directly. Each relation is reported as a
@@ -240,7 +240,8 @@ def exclude_records_whose_relations_block_deletion(
     # entries of which only one is referenced. `exclude()` removes the record when any related row has a reference.
     # Blocking relations are checked first. A record that is skipped for both reasons is then reported as blocked,
     # because accepting the cascade would still not make it deletable.
-    # Each blocking relation, with or without a reverse relation, is a filter on the queryset and the referencing model.
+    # Each blocking relation, whether or not it has a reverse relation, becomes a tuple of the filter that selects the
+    # referenced records, a description of the reference path, and the model of the referencing records.
     blocking_filters = [
         ({f"{lookup}__isnull": False}, _describe_reference_path(model, lookup), related_model)
         for lookup, related_model in relations.blocking

@@ -2776,8 +2776,8 @@ class ArchiveOldRecordsJobResultTestCase(TransactionTestCase):
         """
         Deleting the job result would delete entries that the user is not permitted to delete.
 
-        The user may not delete only one of the skipped job result's two entries, but the whole job result must still
-        be skipped.
+        The user is permitted to delete one of the skipped job result's two entries but not the other, and the whole
+        job result must still be skipped.
         """
         for child_model, related_name in ((JobLogEntry, "job_log_entries"), (JobConsoleEntry, "job_console_entries")):
             child_entry_count_kwarg = "log_entry_count" if child_model is JobLogEntry else "console_entry_count"
@@ -3275,9 +3275,9 @@ class FindRelationsOfConcernTestCase(TestCase):
         """
         Every `BaseModel` has GenericRelations to `ObjectMetadata` and `DataCompliance`.
 
-        The cascade into an object change's own metadata is followed rather than held back. The reverse `GenericRel`
-        that each model's GenericRelation adds to `ObjectMetadata` and `DataCompliance`, such as
-        `associated_object_metadata_circuits_circuit`, is not a relation of concern at all.
+        The relation to an object change's own metadata is listed in `followed`, rather than reported as blocking or
+        cascading. The reverse `GenericRel` that each model's GenericRelation adds to `ObjectMetadata` and
+        `DataCompliance`, such as `associated_object_metadata_circuits_circuit`, is not a relation of concern at all.
         """
         relations = find_relations_of_concern(ObjectChange, force_cascade_delete=True)
 

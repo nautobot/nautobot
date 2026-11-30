@@ -57,7 +57,7 @@ ARCHIVAL_DISPLAY_ORDER = tuple(sorted(ARCHIVAL_ORDER))
 
 
 class _UnpermittedArchiveCopies(Exception):
-    """Raised to roll back a savepoint whose archived copies the user is not permitted to add."""
+    """Raised to roll back the copies written in a savepoint when the user may not add some of them."""
 
     def __init__(self, permitted_pks):
         super().__init__()

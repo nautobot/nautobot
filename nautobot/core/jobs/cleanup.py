@@ -29,7 +29,7 @@ def _iterate_pks_in_batches(queryset, batch_size):
     and the loop ends even if a batch is not deleted.
     """
     ordered_queryset = queryset.order_by("pk")
-    # Materialized with `list()`, because MySQL cannot use a sliced subquery in a later `pk__in` filter.
+    # The batch is materialized with `list()`, because MySQL cannot use a sliced subquery in a later `pk__in` filter.
     batch_pks = list(ordered_queryset.values_list("pk", flat=True)[:batch_size])
     while batch_pks:
         yield batch_pks
