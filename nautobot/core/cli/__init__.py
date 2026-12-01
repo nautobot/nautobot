@@ -61,6 +61,7 @@ def _preprocess_settings(settings_module, config_path):
     - Load plugins based on settings_module.PLUGINS (may affect INSTALLED_APPS, MIDDLEWARE, and CONSTANCE_CONFIG)
     - Load event brokers based on settings_module.EVENT_BROKERS
     - Surface OTEL trace/span IDs in the default LOGGING when OpenTelemetry log correlation is enabled
+    - Surface the running Job's class path in the default LOGGING
     """
     settings_module.SETTINGS_PATH = config_path
 
@@ -136,6 +137,18 @@ def _preprocess_settings(settings_module, config_path):
         from nautobot.core.logging import enable_otel_log_correlation
 
         enable_otel_log_correlation(settings_module.LOGGING)
+
+    #
+    # Job log context
+    #
+
+    # Surface the running Job's class path in the default console logs. Runs after the OTEL block above so
+    # that, when both apply, a Job's header line reads `... [trace_id=... span_id=...] [job_class_path=... job_result_id=...] :`. Like the OTEL
+    # helper, a no-op unless LOGGING is still the exact dict Nautobot ships.
+    if not getattr(settings_module, "TESTING", False):
+        from nautobot.core.logging import enable_job_log_context
+
+        enable_job_log_context(settings_module.LOGGING)
 
 
 def load_settings(config_path):

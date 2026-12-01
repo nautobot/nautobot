@@ -1459,10 +1459,58 @@ properties:
       * `django.*` - Generic Django operations (HTTP requests/responses, etc.)
       * `nautobot.<app>.<module>` - Generic form for model- or module-specific log messages
       * `nautobot.auth.*` - Authentication events
-      * `nautobot.extras.jobs.*` - Job execution (`* = JobClassName`)
+      * `nautobot.extras.jobs` - Job loading and execution internals
+      * `<job module>` - Messages logged by a Job through `self.logger`, named after the module that defines the
+        Job class (for example, `my_app.jobs.sync`), not after the class itself. These loggers are children of
+        Celery's `celery.task` logger rather than of `nautobot`, so handlers configured on the `nautobot` logger
+        don't receive Job log messages; configure `celery.task` (or the root logger) to capture them. See
+        [Job Context](#job-context) below to distinguish Job classes defined in the same module.
       * `nautobot.core.graphql.*` - [GraphQL](../../platform-functionality/graphql.md) initialization and operation.
       * `nautobot.extras.plugins.*` - App loading and activity
       * `nautobot.core.views.generic.*` - Generic views which handle business logic for the web UI
+
+      #### Job Context
+
+      +++ 3.3.0
+
+      While a Job runs, every log record created in the worker carries `job_class_path` (for example
+      `my_app.jobs.sync.MySyncJob`) and `job_result_id` attributes, whichever logger created it. When `LOGGING`
+      is left at its default, lines logged while a Job runs show ` [job_class_path=<class path> job_result_id=<JobResult ID>]` on the header line of the
+      default formatters; all other lines are unchanged.
+
+      If you supply your own `LOGGING`, reference the attributes in your formatters and attach
+      `nautobot.core.logging.JobLogContextFilter` to the handlers that use them. The filter fills in an empty
+      value for records created outside a Job, which would otherwise fail with
+      `ValueError: Formatting field not found in record`. It also sets a `job_log_suffix` attribute to
+      ` [job_class_path=<class path> job_result_id=<JobResult ID>]` inside a Job and to an empty string otherwise; use `%(job_log_suffix)s` instead of
+      `%(job_class_path)s` to show the Job only on lines that have one:
+
+      ```python
+      LOGGING = {
+          "version": 1,
+          "disable_existing_loggers": False,
+          "filters": {
+              "job_log_context": {"()": "nautobot.core.logging.JobLogContextFilter"},
+          },
+          "formatters": {
+              "with_job": {
+                  "format": "%(asctime)s %(levelname)s %(name)s [job_class_path=%(job_class_path)s job_result_id=%(job_result_id)s] %(message)s",
+              },
+          },
+          "handlers": {
+              "console": {
+                  "class": "logging.StreamHandler",
+                  "formatter": "with_job",
+                  "filters": ["job_log_context"],
+              },
+          },
+          "loggers": {
+              "nautobot": {"handlers": ["console"], "level": "INFO"},
+          },
+      }
+      ```
+
+      The structlog configuration below and OpenTelemetry log exporters include the attributes automatically.
 
       #### Structlog Configuration
 
