@@ -23,7 +23,7 @@ build:
       # packaged with Nautobot itself.
       # However, for the published docs on ReadTheDocs, we want to explicitly override those flags.
       - "cp mkdocs.yml mkdocs.readthedocs.yml"
-      - "sed -ie 's/use_directory_urls: false/use_directory_urls: true/' mkdocs.readthedocs.yml"
+      - 'sed -ie "s/use_directory_urls: false/use_directory_urls: true/" mkdocs.readthedocs.yml'
     build:
       html:
         - "zensical build --config-file mkdocs.readthedocs.yml"
