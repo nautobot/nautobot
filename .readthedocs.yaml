@@ -12,21 +12,22 @@ build:
   tools:
     python: "3.12"
   jobs:
-    pre_build:
-      - "/bin/bash ./nautobot/docs/insert-analytics.sh"
     post_install:
       - "pip install poetry"
       # VIRTUAL_ENV needs to be set manually for now.
       # See https://github.com/readthedocs/readthedocs.org/pull/11152/
       - "VIRTUAL_ENV=$READTHEDOCS_VIRTUALENV_PATH poetry install --only docs"
+    pre_build:
+      - "/bin/bash ./nautobot/docs/insert-analytics.sh"
+      # mkdocs.yml defaults to `use_directory_urls: false` because that is necessary for the static documentation
+      # packaged with Nautobot itself.
+      # However, for the published docs on ReadTheDocs, we want to explicitly override those flags.
+      - "cp mkdocs.yml mkdocs.readthedocs.yml"
+      - "sed -ie 's/use_directory_urls: false/use_directory_urls: true/' mkdocs.readthedocs.yml"
     build:
       html:
-        # mkdocs.yml defaults to use_directory_urls=False because that is necessary for the static documentation
-        # packaged with Nautobot itself.
-        # However, for the published docs on ReadTheDocs, we want to explicitly override those flags.
-        - "zensical build --config-file mkdocs.yml --use-directory-urls --site-dir $READTHEDOCS_OUTPUT/html/"
-
-# MKDocs configuration file
-mkdocs:
-  configuration: "mkdocs.yml"
-  # fail_on_warning: true
+        - "zensical build --config-file mkdocs.readthedocs.yml"
+    post_build:
+      # Copy the built docs into the directory Read the Docs publishes
+      - "mkdir -p $READTHEDOCS_OUTPUT/html/"
+      - "cp --recursive nautobot/project-static/docs/* $READTHEDOCS_OUTPUT/html/"
