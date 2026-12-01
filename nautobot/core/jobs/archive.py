@@ -30,7 +30,7 @@ name = "System Jobs"
 JOB_NAME = "Archive Old Records"
 
 FORCE_CASCADE_DELETE_HINT = (
-    "To archive the records that were skipped only because deleting them would also delete related records,"
+    "To archive the records that were skipped, only because deleting them would also delete related records,"
     " re-run with Force Cascade Delete."
 )
 
@@ -299,7 +299,7 @@ class ArchiveOldRecords(Job):
         if omitted_object_change_count:
             self.logger.warning(
                 "Omitting %d ObjectChange records because related records prevent their deletion,"
-                " would be deleted with them, or may not be deleted by this user.",
+                " or would be deleted with them, or may not be deleted by this user.",
                 omitted_object_change_count,
             )
             if not force_cascade_delete:
