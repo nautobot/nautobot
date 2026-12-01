@@ -93,7 +93,7 @@ row = locations.data_row(0)
 
 ## Assertions
 
-After an action, the page can keep updating, because an htmx request, a script or a page load can finish after the test's next line runs. Check the page with `expect` on a locator because it re-reads the page until the check passes or the timeout ends, and a failure message shows what went wrong. Use `assert` for a value that does not come from the page, such as an API response.
+After an action, the page can keep updating, because an htmx request, a script or a page load can finish after the test's next line runs. Check the page with `expect` on a locator. `expect` re-reads the page until the check passes or the timeout ends, and its failure message shows what went wrong. Use `assert` for a value that does not come from the page, such as an API response.
 
 - Check that something is absent with `expect(...).not_to_*`, never with `assert not`. An `assert not` reads the page once and passes if the change has not happened yet.
 - Page objects provide locators and `expect_*` methods (`expect_row_count`, `expect_flash_message`, `expect_panel`). Do not add methods that return a `bool` from the page. A check on a `bool` cannot retry, and its failure message shows only `False`.
