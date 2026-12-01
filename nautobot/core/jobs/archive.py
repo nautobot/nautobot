@@ -423,7 +423,11 @@ class ArchiveOldRecords(Job):
         }
 
         permitted_records = archived_model.objects.restrict(self.user, "add")
-        # A queryset with no filter means the user may add any record, so there is nothing to check.
+        # Performance optimization for the likely common case, where the user has an unrestricted
+        # (no constraints) `add` permission for this model. We can detect this case by checking
+        # whether the queryset returned by `restrict_queryset()` has a `where` filter - if not,
+        # the permission is unrestricted, so we don't need to do the potentially expensive checking
+        # of individual created records below, and can simply bulk_create the records and return.
         if not permitted_records.query.where:
             archived_model.objects.bulk_create(archived_records, **bulk_create_kwargs)
             return record_pks
