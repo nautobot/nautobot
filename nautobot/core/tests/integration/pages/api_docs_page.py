@@ -21,7 +21,8 @@ class ApiDocsPage(BasePage):
     # has a "Code" cell with the same class, so look only in the table body.
     _RESPONSE_STATUS = ".live-responses-table tbody .response-col_status"
     # The full API schema is large and can take a long time to load.
-    _SCHEMA_LOAD_TIMEOUT = 60_000
+    _SCHEMA_LOAD_TIMEOUT = 20_000
+    _RESPONSE_TIMEOUT = 30_000
 
     def navigate(self):
         """Go to the API docs page and wait until the API schema has loaded."""
@@ -45,4 +46,6 @@ class ApiDocsPage(BasePage):
 
     def expect_response_status(self, tag, operation_id, status):
         """Assert (auto-retrying) that the response to the request sent from the endpoint block has status *status*."""
-        expect(self.operation(tag, operation_id).locator(self._RESPONSE_STATUS)).to_have_text(status)
+        expect(self.operation(tag, operation_id).locator(self._RESPONSE_STATUS)).to_have_text(
+            status, timeout=self._RESPONSE_TIMEOUT
+        )
