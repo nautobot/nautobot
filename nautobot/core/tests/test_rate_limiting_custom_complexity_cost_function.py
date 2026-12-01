@@ -111,14 +111,15 @@ class CustomRateLimitingComplexityCostEstimationFunctionMiddlewareTestCase(APITe
     @override_settings(
         RATE_LIMITING_REST_MODE="report",
         RATE_LIMITING_REST_READ_COST=1.0,
-        RATE_LIMITING_REST_PAGINATION_COST=3.0,
+        RATE_LIMITING_REST_ROW_COST=0.1,
+        PAGINATE_COUNT=50,
         **{SETTING: ""},
     )
     def test_builtin_estimate_is_used_when_unset(self):
         response = self.read_api()
         complexity_cost_header = response.headers["X-Nautobot-Cost"]
 
-        self.assertEqual(complexity_cost_header, "4")
+        self.assertEqual(complexity_cost_header, "6")
 
     @override_settings(
         RATE_LIMITING_REST_MODE="enforce",

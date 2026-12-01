@@ -210,6 +210,7 @@ class ComplexityCostRateLimitingMiddlewareTestCase(APITestCase):
     # - html request doesn't include headers in response?
 
 
+@override_settings(PAGINATE_COUNT=50)
 class ComplexityCostRateLimitingBudgetTestCase(APITestCase):
     """Tests the complexity cost budget behavior."""
 
@@ -446,7 +447,7 @@ class ComplexityCostRateLimitingBudgetTestCase(APITestCase):
         # mid-loop and consumption resets before anything is ever throttled. At this budget the
         # third request trips the limit, and a reset window still leaves budget for one more.
         RATE_LIMITING_REST_BUDGET_WINDOW_IN_SECONDS=6,
-        RATE_LIMITING_REST_BUDGET=8,
+        RATE_LIMITING_REST_BUDGET=25,
     )
     def test_budget_resets_after_window_expires(self):
         _, throttled_response = self.call_api_until_throttled()
