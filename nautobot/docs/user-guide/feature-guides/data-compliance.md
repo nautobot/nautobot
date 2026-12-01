@@ -145,7 +145,7 @@ If you also want to generate compliance results for built-in **and** user-create
 
 This is especially useful when importing data into Nautobot using applications like [Single Source of Truth](https://github.com/nautobot/nautobot-app-ssot/). With this option, you can bring in data without being blocked by enabled built-in rules enforcing validation. After importing, you can then run this job to check whether the data follows the required standards and rules.
 
-![RunRegisteredDataComplianceRules Job](../../media/data-validation-engine/data-compliance-run-registered-data-compliance-rules-job.png)
+![RunRegisteredDataComplianceRules Job](../../media/data-validation-engine/data-compliance-run-registered-data-compliance-rules-job.webp)
 
 ### Step 3. Viewing Data Compliance Results
 
@@ -209,16 +209,16 @@ class RackDeviceComplianceRules(DataComplianceRule):
 
 After syncing this repository as a Nautobot Git Repository and running the `RunRegisteredDataComplianceRules` job, the audit results from Data Compliance are shown:
 
-![Data Compliance Results](../../media/data-validation-engine/data-compliance-results-list.png)
+![Data Compliance Results](../../media/data-validation-engine/data-compliance-results-list.webp)
 
 Filtering on devices that are out of compliance:
 
-![Data Compliance Filtered Results](../../media/data-validation-engine/data-compliance-filtered-results-list.png)
+![Data Compliance Filtered Results](../../media/data-validation-engine/data-compliance-filtered-results-list.webp)
 
 Drilling down on a specific device's Data Compliance tab:
 
-![Data Compliance Object Tab View - Non-Compliant](../../media/data-validation-engine/data-compliance-object-tab-invalid.png)
+![Data Compliance Object Tab View - Non-Compliant](../../media/data-validation-engine/data-compliance-object-tab-invalid.webp)
 
 After editing the device to correct the non-compliance, it is automatically re-checked and is now valid & in-compliance:
 
-![Data Compliance Object Tab View - Compliant](../../media/data-validation-engine/data-compliance-object-tab-valid.png)
+![Data Compliance Object Tab View - Compliant](../../media/data-validation-engine/data-compliance-object-tab-valid.webp)

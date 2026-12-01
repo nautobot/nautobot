@@ -10,7 +10,7 @@ For more details please refer to the [Namespace model documentation](../../../..
 
 ### Sample Namespace Implementation Diagram
 
-![IPAM Namespace Example](../../../../core-data-model/ipam/media/ipam_namespace_documentation.drawio.png)
+![IPAM Namespace Example](../../../../core-data-model/ipam/media/ipam_namespace_documentation.drawio.webp)
 
 ### Default Namespace
 
@@ -105,7 +105,7 @@ When identifying possible ancestors for child `Prefix` or `IPAddress` objects du
 
 <!-- pyml disable-num-lines 4 no-inline-html -->
 <figure markdown>
-  ![Tenant affinity decision tree](../../../../../media/user-guide/administration/upgrading/from-v1/ipam/tenant-affinity.png)
+  ![Tenant affinity decision tree](../../../../../media/user-guide/administration/upgrading/from-v1/ipam/tenant-affinity.webp)
   <figcaption>Tenant affinity decision tree</figcaption>
 </figure>
 

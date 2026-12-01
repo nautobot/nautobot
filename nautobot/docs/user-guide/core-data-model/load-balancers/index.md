@@ -156,7 +156,7 @@ erDiagram
 
 This diagram provides a basic but practical example of how the model is used.
 
-![LB Models](../../../media/models/load-balancer-diagram.png)
+![LB Models](../../../media/models/load-balancer-diagram.webp)
 
 ## Vendor Data Mappings
 

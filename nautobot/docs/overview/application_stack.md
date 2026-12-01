@@ -19,7 +19,7 @@ Nautobot is built on the [Django](https://djangoproject.com/) Python Web framewo
 
 The following diagram displays how data travels through Nautobot's application stack.
 
-![Application stack diagram](../media/nautobot_application_stack_low_level.png "Application stack diagram")
+![Application stack diagram](../media/nautobot_application_stack_low_level.webp "Application stack diagram")
 
 ## Getting Started
 

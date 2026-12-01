@@ -172,8 +172,8 @@ Each chart comes with two default toolbox icons:
 <!-- pyml disable-num-lines 5 no-inline-html -->
 <div class="grid cards example-images" markdown>
 
-- ![Echarts Toolbox](../../media/development/echarts/ss_toolbox_light.png#only-light){ .on-glb }
-![Echarts Toolbox](../../media/development/echarts/ss_toolbox_dark.png#only-dark){ .on-glb }
+- ![Echarts Toolbox](../../media/development/echarts/ss_toolbox_light.webp#only-light){ .on-glb }
+![Echarts Toolbox](../../media/development/echarts/ss_toolbox_dark.webp#only-dark){ .on-glb }
 
 </div>
 
@@ -203,8 +203,8 @@ chart = EChartsBase(
 <!-- pyml disable-num-lines 5 no-inline-html -->
 <div class="grid cards example-images" markdown>
 
-- ![Bar echart with line](../../media/development/echarts/ss_combined_with-line-bar_light.png#only-light){ .on-glb }
-![Bar echart with line](../../media/development/echarts/ss_combined_with-line-bar_dark.png#only-dark){ .on-glb }
+- ![Bar echart with line](../../media/development/echarts/ss_combined_with-line-bar_light.webp#only-light){ .on-glb }
+![Bar echart with line](../../media/development/echarts/ss_combined_with-line-bar_dark.webp#only-dark){ .on-glb }
 
 </div>
 
@@ -277,8 +277,8 @@ object_detail_content = object_detail.ObjectDetailContent(
 <!-- pyml disable-num-lines 5 no-inline-html -->
 <div class="grid cards example-images" markdown>
 
-- ![Bar echarts data](../../media/development/echarts/ss_bar-echarts-data_light.png#only-light){ .on-glb }
-![Bar echarts data](../../media/development/echarts/ss_bar-echarts-data_dark.png#only-dark){ .on-glb }
+- ![Bar echarts data](../../media/development/echarts/ss_bar-echarts-data_light.webp#only-light){ .on-glb }
+![Bar echarts data](../../media/development/echarts/ss_bar-echarts-data_dark.webp#only-dark){ .on-glb }
 
 </div>
 
@@ -308,8 +308,8 @@ object_detail_content = object_detail.ObjectDetailContent(
 <!-- pyml disable-num-lines 5 no-inline-html -->
 <div class="grid cards example-images" markdown>
 
-- ![Echarts Pie](../../media/development/echarts/ss_pie-echarts-data_light.png#only-light){ .on-glb }
-![Echarts Pie](../../media/development/echarts/ss_pie-echarts-data_dark.png#only-dark){ .on-glb }
+- ![Echarts Pie](../../media/development/echarts/ss_pie-echarts-data_light.webp#only-light){ .on-glb }
+![Echarts Pie](../../media/development/echarts/ss_pie-echarts-data_dark.webp#only-dark){ .on-glb }
 
 </div>
 
@@ -339,8 +339,8 @@ object_detail_content = object_detail.ObjectDetailContent(
 <!-- pyml disable-num-lines 5 no-inline-html -->
 <div class="grid cards example-images" markdown>
 
-- ![Echarts Line](../../media/development/echarts/ss_line-echarts-data_light.png#only-light){ .on-glb }
-![Echarts Line](../../media/development/echarts/ss_line-echarts-data_dark.png#only-dark){ .on-glb }
+- ![Echarts Line](../../media/development/echarts/ss_line-echarts-data_light.webp#only-light){ .on-glb }
+![Echarts Line](../../media/development/echarts/ss_line-echarts-data_dark.webp#only-dark){ .on-glb }
 
 </div>
 
@@ -381,8 +381,8 @@ This produces data in the format:
 <!-- pyml disable-num-lines 5 no-inline-html -->
 <div class="grid cards example-images" markdown>
 
-- ![Bar echarts queryset records](../../media/development/echarts/ss_bar-echarts-queryset-records_light.png#only-light){ .on-glb }
-![Bar echarts queryset records](../../media/development/echarts/ss_bar-echarts-queryset-records_dark.png#only-dark){ .on-glb }
+- ![Bar echarts queryset records](../../media/development/echarts/ss_bar-echarts-queryset-records_light.webp#only-light){ .on-glb }
+![Bar echarts queryset records](../../media/development/echarts/ss_bar-echarts-queryset-records_dark.webp#only-dark){ .on-glb }
 
 </div>
 
@@ -419,7 +419,7 @@ This produces data in the format:
 <!-- pyml disable-num-lines 5 no-inline-html -->
 <div class="grid cards example-images" markdown>
 
-- ![Bar echarts queryset keys](../../media/development/echarts/ss_bar-echars-queryset-keys_light.png#only-light){ .on-glb }
-![Bar echarts queryset keys](../../media/development/echarts/ss_bar-echars-queryset-keys_dark.png#only-dark){ .on-glb }
+- ![Bar echarts queryset keys](../../media/development/echarts/ss_bar-echars-queryset-keys_light.webp#only-light){ .on-glb }
+![Bar echarts queryset keys](../../media/development/echarts/ss_bar-echars-queryset-keys_dark.webp#only-dark){ .on-glb }
 
 </div>

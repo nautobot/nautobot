@@ -32,8 +32,8 @@ Screenshots are essential for demonstrating product functionality. Follow these 
 - Capture both light and dark modes, and include the source URL as a comment. Example:
 
     ```markdown
-    ![Filter Button](../../feature-guides/images/saved-views/filter-button_light.png#only-light){ .on-glb }
-    ![Filter Button](../../feature-guides/images/saved-views/filter-button_dark.png#only-dark){ .on-glb }
+    ![Filter Button](../../feature-guides/images/saved-views/filter-button_light.webp#only-light){ .on-glb }
+    ![Filter Button](../../feature-guides/images/saved-views/filter-button_dark.webp#only-dark){ .on-glb }
     [//]: # "`https://next.demo.nautobot.com/dcim/locations/`"
     ```
 

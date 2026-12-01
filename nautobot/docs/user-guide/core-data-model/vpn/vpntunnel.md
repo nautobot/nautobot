@@ -7,8 +7,8 @@ For convenience, users can also assign a VPN Profile to the tunnel which will al
 +++ 3.0.11
     In addition to VPN Profiles, a Secrets Group may be assigned directly to a VPN Tunnel to manage sensitive information. This approach enables administrators to apply a common, secret-free VPN Profile across multiple VPN Tunnels, even when those tunnels require distinct credentials. Furthermore, it facilitates the independent management of secrets and VPN Profiles, offering enhanced flexibility for various deployment scenarios.
 
-![VPN Tunnel Detail View](../../../media/models/vpn_models_vpntunnel_detail_light.png#only-light){ .on-glb }
-![VPN Tunnel Detail View](../../../media/models/vpn_models_vpntunnel_detail_dark.png#only-dark){ .on-glb }
+![VPN Tunnel Detail View](../../../media/models/vpn_models_vpntunnel_detail_light.webp#only-light){ .on-glb }
+![VPN Tunnel Detail View](../../../media/models/vpn_models_vpntunnel_detail_dark.webp#only-dark){ .on-glb }
 
 The following encapsulation types are currently supported:
 
