@@ -31,3 +31,7 @@ build:
       # Copy the built docs into the directory Read the Docs publishes
       - "mkdir -p $READTHEDOCS_OUTPUT/html/"
       - "cp --recursive nautobot/project-static/docs/* $READTHEDOCS_OUTPUT/html/"
+
+mkdocs:
+  configuration: "mkdocs.readthedocs.yml"
+  # fail_on_warning: true
