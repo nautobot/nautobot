@@ -99,7 +99,9 @@ def _get_hidden_foreign_keys(model):
     ]
 
 
-def find_relations_of_concern(model, preapproved_models_that_can_be_deleted=(), force_cascade_delete=False):
+def classify_relation_deletion_consequences(
+    model, preapproved_models_that_can_be_deleted=(), force_cascade_delete=False
+):
     """
     Find the reverse model relations that would fail or be deleted as a result of deleting the provided `model`.
 
@@ -237,21 +239,25 @@ def exclude_records_whose_relations_block_deletion(
     """
     Remove from a queryset the records whose deletion would fail or would delete records that should be kept.
 
-    See `find_relations_of_concern` for which relations keep a record from deletion. Records that a blocking relation
-    keeps from deletion are still skipped with `force_cascade_delete`, because deleting them would fail or could not
-    be checked. The number of records skipped for each relation is logged.
+    See `classify_relation_deletion_consequences` for which relations keep a record from deletion.
+    Records that a blocking relation keeps from deletion are still skipped with `force_cascade_delete`,
+    because deleting them would fail or could not be checked.
+
+    The number of records skipped for each relation is logged.
 
     Args:
         queryset (QuerySet): The records being considered for deletion.
         model (Model): The model the `queryset` selects from.
-        preapproved_models_that_can_be_deleted (iterable): See `find_relations_of_concern`.
-        force_cascade_delete (bool): See `find_relations_of_concern`.
+        preapproved_models_that_can_be_deleted (iterable): See `classify_relation_deletion_consequences`.
+        force_cascade_delete (bool): See `classify_relation_deletion_consequences`.
         logger (Logger): The job logger that the skipped records are reported to.
 
     Returns:
         (QuerySet): The records that are safe to delete.
     """
-    relations = find_relations_of_concern(model, preapproved_models_that_can_be_deleted, force_cascade_delete)
+    relations = classify_relation_deletion_consequences(
+        model, preapproved_models_that_can_be_deleted, force_cascade_delete
+    )
     model_name = model._meta.object_name
 
     # `exclude()` is used rather than `filter(<lookup>__isnull=True)`. Across a multi-valued relation, `filter()`
@@ -312,22 +318,25 @@ def exclude_records_whose_dependents_the_user_cannot_delete(
     permitted to delete that record, so this function excludes such records.
 
     The records checked are those reached through the `followed` relations that
-    `find_relations_of_concern(model, preapproved_models_that_can_be_deleted, force_cascade_delete)` returns.
+    `classify_relation_deletion_consequences(model, preapproved_models_that_can_be_deleted, force_cascade_delete)`
+    returns.
 
     The number of records thus skipped for each relation is logged.
 
     Args:
         queryset (QuerySet): The records being considered for deletion.
         model (Model): The model the `queryset` selects from.
-        preapproved_models_that_can_be_deleted (iterable): See `find_relations_of_concern`.
-        force_cascade_delete (bool): See `find_relations_of_concern`.
+        preapproved_models_that_can_be_deleted (iterable): See `classify_relation_deletion_consequences`.
+        force_cascade_delete (bool): See `classify_relation_deletion_consequences`.
         user (User): The user whose permissions are checked.
         logger (Logger): The job logger that the skipped records are reported to.
 
     Returns:
         (QuerySet): The records whose deletion deletes only records that the user may delete.
     """
-    relations = find_relations_of_concern(model, preapproved_models_that_can_be_deleted, force_cascade_delete)
+    relations = classify_relation_deletion_consequences(
+        model, preapproved_models_that_can_be_deleted, force_cascade_delete
+    )
     model_name = model._meta.object_name
 
     for lookup, related_model in relations.followed:

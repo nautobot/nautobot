@@ -27,8 +27,8 @@ from nautobot.core.jobs.archive import _iterate_records_by_timestamp, ArchiveOld
 from nautobot.core.jobs.cleanup import CleanupTypes
 from nautobot.core.jobs.deletion_utils import (
     _describe_reference_path,
+    classify_relation_deletion_consequences,
     exclude_records_whose_relations_block_deletion,
-    find_relations_of_concern,
 )
 from nautobot.core.testing import create_job_result_and_run_job, TestCase, TransactionTestCase
 from nautobot.core.testing.context import load_event_broker_override_settings
@@ -3194,7 +3194,9 @@ class FindRelationsOfConcernTestCase(TestCase):
     def test_relations_are_found_through_the_children_the_job_archives_itself(self):
         from example_app.models import AnotherExampleModel, ExampleModel
 
-        relations = find_relations_of_concern(JobResult, (JobLogEntry, JobConsoleEntry), force_cascade_delete=False)
+        relations = classify_relation_deletion_consequences(
+            JobResult, (JobLogEntry, JobConsoleEntry), force_cascade_delete=False
+        )
 
         self.assertIn(("job_log_entries__more_example_models", AnotherExampleModel), relations.blocking)
         self.assertIn(("job_log_entries__example_models", ExampleModel), relations.cascading)
@@ -3212,7 +3214,9 @@ class FindRelationsOfConcernTestCase(TestCase):
     def test_forcing_follows_a_cascade_to_the_blocking_relations_beyond_it(self):
         from example_app.models import AnotherExampleModel, ExampleModel
 
-        relations = find_relations_of_concern(JobResult, (JobLogEntry, JobConsoleEntry), force_cascade_delete=True)
+        relations = classify_relation_deletion_consequences(
+            JobResult, (JobLogEntry, JobConsoleEntry), force_cascade_delete=True
+        )
 
         self.assertIn(("job_log_entries__example_models__more_example_models", AnotherExampleModel), relations.blocking)
         self.assertEqual(relations.cascading, [])
@@ -3227,7 +3231,7 @@ class FindRelationsOfConcernTestCase(TestCase):
         hidden_field = AnotherExampleModel._meta.get_field("job_log_entry_without_reverse_relation")
         for force_cascade_delete in (False, True):
             with self.subTest(force_cascade_delete=force_cascade_delete):
-                relations = find_relations_of_concern(
+                relations = classify_relation_deletion_consequences(
                     JobResult, (JobLogEntry, JobConsoleEntry), force_cascade_delete=force_cascade_delete
                 )
 
@@ -3248,7 +3252,9 @@ class FindRelationsOfConcernTestCase(TestCase):
         """`Interface.bridge` is `SET_NULL`: deleting the bridge leaves the bridged interfaces in place."""
         for force_cascade_delete in (False, True):
             with self.subTest(force_cascade_delete=force_cascade_delete):
-                relations = find_relations_of_concern(Interface, force_cascade_delete=force_cascade_delete)
+                relations = classify_relation_deletion_consequences(
+                    Interface, force_cascade_delete=force_cascade_delete
+                )
 
                 reported_lookups = [lookup for found_relations in relations for lookup, _ in found_relations]
                 self.assertNotIn("bridged_interfaces", reported_lookups)
@@ -3260,8 +3266,8 @@ class FindRelationsOfConcernTestCase(TestCase):
         A lookup path cannot follow the cycle to every depth, so the records it reaches cannot all be checked, and the
         search does not go round the cycle again.
         """
-        unforced_relations = find_relations_of_concern(Interface, force_cascade_delete=False)
-        forced_relations = find_relations_of_concern(Interface, force_cascade_delete=True)
+        unforced_relations = classify_relation_deletion_consequences(Interface, force_cascade_delete=False)
+        forced_relations = classify_relation_deletion_consequences(Interface, force_cascade_delete=True)
 
         self.assertIn(("child_interfaces", Interface), unforced_relations.cascading)
         self.assertIn(("child_interfaces", Interface), forced_relations.blocking)
@@ -3279,7 +3285,7 @@ class FindRelationsOfConcernTestCase(TestCase):
         cascading. The reverse `GenericRel` that each model's GenericRelation adds to `ObjectMetadata` and
         `DataCompliance`, such as `associated_object_metadata_circuits_circuit`, is not a relation of concern at all.
         """
-        relations = find_relations_of_concern(ObjectChange, force_cascade_delete=True)
+        relations = classify_relation_deletion_consequences(ObjectChange, force_cascade_delete=True)
 
         self.assertIn(("associated_object_metadata", ObjectMetadata), relations.followed)
         reported_lookups = [lookup for lookup, _ in relations.blocking + relations.cascading]
