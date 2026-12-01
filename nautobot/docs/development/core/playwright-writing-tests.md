@@ -152,7 +152,7 @@ Use this list before you ask for a review, and when you review a Playwright chan
 - Browser state is checked with `expect`, and absence with `expect(...).not_to_*`.
 - There is no `wait_for_timeout`, `time.sleep` or `networkidle`.
 - A new feature has a structural test and a behavioral test, and the behavioral test is marked `@pytest.mark.behavioral`.
-- `restore_page_size` for tests that set `?per_page=`
+- A test that sets `?per_page=` uses the `restore_page_size` fixture.
 - A message on every assert.
 - A comment on every custom timeout.
 - No page object methods that return a bool.
