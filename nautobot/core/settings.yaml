@@ -2136,7 +2136,7 @@ properties:
       as follows:
 
       1. Start from `READ_COST`.
-      2. Add `ROW_COST` for each row on the page the request would return.
+      2. Add `ROW_COST` for each row on the page that the request would return.
       3. Multiply by `1 + (depth × DEPTH_MULTIPLIER_PER_LEVEL)` when `depth` is non-zero.
       4. Add `INDEXABLE_LOOKUP_COST` for every filter whose lookup can use an index, and
          `UNINDEXABLE_LOOKUP_COST` for every filter whose lookup cannot.
@@ -2163,8 +2163,9 @@ properties:
       for the full server default page. It is the size of the page, not the number of records that actually
       match the filter, so a narrow filter requested with a large `limit` is charged for the large page.
 
-      At the default weights a request costs as much as 50 rows, so many small pages cost more in
-      total than one large page covering the same records.
+      Using the default weights, the base `READ_COST` of 5.0 equals the cost of 50 rows (50 × 0.1).
+      Every request pays that base cost, so many small pages cost more in total than one large page
+      that contains the same records.
 
       Setting `MAX_PAGE_SIZE` to `0` removes any upper bound for a request. In that instance a normal request
       is then charged for the `limit` it asked for. The exception is when `limit=0` and `MAX_PAGE_SIZE=0`.

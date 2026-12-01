@@ -13,24 +13,21 @@ from nautobot.core.rate_limiting.rest_calculator import estimate_rest_read_reque
     PAGINATE_COUNT=PAGINATE_COUNT_DEFAULT,
 )
 class EstimateRestReadRequestCostTestCase(SimpleTestCase):
-    """
-    A class to exercise the method `estimate_rest_read_request_cost`
-    """
+    """Test the cost that `estimate_rest_read_request_cost` returns for different `limit` values."""
 
     def cost_for_requested_records_per_page(self, requested_records_per_page):
         rest_read_request_features = RestReadRequestFeatures(records_per_page=requested_records_per_page)
         return estimate_rest_read_request_cost(rest_read_request_features)
 
     def test_documented_costs_for_default_weights(self):
-        # This is an explicit cost table for the `limit` keyword
-        # Each value is intentional to demonstrate the specific areas of concern
-        # 1 -> 6 and 10 -> 6 - is the the base cost plus math.ceil.
-        #    A one-record request is not meaningfully cheaper than a ten-record cost
-        # None -> 10 - shows that omitting the limit keyword is not free
-        #    It resolves through calculate_records_per_page to PAGINATE_COUNT, so the client is charged
-        #    for the page the server will actually build.
-        # 100 -> 15 and 1000 -> 105 - shows the row cost is taking over from the base cost
-        #     and 1000 is the MAX_PAGE_SIZE ceiling AKA most expensive bounded read.
+        # This table lists the expected cost for each value of the `limit` query parameter.
+        # Each value was chosen to test one specific behavior:
+        # 1 -> 6 and 10 -> 6: each cost is the base read cost (5) plus the row cost (0.1 per record),
+        #    rounded up with math.ceil. A one-record request is not meaningfully cheaper than a ten-record request.
+        # None -> 10: omitting `limit` is not free. calculate_records_per_page converts None to PAGINATE_COUNT (50),
+        #    so the client is charged for the page that the server will actually build.
+        # 100 -> 15 and 1000 -> 105: at these sizes the row cost is larger than the base cost.
+        #    1000 is the MAX_PAGE_SIZE ceiling, so 105 is the cost of the most expensive bounded read.
         expected_costs = {1: 6, 10: 6, None: 10, 100: 15, 1000: 105}
 
         for requested_records_per_page, expected_cost in expected_costs.items():
