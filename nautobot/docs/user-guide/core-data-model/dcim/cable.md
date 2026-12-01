@@ -61,7 +61,7 @@ A cable may be traced from either of its endpoints by clicking the "trace" butto
 
 In the example below, three individual cables comprise a path between devices A and D:
 
-![Cable path](../../../media/models/dcim_cable_trace.png)
+![Cable path](../../../media/models/dcim_cable_trace.webp)
 
 Traced from Interface 1 on Device A, Nautobot will show the following path:
 
@@ -71,7 +71,7 @@ Traced from Interface 1 on Device A, Nautobot will show the following path:
 
 A cable can also be traced through a [circuit](../circuits/circuit.md).
 
-![Cable path circuit](../../../media/models/dcim_cable_trace_circuit.png)
+![Cable path circuit](../../../media/models/dcim_cable_trace_circuit.webp)
 
 Traced from Interface 1 on Device A, Nautobot will show the following path:
 
