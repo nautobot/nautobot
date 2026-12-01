@@ -57,7 +57,7 @@ class EstimateRestReadRequestCostTestCase(SimpleTestCase):
         self.assertEqual(absent_limit_cost, explicit_default_cost)
 
     @override_settings(PAGINATE_COUNT=65000)
-    def test_absent_limit_is_capped_when_server_default_exceeds_max_page_size(self):
+    def test_absent_limit_is_charged_for_the_full_server_default_page_size(self):
         absent_limit_cost = self.cost_for_requested_records_per_page(None)
         capped_limit_cost = self.cost_for_requested_records_per_page(65000)
         max_page_size_cost = self.cost_for_requested_records_per_page(MAX_PAGE_SIZE_DEFAULT)
@@ -67,11 +67,13 @@ class EstimateRestReadRequestCostTestCase(SimpleTestCase):
         with override_settings(PAGINATE_COUNT=2000):
             smaller_overshooting_default_cost = self.cost_for_requested_records_per_page(None)
 
-        self.assertEqual(absent_limit_cost, capped_limit_cost)
-        self.assertEqual(absent_limit_cost, max_page_size_cost)
-        self.assertEqual(absent_limit_cost, all_records_limit_cost)
-        self.assertEqual(absent_limit_cost, smaller_overshooting_default_cost)
-        self.assertEqual(absent_limit_cost, 105)
+        self.assertGreater(absent_limit_cost, capped_limit_cost)
+        self.assertGreater(absent_limit_cost, smaller_overshooting_default_cost)
+        self.assertEqual(capped_limit_cost, max_page_size_cost)
+        self.assertEqual(capped_limit_cost, all_records_limit_cost)
+        self.assertEqual(capped_limit_cost, 105)
+        self.assertEqual(smaller_overshooting_default_cost, 205)
+        self.assertEqual(absent_limit_cost, 6505)
 
     @override_settings(MAX_PAGE_SIZE=0)
     def test_unbounded_page_size_is_finite_and_above_the_minimum(self):

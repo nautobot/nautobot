@@ -2157,10 +2157,11 @@ properties:
     description: >-
       Cost added for each row on the page that a REST API read request would return.
     details: |-
-      The row count is the size of the page the request would return: the requested `limit`, or
-      `PAGINATE_COUNT` when no `limit` is given, bounded by `MAX_PAGE_SIZE`. It is the size of the
-      page, not the number of records that actually match the filter, so a narrow filter requested
-      with a large `limit` is charged for the large page.
+      The row count is the size of the page the request would return: the requested `limit` is bounded by
+      `MAX_PAGE_SIZE`, or `PAGINATE_COUNT` when no `limit` is given. `PAGINATE_COUNT` is not bounded by
+      `MAX_PAGE_SIZE`, which matches what the paginator serves, so a request that omits `limit` is charged
+      for the full server default page. It is the size of the page, not the number of records that actually
+      match the filter, so a narrow filter requested with a large `limit` is charged for the large page.
 
       At the default weights a request costs as much as 50 rows, so many small pages cost more in
       total than one large page covering the same records.
@@ -2169,7 +2170,8 @@ properties:
       is then charged for the `limit` it asked for. The exception is when `limit=0` and `MAX_PAGE_SIZE=0`.
       This option pairing serves every record. Because this is an unbounded request the request is
       penalized with a modifier that increases the row count estimation by two orders of magnitude (100). It is
-      a best effort negative reinforcement modifier to discourage this approach of querying when rate limiting is enabled.
+      a best effort negative reinforcement modifier to discourage this approach of querying when rate limiting
+      is enabled.
     environment_variable: "NAUTOBOT_RATE_LIMITING_REST_ROW_COST"
     see_also:
       "MAX_PAGE_SIZE": "#max_page_size"
@@ -2188,7 +2190,7 @@ properties:
     type: "number"
     version_added: "3.3.0"
   RATE_LIMITING_REST_WRITE_COST:
-    default: 3.0
+    default: 10.0
     description: >-
       Base cost of a REST API request using any method other than `GET`, `HEAD`, or `OPTIONS`.
     environment_variable: "NAUTOBOT_RATE_LIMITING_REST_WRITE_COST"
