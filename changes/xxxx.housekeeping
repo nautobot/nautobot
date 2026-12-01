@@ -1,0 +1,1 @@
+Enabled Ruff preview rules `noqa-comments`, `rule-codes-in-selectors`, and `rule-codes-in-suppression-commments` and addressed all issues flagged by these rules.

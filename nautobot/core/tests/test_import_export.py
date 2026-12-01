@@ -3260,7 +3260,7 @@ class CoreUpsertTests(ImportExportJobTestCase):
         user = User.objects.create(username="write-only-user")
         user.set_password("Old-Passw0rd-For-Import!")
         user.save()
-        new_secret = "New-Passw0rd-For-Import!"  # noqa: S105  # hardcoded-password-string -- ok as this is test code only
+        new_secret = "New-Passw0rd-For-Import!"  # ruff: ignore[hardcoded-password-string]  # ok as this is test code only
         job_result = self.run_import(
             f"username,password\nwrite-only-user,{new_secret}", model=User, match_fields="username"
         )

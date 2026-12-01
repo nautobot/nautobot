@@ -687,7 +687,7 @@ class JobResult(SavedViewMixin, BaseModel, CustomFieldModel):
         to="extras.Job", null=True, blank=True, on_delete=models.SET_NULL, related_name="job_results"
     )
     name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, db_index=True)
-    task_name = models.CharField(  # noqa: DJ001  # django-nullable-model-string-field
+    task_name = models.CharField(  # ruff: ignore[django-nullable-model-string-field]
         max_length=CHARFIELD_MAX_LENGTH,
         null=True,  # TODO: should this be blank=True instead?
         db_index=True,
@@ -714,7 +714,7 @@ class JobResult(SavedViewMixin, BaseModel, CustomFieldModel):
         verbose_name="Result Data",
         help_text="The data returned by the task",
     )
-    worker = models.CharField(  # noqa: DJ001  # django-nullable-model-string-field
+    worker = models.CharField(  # ruff: ignore[django-nullable-model-string-field]
         max_length=100,
         default=None,
         null=True,  # TODO: should this be default="", blank=True instead?
@@ -722,7 +722,7 @@ class JobResult(SavedViewMixin, BaseModel, CustomFieldModel):
     task_args = models.JSONField(blank=True, default=list, encoder=NautobotKombuJSONEncoder)
     task_kwargs = models.JSONField(blank=True, default=dict, encoder=NautobotKombuJSONEncoder)
     celery_kwargs = models.JSONField(blank=True, default=dict, encoder=NautobotKombuJSONEncoder)
-    traceback = models.TextField(blank=True, null=True)  # noqa: DJ001  # django-nullable-model-string-field -- TODO: can we remove null=True?
+    traceback = models.TextField(blank=True, null=True)  # ruff: ignore[django-nullable-model-string-field]  # TODO: can we remove null=True?
     meta = models.JSONField(null=True, default=None, editable=False)
     scheduled_job = models.ForeignKey(to="extras.ScheduledJob", on_delete=models.SET_NULL, null=True, blank=True)
     debug_log_count = models.PositiveIntegerField(blank=True, null=True, editable=False)
@@ -1512,12 +1512,12 @@ class ScheduledJob(ApprovableModelMixin, BaseModel):
         return self.job_queue.name if self.job_queue else ""
 
     # equivalent to PeriodicTask.exchange -- unused in Nautobot at this time, AMQP-specific
-    exchange = models.CharField(  # noqa: DJ001
+    exchange = models.CharField(  # ruff: ignore[django-nullable-model-string-field]
         max_length=CHARFIELD_MAX_LENGTH, blank=True, null=True, default=None, editable=False
     )
 
     # equivalent to PeriodicTask.routing_key -- unused in Nautobot at this time, AMQP-specific
-    routing_key = models.CharField(  # noqa: DJ001
+    routing_key = models.CharField(  # ruff: ignore[django-nullable-model-string-field]
         max_length=CHARFIELD_MAX_LENGTH, blank=True, null=True, default=None, editable=False
     )
 

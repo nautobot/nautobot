@@ -31,4 +31,4 @@ class DCIMConfig(NautobotConfig):
         from nautobot.dcim.custom_validators import custom_validators
 
         register_custom_validators(custom_validators)
-        import nautobot.dcim.signals  # noqa: F401  # unused-import -- but this import installs the signals
+        import nautobot.dcim.signals  # ruff: ignore[unused-import]  # this import installs the signals

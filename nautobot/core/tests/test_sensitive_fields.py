@@ -453,7 +453,7 @@ class TokenSensitiveKeyTest(TestCase):
         query projections. A regression here would show up as a per-request query rather than an error,
         which is why the query count is asserted and not just the behavior.
         """
-        user = User.objects.create_user(username="password-kept-testuser", password="s3cret-probe-value")  # noqa: S106
+        user = User.objects.create_user(username="password-kept-testuser", password="s3cret-probe-value")  # ruff: ignore[hardcoded-password-func-arg]
         reloaded = User.objects.get(pk=user.pk)
 
         self.assertIn("password", reloaded.__dict__)

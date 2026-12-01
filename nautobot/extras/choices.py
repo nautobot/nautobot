@@ -618,11 +618,11 @@ class SecretsGroupSecretTypeChoices(ChoiceSet):
     TYPE_AUTHPROTOCOL = "authentication-protocol"
     TYPE_KEY = "key"
     TYPE_NOTES = "notes"
-    TYPE_PASSWORD = "password"  # noqa: S105  # hardcoded-password-string -- false positive
+    TYPE_PASSWORD = "password"  # ruff: ignore[hardcoded-password-string]  # false positive
     TYPE_PRIVALGORITHM = "private-algorithm"
     TYPE_PRIVKEY = "private-key"
-    TYPE_SECRET = "secret"  # noqa: S105  # hardcoded-password-string -- false positive
-    TYPE_TOKEN = "token"  # noqa: S105  # hardcoded-password-string -- false positive
+    TYPE_SECRET = "secret"  # ruff: ignore[hardcoded-password-string]  # false positive
+    TYPE_TOKEN = "token"  # ruff: ignore[hardcoded-password-string]  # false positive
     TYPE_URL = "url"
     TYPE_USERNAME = "username"
 

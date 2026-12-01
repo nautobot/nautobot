@@ -742,7 +742,7 @@ class ParseRedisConnectionTest(SimpleTestCase):
         )
 
     def test_credentials(self):
-        password = "secret"  # noqa: S105  # hardcoded-password-string
+        password = "secret"  # ruff: ignore[hardcoded-password-string]
         self.assertEqual(
             self._parse(NAUTOBOT_REDIS_USERNAME="user", NAUTOBOT_REDIS_PASSWORD=password),
             "redis://user:secret@localhost:6379/0",
@@ -752,7 +752,7 @@ class ParseRedisConnectionTest(SimpleTestCase):
     def test_credentials_with_special_characters(self):
         """Usernames and passwords containing URL-reserved characters must be percent-encoded."""
         username = "us@r:name"
-        password = "decinables#prewad/?@:%"  # noqa: S105  # hardcoded-password-string
+        password = "decinables#prewad/?@:%"  # ruff: ignore[hardcoded-password-string]
         for scheme, host in (("redis", "localhost"), ("rediss", "localhost"), ("unix", "/run/redis.sock")):
             with self.subTest(scheme=scheme):
                 url = self._parse(
@@ -798,7 +798,7 @@ class WarnDeprecatedAtCallerTest(TestCase):
             "<deprecation-shim-stand-in>",
             "exec",
         )
-        exec(code, namespace)  # noqa: S102  # pylint: disable=exec-used  # controlled, test-only source
+        exec(code, namespace)  # ruff: ignore[exec-builtin]  # pylint: disable=exec-used  # controlled, test-only source
         return namespace["shim"]
 
     def test_emits_deprecation_warning(self):

@@ -4865,9 +4865,9 @@ class SecretsGroupTestCase(
         )
 
         secrets = (
-            Secret.objects.create(name="secret 1", provider="text-file", parameters={"path": "/tmp"}),  # noqa: S108  # hardcoded-temp-file -- false positive
-            Secret.objects.create(name="secret 2", provider="text-file", parameters={"path": "/tmp"}),  # noqa: S108  # hardcoded-temp-file -- false positive
-            Secret.objects.create(name="secret 3", provider="text-file", parameters={"path": "/tmp"}),  # noqa: S108  # hardcoded-temp-file -- false positive
+            Secret.objects.create(name="secret 1", provider="text-file", parameters={"path": "/tmp"}),  # ruff: ignore[hardcoded-temp-file]  # false positive
+            Secret.objects.create(name="secret 2", provider="text-file", parameters={"path": "/tmp"}),  # ruff: ignore[hardcoded-temp-file]  # false positive
+            Secret.objects.create(name="secret 3", provider="text-file", parameters={"path": "/tmp"}),  # ruff: ignore[hardcoded-temp-file]  # false positive
         )
 
         SecretsGroupAssociation.objects.create(
@@ -4909,7 +4909,7 @@ class SecretsGroupTestCase(
         secret = Secret.objects.create(
             name="AWS_Secret",
             provider="text-file",
-            parameters={"path": "/tmp"},  # noqa: S108  # hardcoded-temp-file -- false positive
+            parameters={"path": "/tmp"},  # ruff: ignore[hardcoded-temp-file]  # false positive
         )
 
         form_data = {
@@ -4974,7 +4974,7 @@ class SecretsGroupTestCase(
         """
         self.add_permissions(*self.custom_test_permissions)
 
-        secret = Secret.objects.create(name="TempSecret", provider="text-file", parameters={"path": "/tmp"})  # noqa: S108  # hardcoded-temp-file -- false positive
+        secret = Secret.objects.create(name="TempSecret", provider="text-file", parameters={"path": "/tmp"})  # ruff: ignore[hardcoded-temp-file]  # false positive
         secret_pk = secret.pk
         secret.delete()
 

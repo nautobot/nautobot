@@ -916,7 +916,7 @@ def task_navigate_to_service_port(context, service: str, internal_port: str, pro
     """Navigate to the default system application for a specified uri."""
     nautobot_raw_uri = docker_compose(context, f"port {service} {internal_port}").stdout.rstrip()
     # nautobot_raw_uri = docker_compose(context, "port nautobot 8080", hide=True).stdout.rstrip()
-    nautobot_url = f"{proto}://{creds}{nautobot_raw_uri}".replace("0.0.0.0", "127.0.0.1")  # noqa: S104
+    nautobot_url = f"{proto}://{creds}{nautobot_raw_uri}".replace("0.0.0.0", "127.0.0.1")  # ruff: ignore[hardcoded-bind-all-interfaces]
 
     if platform.system().lower() == "darwin":
         open_cmd = "open"

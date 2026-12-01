@@ -174,7 +174,7 @@ def linebreaksbr_exclude_pre(value, autoescape=True):
         value = escape(value)
     # re.split() with a capturing group puts the `<pre>` blocks at the odd indices
     parts = re.split(r"(<pre\b.*?</pre>)", value, flags=re.DOTALL | re.IGNORECASE)
-    return mark_safe(  # noqa: S308  # suspicious-mark-safe-usage, value was escaped above unless already safe
+    return mark_safe(  # ruff: ignore[suspicious-mark-safe-usage]  # value was escaped above unless already safe
         "".join(part if index % 2 else part.replace("\n", "<br>") for index, part in enumerate(parts))
     )
 
@@ -200,7 +200,7 @@ def add_html_id(element_str, id_str):
     match = re.match(r"^(.*?<\w+) ?(.*)$", element_str, flags=re.DOTALL)
     if not match:
         return element_str
-    return mark_safe(match.group(1) + format_html(' id="{}" ', id_str) + match.group(2))  # noqa: S308  # suspicious-mark-safe-usage
+    return mark_safe(match.group(1) + format_html(' id="{}" ', id_str) + match.group(2))  # ruff: ignore[suspicious-mark-safe-usage]
 
 
 @library.filter()
@@ -256,7 +256,7 @@ def render_markdown(value):
     # Sanitize rendered HTML
     html = nautobot_logging.clean_html(html)
 
-    return mark_safe(html)  # noqa: S308  # suspicious-mark-safe-usage, OK here since we sanitized the string earlier
+    return mark_safe(html)  # ruff: ignore[suspicious-mark-safe-usage]  # OK here since we sanitized the string earlier
 
 
 @library.filter()
@@ -1576,7 +1576,7 @@ def tree_hierarchy_ui_representation(tree_depth, hide_hierarchy_ui, base_depth=0
     if isinstance(base_depth, int):  # may be an empty string
         tree_depth = tree_depth[base_depth:]
     ui_representation = " ".join(['<i class="mdi mdi-circle-small"></i>' for _ in tree_depth])
-    return mark_safe(ui_representation)  # noqa: S308 # suspicious-mark-safe-usage, OK here since its just the `i` tag
+    return mark_safe(ui_representation)  # ruff: ignore[suspicious-mark-safe-usage]  # OK here since its just the `i` tag
 
 
 @library.filter()
@@ -1746,5 +1746,5 @@ class CaptureasNode(template.Node):
     def render(self, context):
         output = self.nodelist.render(context)
         output = output.strip()
-        context[self.varname] = mark_safe(output)  # noqa: S308  # we already rendered it, so it's 'safe' now?
+        context[self.varname] = mark_safe(output)  # ruff: ignore[suspicious-mark-safe-usage]  # we already rendered it, so it's 'safe' now?
         return ""

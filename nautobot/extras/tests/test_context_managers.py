@@ -42,12 +42,12 @@ class WebRequestContextTestCase(TestCase):
         self.user = User.objects.create_user(
             username="jacob",
             email="jacob@example.com",
-            password="top_secret",  # noqa: S106  # hardcoded-password-func-arg -- ok as this is test code only
+            password="top_secret",  # ruff: ignore[hardcoded-password-func-arg]  # ok as this is test code only
         )
 
         location_ct = ContentType.objects.get_for_model(Location)
         MOCK_URL = "http://localhost/"
-        MOCK_SECRET = "LOOKATMEIMASECRETSTRING"  # noqa: S105  # hardcoded-password-string -- ok as this is test code
+        MOCK_SECRET = "LOOKATMEIMASECRETSTRING"  # ruff: ignore[hardcoded-password-string]  # ok as this is test code
 
         webhooks = Webhook.objects.bulk_create(
             (
@@ -297,7 +297,7 @@ class BulkEditDeleteChangeLogging(TestCase):
         self.user = User.objects.create_user(
             username="jacob",
             email="jacob@example.com",
-            password="top_secret",  # noqa: S106  # hardcoded-password-func-arg -- ok as this is test code only
+            password="top_secret",  # ruff: ignore[hardcoded-password-func-arg]  # ok as this is test code only
         )
 
     def test_change_log_created(self):

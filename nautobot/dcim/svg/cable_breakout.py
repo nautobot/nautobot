@@ -342,4 +342,4 @@ class BreakoutDiagramSVG:
         lines = self._render_lane_lines(drawing, a_connector_y_centers, b_connector_y_centers, total_width)
         self._render_lane_labels(drawing, lines)
 
-        return mark_safe(drawing.tostring())  # noqa: S308
+        return mark_safe(drawing.tostring())  # ruff: ignore[suspicious-mark-safe-usage]

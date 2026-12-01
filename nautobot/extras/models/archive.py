@@ -230,7 +230,7 @@ class ArchivedJobResult(ArchivedLogModel, CustomFieldModel):
     job_model_id = models.UUIDField(blank=True, null=True, db_index=True)
     name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, db_index=True)
     # Not indexed, as only live `JobResult` records are looked up by `task_name` during job execution.
-    task_name = models.CharField(  # noqa: DJ001  # matches the live column, which is nullable
+    task_name = models.CharField(  # ruff: ignore[django-nullable-model-string-field]  # matches the live column, which is nullable
         max_length=CHARFIELD_MAX_LENGTH,
         null=True,
         help_text="Registered name of the Celery task for this job. Internal use only.",
@@ -261,11 +261,11 @@ class ArchivedJobResult(ArchivedLogModel, CustomFieldModel):
         editable=False,
         help_text="The data returned by the task",
     )
-    worker = models.CharField(max_length=100, null=True, default=None)  # noqa: DJ001  # matches the live column
+    worker = models.CharField(max_length=100, null=True, default=None)  # ruff: ignore[django-nullable-model-string-field]  # matches the live column
     task_args = models.JSONField(blank=True, default=list, encoder=NautobotKombuJSONEncoder)
     task_kwargs = models.JSONField(blank=True, default=dict, encoder=NautobotKombuJSONEncoder)
     celery_kwargs = models.JSONField(blank=True, default=dict, encoder=NautobotKombuJSONEncoder)
-    traceback = models.TextField(blank=True, null=True)  # noqa: DJ001  # matches the live column
+    traceback = models.TextField(blank=True, null=True)  # ruff: ignore[django-nullable-model-string-field]  # matches the live column
     meta = models.JSONField(null=True, default=None, editable=False)
     # Not indexed, unlike the live `scheduled_job` foreign key: `scheduled_job` can't be followed from an archived
     # job result.

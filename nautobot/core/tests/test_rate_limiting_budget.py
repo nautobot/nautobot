@@ -15,7 +15,7 @@ class GetRateLimitBucketIdTestCase(SimpleTestCase):
     """Test logic for rate limiting bucket identification."""
 
     def test_token_is_never_present_in_the_bucket_id(self):
-        token_key = "0123456789abcdef0123456789abcdef01234567"  # noqa: S105  # hardcoded-password-string
+        token_key = "0123456789abcdef0123456789abcdef01234567"  # ruff: ignore[hardcoded-password-string]
         user_token = f"Token {token_key}"
 
         bucket_id = get_rate_limit_bucket_id(user_token)

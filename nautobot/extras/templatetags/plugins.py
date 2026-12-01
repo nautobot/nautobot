@@ -57,7 +57,7 @@ def _get_registered_content(obj, method, template_context, return_html=True):
     if not return_html:
         return objects
 
-    return mark_safe(html)  # noqa: S308  # suspicious-mark-safe-usage -- we have to trust plugins to provide safe HTML
+    return mark_safe(html)  # ruff: ignore[suspicious-mark-safe-usage]  # we have to trust plugins to provide safe HTML
 
 
 def _get_registered_ui_content(obj, attr) -> list:

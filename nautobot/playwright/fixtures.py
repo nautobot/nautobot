@@ -34,8 +34,8 @@ PLAYWRIGHT_DEFAULT_URL = "http://localhost:8080"
 # (createsuperuser admin/admin plus the well-known dev API token); they are
 # never valid against a real deployment.
 PLAYWRIGHT_DEFAULT_USERNAME = "admin"
-PLAYWRIGHT_DEFAULT_PASSWORD = "admin"  # noqa: S105
-PLAYWRIGHT_DEFAULT_API_TOKEN = "0123456789abcdef0123456789abcdef01234567"  # noqa: S105
+PLAYWRIGHT_DEFAULT_PASSWORD = "admin"  # ruff: ignore[hardcoded-password-string]
+PLAYWRIGHT_DEFAULT_API_TOKEN = "0123456789abcdef0123456789abcdef01234567"  # ruff: ignore[hardcoded-password-string]
 
 # Sent on every browser context; the development config reads it and leaves the debug toolbar off.
 DISABLE_DEBUG_TOOLBAR_HEADERS = {"X-Disable-Debug-Toolbar": "1"}

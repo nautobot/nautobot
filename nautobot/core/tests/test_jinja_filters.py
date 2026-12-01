@@ -75,7 +75,7 @@ class NautobotJinjaFilterTest(TestCase):
                 data.render_jinja2("{{ data | " + helper + " }}", {"data": None})
             except TemplateAssertionError:
                 raise
-            except Exception:  # noqa: S110  # try-except-pass -- an antipattern in general, but OK here
+            except Exception:  # ruff: ignore[try-except-pass]  # an antipattern in general, but OK here
                 pass
 
     def test_netutils_filters_in_jinja(self):
@@ -87,7 +87,7 @@ class NautobotJinjaFilterTest(TestCase):
                 data.render_jinja2("{{ data | " + filter_ + " }}", {"data": None})
             except TemplateAssertionError:
                 raise
-            except Exception:  # noqa: S110  # try-except-pass -- an antipattern in general, but OK here
+            except Exception:  # ruff: ignore[try-except-pass]  # an antipattern in general, but OK here
                 pass
 
     def test_settings_or_config_app_name_not_supported_in_jinja(self):
@@ -353,7 +353,7 @@ class NautobotJinjaFilterTest(TestCase):
         """
         user = users_models.User.objects.create_user(
             username="jinja-password-testuser",
-            password="probe-password-value",  # noqa: S106
+            password="probe-password-value",  # ruff: ignore[hardcoded-password-func-arg]
         )
         context = {"user": user, "obj": user}
         for strict in (True, False):
@@ -378,7 +378,7 @@ class NautobotJinjaFilterTest(TestCase):
         """
         user = users_models.User.objects.create_user(
             username="jinja-hyperlink-filter-testuser",
-            password="probe-password-value",  # noqa: S106  # hardcoded-password-func-arg -- ok as this is test code only
+            password="probe-password-value",  # ruff: ignore[hardcoded-password-func-arg]  # ok as this is test code only
         )
         token = users_models.Token.objects.create(user=user, description="hyperlink filter regression")
         context = {"user": user, "token": token}
@@ -406,7 +406,7 @@ class NautobotJinjaFilterTest(TestCase):
         """
         user = users_models.User.objects.create_user(
             username="jinja-read-by-name-testuser",
-            password="probe-password-value",  # noqa: S106  # hardcoded-password-func-arg -- ok as this is test code only
+            password="probe-password-value",  # ruff: ignore[hardcoded-password-func-arg]  # ok as this is test code only
         )
         token = users_models.Token.objects.create(user=user, description="read by name regression")
         context = {
@@ -532,7 +532,7 @@ class NautobotJinjaFilterTest(TestCase):
         """
         user = users_models.User.objects.create_user(
             username="jinja-bare-projection-testuser",
-            password="probe-password-value",  # noqa: S106  # hardcoded-password-func-arg -- ok as this is test code only
+            password="probe-password-value",  # ruff: ignore[hardcoded-password-func-arg]  # ok as this is test code only
         )
         token = users_models.Token.objects.create(user=user, description="bare projection regression")
         permission = users_models.ObjectPermission.objects.create(
@@ -584,7 +584,7 @@ class NautobotJinjaFilterTest(TestCase):
         """
         user = users_models.User.objects.create_user(
             username="jinja-sensitive-filter-testuser",
-            password="probe-password-value",  # noqa: S106  # hardcoded-password-func-arg -- ok as this is test code only
+            password="probe-password-value",  # ruff: ignore[hardcoded-password-func-arg]  # ok as this is test code only
         )
         users_models.Token.objects.create(user=user)
         permission = users_models.ObjectPermission.objects.create(
