@@ -1,5 +1,5 @@
 from .base import *  # ruff: ignore[undefined-local-with-import-star]
-from .contacts import (
+from .contacts import (  # pylint: disable=useless-import-alias
     ContactAssociationBulkEditForm as ContactAssociationBulkEditForm,
     ContactAssociationForm as ContactAssociationForm,
     ContactBulkEditForm as ContactBulkEditForm,

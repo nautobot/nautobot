@@ -799,7 +799,7 @@ class GraphQLExtendSchemaType(GraphQLTestCaseBase):
         schema = extend_schema_type_tags(self.schema, Location)
 
         self.assertTrue(hasattr(schema, "resolve_tags"))
-        self.assertIsInstance(schema.resolve_tags, types.FunctionType)
+        self.assertIsInstance(schema.resolve_tags, types.FunctionType)  # pylint: disable=no-member
 
     def test_extend_config_context(self):
         schema = extend_schema_type_config_context(DeviceTypeGraphQL, Device)
@@ -810,7 +810,7 @@ class GraphQLExtendSchemaType(GraphQLTestCaseBase):
         schema = extend_schema_type(DeviceTypeGraphQL)
         self.assertIn("config_context", schema._meta.fields.keys())
         self.assertTrue(hasattr(schema, "resolve_tags"))
-        self.assertIsInstance(schema.resolve_tags, types.FunctionType)
+        self.assertIsInstance(schema.resolve_tags, types.FunctionType)  # pylint: disable=no-member
 
     def test_extend_schema_location(self):
         schema = extend_schema_type(self.schema)
@@ -822,7 +822,7 @@ class GraphQLExtendSchemaType(GraphQLTestCaseBase):
         schema = extend_schema_type_null_field_choice(self.schema, Interface)
 
         self.assertTrue(hasattr(schema, "resolve_mode"))
-        self.assertIsInstance(schema.resolve_mode, types.FunctionType)
+        self.assertIsInstance(schema.resolve_mode, types.FunctionType)  # pylint: disable=no-member
 
 
 class GraphQLExtendSchemaRelationship(GraphQLTestCaseBase):
