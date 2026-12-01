@@ -742,7 +742,7 @@ class ParseRedisConnectionTest(SimpleTestCase):
         )
 
     def test_credentials(self):
-        password = "secret"  # ruff: ignore[hardcoded-password-string]
+        password = "secret"
         self.assertEqual(
             self._parse(NAUTOBOT_REDIS_USERNAME="user", NAUTOBOT_REDIS_PASSWORD=password),
             "redis://user:secret@localhost:6379/0",
@@ -752,7 +752,7 @@ class ParseRedisConnectionTest(SimpleTestCase):
     def test_credentials_with_special_characters(self):
         """Usernames and passwords containing URL-reserved characters must be percent-encoded."""
         username = "us@r:name"
-        password = "decinables#prewad/?@:%"  # ruff: ignore[hardcoded-password-string]
+        password = "decinables#prewad/?@:%"
         for scheme, host in (("redis", "localhost"), ("rediss", "localhost"), ("unix", "/run/redis.sock")):
             with self.subTest(scheme=scheme):
                 url = self._parse(

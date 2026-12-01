@@ -483,6 +483,11 @@ ignore = [
 # assertion idiom (there is no self.assertEqual outside unittest test cases).
 "nautobot/playwright/**" = ["assert"]
 "nautobot/*/tests/integration/**" = ["assert"]
+"nautobot/*/tests/**" = [
+    "hardcoded-password-func-arg",
+    "hardcoded-password-string",
+    "suspicious-non-cryptographic-random-usage",
+]
 
 [tool.ruff.lint.isort]
 combine-as-imports = true

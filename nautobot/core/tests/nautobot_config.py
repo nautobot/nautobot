@@ -32,7 +32,7 @@ PLUGINS = [
 ]
 
 # Hard-code the SECRET_KEY for simplicity
-SECRET_KEY = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"  # ruff: ignore[hardcoded-password-string]
+SECRET_KEY = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
 
 # Use in-memory Constance backend instead of database backend so that settings don't leak between parallel tests.
 CONSTANCE_BACKEND = "constance.backends.memory.MemoryBackend"

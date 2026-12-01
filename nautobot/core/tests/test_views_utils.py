@@ -284,7 +284,7 @@ class GetBulkQuerysetFromViewTestCase(TestCase):
 
     def setUp(self):
         super().setUp()
-        self.user = User.objects.create_user(username="testuser", password="testpass", is_superuser=True)  # ruff: ignore[hardcoded-password-func-arg]  # ok as this is test code only
+        self.user = User.objects.create_user(username="testuser", password="testpass", is_superuser=True)
         self.vrfs = []
         namespace = Namespace.objects.create(name="test-namespace")
         for i in range(10):
@@ -406,7 +406,7 @@ class GetBulkQuerysetFromViewTestCase(TestCase):
         # Create a non-superuser with no permissions
         limited_permissions_user = User.objects.create_user(
             username="user_no_perms",
-            password="testpass",  # ruff: ignore[hardcoded-password-func-arg]  # ok as this is test code only
+            password="testpass",
             is_superuser=False,
         )
         # Assign object permission

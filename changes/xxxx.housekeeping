@@ -1,1 +1,2 @@
 Enabled Ruff preview rules `noqa-comments`, `rule-codes-in-selectors`, and `rule-codes-in-suppression-commments` and addressed all issues flagged by these rules.
+Disabled for all test files the Ruff rules `hardcoded-password-func-arg`, `hardcoded-password-string`, and `suspicious-non-cryptographic-random-usage`.

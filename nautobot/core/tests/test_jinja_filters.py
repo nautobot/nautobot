@@ -353,7 +353,7 @@ class NautobotJinjaFilterTest(TestCase):
         """
         user = users_models.User.objects.create_user(
             username="jinja-password-testuser",
-            password="probe-password-value",  # ruff: ignore[hardcoded-password-func-arg]
+            password="probe-password-value",
         )
         context = {"user": user, "obj": user}
         for strict in (True, False):
@@ -378,7 +378,7 @@ class NautobotJinjaFilterTest(TestCase):
         """
         user = users_models.User.objects.create_user(
             username="jinja-hyperlink-filter-testuser",
-            password="probe-password-value",  # ruff: ignore[hardcoded-password-func-arg]  # ok as this is test code only
+            password="probe-password-value",
         )
         token = users_models.Token.objects.create(user=user, description="hyperlink filter regression")
         context = {"user": user, "token": token}
@@ -406,7 +406,7 @@ class NautobotJinjaFilterTest(TestCase):
         """
         user = users_models.User.objects.create_user(
             username="jinja-read-by-name-testuser",
-            password="probe-password-value",  # ruff: ignore[hardcoded-password-func-arg]  # ok as this is test code only
+            password="probe-password-value",
         )
         token = users_models.Token.objects.create(user=user, description="read by name regression")
         context = {
@@ -532,7 +532,7 @@ class NautobotJinjaFilterTest(TestCase):
         """
         user = users_models.User.objects.create_user(
             username="jinja-bare-projection-testuser",
-            password="probe-password-value",  # ruff: ignore[hardcoded-password-func-arg]  # ok as this is test code only
+            password="probe-password-value",
         )
         token = users_models.Token.objects.create(user=user, description="bare projection regression")
         permission = users_models.ObjectPermission.objects.create(
@@ -584,7 +584,7 @@ class NautobotJinjaFilterTest(TestCase):
         """
         user = users_models.User.objects.create_user(
             username="jinja-sensitive-filter-testuser",
-            password="probe-password-value",  # ruff: ignore[hardcoded-password-func-arg]  # ok as this is test code only
+            password="probe-password-value",
         )
         users_models.Token.objects.create(user=user)
         permission = users_models.ObjectPermission.objects.create(

@@ -452,7 +452,7 @@ class UtilsTestCase(TestCase):
             },
         },
         KUBERNETES_SSL_CA_CERT_PATH="/path/to/ca.crt",
-        KUBERNETES_TOKEN_PATH="/path/to/token",  # ruff: ignore[hardcoded-password-func-arg]
+        KUBERNETES_TOKEN_PATH="/path/to/token",
         KUBERNETES_DEFAULT_SERVICE_ADDRESS="https://kubernetes.default.svc",
     )
     @mock.patch("nautobot.extras.utils.transaction.on_commit")
