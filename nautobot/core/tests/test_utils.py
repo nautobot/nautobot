@@ -190,6 +190,31 @@ class RequestCacheTest(TestCase):
             self.assertEqual(get_request_cache()["another_key"], "another_value")
         self.assertIsNone(get_request_cache())
 
+    def test_invalidate_cache_clears_matching_request_cache_entries(self):
+        """invalidate_cache() must also drop its keys and patterns from the current request_cache() scope."""
+        key = f"nautobot.core.tests.invalidate.{uuid.uuid4()}"
+        pattern_prefix = f"nautobot.core.tests.invalidate_pattern.{uuid.uuid4()}"
+        with request_cache():
+            local = get_request_cache()
+            local[key] = "stale"
+            local[f"{pattern_prefix}(model=dcim.location)"] = "stale"
+            local["nautobot.core.tests.unrelated"] = "kept"
+            invalidate_cache(keys=[key], patterns=[f"{pattern_prefix}*"])
+            self.assertNotIn(key, local)
+            self.assertNotIn(f"{pattern_prefix}(model=dcim.location)", local)
+            self.assertEqual(local["nautobot.core.tests.unrelated"], "kept")
+
+    def test_invalidate_cache_lets_cache_get_or_set_recompute_in_same_scope(self):
+        key = f"nautobot.core.tests.invalidate.{uuid.uuid4()}"
+        self.addCleanup(cache.delete, key)
+        with request_cache():
+            value, _ = cache_get_or_set(key, lambda: "old", timeout=None)
+            self.assertEqual(value, "old")
+            invalidate_cache(keys=[key])
+            value, hit = cache_get_or_set(key, lambda: "new", timeout=None)
+            self.assertEqual(value, "new")
+            self.assertFalse(hit)
+
 
 class CacheGetOrSetTest(TestCase):
     """
