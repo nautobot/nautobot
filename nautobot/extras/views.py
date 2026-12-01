@@ -965,6 +965,7 @@ class ConfigContextUIViewSet(NautobotUIViewSet):
                     "tenants",
                     "device_redundancy_groups",
                     "dynamic_groups",
+                    "tags",
                 ],
             ),
         )

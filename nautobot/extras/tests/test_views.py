@@ -1828,6 +1828,22 @@ class ConfigContextTestCase(
         self.assertHttpStatus(self.client.post(**request), 200)
         self.assertEqual(self._get_queryset().filter(name="Config Context with schema").count(), 0)
 
+    def test_assignment_panel_lists_tags(self):
+        """The Assignment panel on the detail page must show the config context's tags."""
+        tag = Tag.objects.create(name="Assignment Panel Tag")
+        config_context = ConfigContext.objects.create(name="Tagged Config Context", data={"foo": "bar"})
+        config_context.tags.add(tag)
+
+        self.add_permissions("extras.view_configcontext")
+        response = self.client.get(config_context.get_absolute_url(), follow=True)
+        self.assertHttpStatus(response, 200)
+
+        content = extract_page_body(response.content.decode(response.charset))
+        # The panel renders the tag values into the `assignment_value_tags` cell; the standalone Tags panel
+        # renders the same tag elsewhere on the page, so the cell id is what pins this assertion to Assignment.
+        tags_cell = content[content.index('id="assignment_value_tags"') :]
+        self.assertIn(tag.name, tags_cell.split("</td>")[0])
+
 
 class ConfigContextSchemaTestCase(ViewTestCases.OrganizationalObjectViewTestCase):
     model = ConfigContextSchema
