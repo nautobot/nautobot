@@ -1263,6 +1263,10 @@ class GraphQLAPIPermissionTest(GraphQLTestCaseBase):
         location_list = list(Location.objects.values_list("name", flat=True))
         self.assertEqual(location_names, location_list)
 
+    def test_graphql_query_invalid_json(self):
+        response = self.clients[0].post(self.api_url, "query: hello {}", content_type="application/json")
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+
 
 class GraphQLQueryTest(GraphQLTestCaseBase):
     """Execute various GraphQL queries and verify their correct responses."""
