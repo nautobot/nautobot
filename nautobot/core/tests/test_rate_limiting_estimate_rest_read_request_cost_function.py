@@ -13,11 +13,24 @@ from nautobot.core.rate_limiting.rest_calculator import estimate_rest_read_reque
     PAGINATE_COUNT=PAGINATE_COUNT_DEFAULT,
 )
 class EstimateRestReadRequestCostTestCase(SimpleTestCase):
+    """
+    A class to exercise the method `estimate_rest_read_request_cost`
+    """
+
     def cost_for_requested_records_per_page(self, requested_records_per_page):
         rest_read_request_features = RestReadRequestFeatures(records_per_page=requested_records_per_page)
         return estimate_rest_read_request_cost(rest_read_request_features)
 
     def test_documented_costs_for_default_weights(self):
+        # This is an explicit cost table for the `limit` keyword
+        # Each value is intentional to demonstrate the specific areas of concern
+        # 1 -> 6 and 10 -> 6 - is the the base cost plus math.ceil.
+        #    A one-record request is not meaningfully cheaper than a ten-record cost
+        # None -> 10 - shows that omitting the limit keyword is not free
+        #    It resolves through calculate_records_per_page to PAGINATE_COUNT, so the client is charged
+        #    for the page the server will actually build.
+        # 100 -> 15 and 1000 -> 105 - shows the row cost is taking over from the base cost
+        #     and 1000 is the MAX_PAGE_SIZE ceiling AKA most expensive bounded read.
         expected_costs = {1: 6, 10: 6, None: 10, 100: 15, 1000: 105}
 
         for requested_records_per_page, expected_cost in expected_costs.items():
@@ -47,8 +60,17 @@ class EstimateRestReadRequestCostTestCase(SimpleTestCase):
     def test_absent_limit_is_capped_when_server_default_exceeds_max_page_size(self):
         absent_limit_cost = self.cost_for_requested_records_per_page(None)
         capped_limit_cost = self.cost_for_requested_records_per_page(65000)
+        max_page_size_cost = self.cost_for_requested_records_per_page(MAX_PAGE_SIZE_DEFAULT)
+        # 0 means get everything
+        all_records_limit_cost = self.cost_for_requested_records_per_page(0)
+
+        with override_settings(PAGINATE_COUNT=2000):
+            smaller_overshooting_default_cost = self.cost_for_requested_records_per_page(None)
 
         self.assertEqual(absent_limit_cost, capped_limit_cost)
+        self.assertEqual(absent_limit_cost, max_page_size_cost)
+        self.assertEqual(absent_limit_cost, all_records_limit_cost)
+        self.assertEqual(absent_limit_cost, smaller_overshooting_default_cost)
         self.assertEqual(absent_limit_cost, 105)
 
     @override_settings(MAX_PAGE_SIZE=0)
@@ -58,3 +80,4 @@ class EstimateRestReadRequestCostTestCase(SimpleTestCase):
 
         self.assertLess(unbounded_cost, math.inf)
         self.assertGreater(unbounded_cost, minimum_cost)
+        self.assertEqual(unbounded_cost, 10005)

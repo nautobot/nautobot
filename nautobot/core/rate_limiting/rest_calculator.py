@@ -96,9 +96,8 @@ def calculate_records_per_page(requested_records_per_page):
 
 
 def calculate_chargeable_records_per_page(records_per_page):
-    # There is a small possibility that an infinite/all records request can be made
-    # ?limit=0
-    # MAX_PAGE_SIZE = 0
+    # There is a small possibility that an infinite/all records request can be made when
+    # MAX_PAGE_SIZE = 0 and limit=0
     # When this happens, this would be the most expensive request we can get as it would retrieve everything
     # We can't know ahead of time how much this would cost without doing the actual query, so instead we choose
     # to penalize this request by adding a multiplier of 100 as a negative reinforcement for this
