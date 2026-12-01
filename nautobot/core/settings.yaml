@@ -2128,29 +2128,15 @@ properties:
       "RATE_LIMITING_REST_BUDGET": "#rate_limiting_rest_budget"
     type: "string"
     version_added: "3.3.0"
-  RATE_LIMITING_REST_PAGINATION_COST:
-    default: 3.0
-    description: >-
-      Cost added for each request a client would need to issue in order to page through the entire
-      result set.
-    details: |-
-      The number of requests is `ceil(record_count ÷ records_per_page)`, with a floor of `1`, where
-      `records_per_page` is the page size the paginator will actually serve for the request. A larger
-      `limit` therefore implies fewer requests and a lower cost.
-    environment_variable: "NAUTOBOT_RATE_LIMITING_REST_PAGINATION_COST"
-    see_also:
-      "RATE_LIMITING_REST_READ_COST": "#rate_limiting_rest_read_cost"
-    type: "number"
-    version_added: "3.3.0"
   RATE_LIMITING_REST_READ_COST:
-    default: 1.0
+    default: 5.0
     description: "Base cost of a REST API `GET`, `HEAD`, or `OPTIONS` request."
     details: |-
       This is the starting point for the REST cost estimate of a read request. The weights combine
       as follows:
 
       1. Start from `READ_COST`.
-      2. Add `PAGINATION_COST` for each request needed to page through the whole result set.
+      2. Add `ROW_COST` for each row on the page the request would return.
       3. Multiply by `1 + (depth × DEPTH_MULTIPLIER_PER_LEVEL)` when `depth` is non-zero.
       4. Add `INDEXABLE_LOOKUP_COST` for every filter whose lookup can use an index, and
          `UNINDEXABLE_LOOKUP_COST` for every filter whose lookup cannot.
@@ -2163,6 +2149,32 @@ properties:
     environment_variable: "NAUTOBOT_RATE_LIMITING_REST_READ_COST"
     see_also:
       "RATE_LIMITING_REST_MODE": "#rate_limiting_rest_mode"
+      "RATE_LIMITING_REST_ROW_COST": "#rate_limiting_rest_row_cost"
+    type: "number"
+    version_added: "3.3.0"
+  RATE_LIMITING_REST_ROW_COST:
+    default: 0.1
+    description: >-
+      Cost added for each row on the page that a REST API read request would return.
+    details: |-
+      The row count is the size of the page the request would return: the requested `limit`, or
+      `PAGINATE_COUNT` when no `limit` is given, bounded by `MAX_PAGE_SIZE`. It is the size of the
+      page, not the number of records that actually match the filter, so a narrow filter requested
+      with a large `limit` is charged for the large page.
+
+      At the default weights a request costs as much as 50 rows, so many small pages cost more in
+      total than one large page covering the same records.
+
+      Setting `MAX_PAGE_SIZE` to `0` removes any upper bound for a request. In that instance a normal request
+      is then charged for the `limit` it asked for. The exception is when `limit=0` and `MAX_PAGE_SIZE=0`.
+      This option pairing serves every record. Because this is an unbounded request the request is
+      penalized with a modifier that increases the row count estimation by two orders of magnitude (100). It is
+      a best effort negative reinforcement modifier to discourage this approach of querying when rate limiting is enabled.
+    environment_variable: "NAUTOBOT_RATE_LIMITING_REST_ROW_COST"
+    see_also:
+      "MAX_PAGE_SIZE": "#max_page_size"
+      "PAGINATE_COUNT": "#paginate_count"
+      "RATE_LIMITING_REST_READ_COST": "#rate_limiting_rest_read_cost"
     type: "number"
     version_added: "3.3.0"
   RATE_LIMITING_REST_UNINDEXABLE_LOOKUP_COST:

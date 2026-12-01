@@ -95,6 +95,24 @@ def calculate_records_per_page(requested_records_per_page):
     return min(requested_records_per_page, max_page_size)
 
 
+def calculate_chargeable_records_per_page(records_per_page):
+    # There is a small possibility that an infinite/all records request can be made
+    # ?limit=0
+    # MAX_PAGE_SIZE = 0
+    # When this happens, this would be the most expensive request we can get as it would retrieve everything
+    # We can't know ahead of time how much this would cost without doing the actual query, so instead we choose
+    # to penalize this request by adding a multiplier of 100 as a negative reinforcement for this
+    if math.isinf(records_per_page):
+        return MAX_PAGE_SIZE_DEFAULT * 100
+
+    max_page_size = get_settings_or_config("MAX_PAGE_SIZE", fallback=MAX_PAGE_SIZE_DEFAULT)
+
+    if not max_page_size:
+        return records_per_page
+
+    return min(records_per_page, max_page_size)
+
+
 @dataclasses.dataclass
 class RestReadRequestFeatures:
     records_per_page: int | None = None  # AKA Limit parameter
@@ -170,13 +188,10 @@ def estimate_rest_read_request_cost(rest_read_request_features):
 
     total_request_cost += settings.RATE_LIMITING_REST_READ_COST
 
-    # TODO: discuss this numerator anchoring
-    placeholder_record_count = 20
     nautobot_allowed_records_per_page = calculate_records_per_page(rest_read_request_features.records_per_page)
-    # Floored at one: no result set, however small, is retrievable in fewer than one request
-    pages_required_for_full_read = max(1, math.ceil(placeholder_record_count / nautobot_allowed_records_per_page))
-    pagination_cost = pages_required_for_full_read * settings.RATE_LIMITING_REST_PAGINATION_COST
-    total_request_cost += pagination_cost
+    chargeable_records_per_page = calculate_chargeable_records_per_page(nautobot_allowed_records_per_page)
+    row_cost = chargeable_records_per_page * settings.RATE_LIMITING_REST_ROW_COST
+    total_request_cost += row_cost
 
     if rest_read_request_features.depth != 0:
         depth_cost = 1 + rest_read_request_features.depth * settings.RATE_LIMITING_REST_DEPTH_MULTIPLIER_PER_LEVEL

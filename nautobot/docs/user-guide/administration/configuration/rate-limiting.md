@@ -70,9 +70,9 @@ The complexity cost process can be overridden using a custom function. See [Cust
 | [`RATE_LIMITING_REST_MODE`](settings.md#rate_limiting_rest_mode)                                  | `off`   | `off`, `report`, or `enforce`.                      |
 | [`RATE_LIMITING_REST_BUDGET`](settings.md#rate_limiting_rest_budget)                                | `1000`  | Complexity cost points granted for each token's budget window.           |
 | [`RATE_LIMITING_REST_BUDGET_WINDOW_IN_SECONDS`](settings.md#rate_limiting_rest_budget_window_in_seconds)              | `60`    | Length of the token's budget window in seconds.                    |
-| [`RATE_LIMITING_REST_READ_COST`](settings.md#rate_limiting_rest_read_cost)                             | `1.0`   | Base cost of a REST read request.                        |
+| [`RATE_LIMITING_REST_READ_COST`](settings.md#rate_limiting_rest_read_cost)                             | `5.0`   | Base cost of a REST read request.                        |
 | [`RATE_LIMITING_REST_WRITE_COST`](settings.md#rate_limiting_rest_write_cost)                            | `3.0`   | Flat cost of a REST write request.                       |
-| [`RATE_LIMITING_REST_PAGINATION_COST`](settings.md#rate_limiting_rest_pagination_cost)                       | `3.0`   | Cost for each page of the request's result set.                    |
+| [`RATE_LIMITING_REST_ROW_COST`](settings.md#rate_limiting_rest_row_cost)                       | `0.1`   | Cost for each row on the page the request returns.                    |
 | [`RATE_LIMITING_REST_INDEXABLE_LOOKUP_COST`](settings.md#rate_limiting_rest_indexable_lookup_cost)                 | `3.0`   | Cost for each indexable filter.                          |
 | [`RATE_LIMITING_REST_UNINDEXABLE_LOOKUP_COST`](settings.md#rate_limiting_rest_unindexable_lookup_cost)               | `3.0`   | Cost for each unindexable filter.                        |
 | [`RATE_LIMITING_REST_DEPTH_MULTIPLIER_PER_LEVEL`](settings.md#rate_limiting_rest_depth_multiplier_per_level)            | `1.0`   | Weight of each level of `depth`.                    |
