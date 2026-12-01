@@ -1691,7 +1691,7 @@ class ScheduledJob(ApprovableModelMixin, BaseModel):
             try:
                 self.get_crontab(self.crontab, tz=self.time_zone)
             except Exception as e:
-                raise ValidationError({"crontab": e}) from e
+                raise ValidationError({"crontab": "Please enter a valid crontab"}) from e
         if not self.enabled:
             self.last_run_at = None
         # When celery beat finishes executing a one-off job, it sets enabled=False and calls save().

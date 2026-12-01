@@ -567,7 +567,7 @@ class DeviceViewSet(ConfigContextQuerySetMixin, NautobotModelViewSet):
         try:
             d.open()
         except Exception as e:
-            raise ServiceUnavailable(f"Error connecting to the device at {host}: {e}") from e
+            raise ServiceUnavailable(f"Error connecting to the device at {host}") from e
 
         # Validate and execute each specified NAPALM method
         for method in napalm_methods:
