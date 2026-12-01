@@ -4656,7 +4656,7 @@ class CableTestCase(ModelTestCases.BaseModelTestCase):
             cable.add_termination(rears_a[connector - 1], "A", connector=connector)
             cable.add_termination(rears_b[connector - 1], "B", connector=connector)
 
-        for connector, (rear_a, rear_b) in enumerate(zip(rears_a, rears_b), start=1):
+        for connector, (rear_a, rear_b) in enumerate(zip(rears_a, rears_b, strict=True), start=1):
             with self.subTest(connector=connector):
                 rear_a.refresh_from_db()
                 rear_b.refresh_from_db()
@@ -6754,7 +6754,7 @@ class DeviceClusterAssignmentTestCase(ModelTestCases.BaseModelTestCase):
         DeviceClusterAssignment.objects.create(device=device_multi_clusters, cluster=self.clusters[1])
 
         with self.assertRaises(Cluster.MultipleObjectsReturned):
-            device_multi_clusters.cluster
+            device_multi_clusters.cluster  # ruff: ignore[useless-expression]
         self.assertEqual(device_multi_clusters.clusters.count(), 2)
         self.assertIn(self.clusters[0], device_multi_clusters.clusters.all())
         self.assertIn(self.clusters[1], device_multi_clusters.clusters.all())

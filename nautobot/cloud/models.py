@@ -121,7 +121,7 @@ class CloudResourceTypeMixin(models.Model):
                             e.message,
                         ]
                     }
-                )
+                ) from e
 
 
 @extras_features(

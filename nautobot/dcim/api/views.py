@@ -461,29 +461,31 @@ class DeviceViewSet(ConfigContextQuerySetMixin, NautobotModelViewSet):
             try:
                 # Attempt to complete a DNS name resolution if no primary_ip is set
                 host = socket.gethostbyname(device.name)
-            except socket.gaierror:
+            except socket.gaierror as err:
                 # Name lookup failure
                 raise ServiceUnavailable(
                     f"Name lookup failure, unable to resolve IP address for {device.name}. Please set Primary IP or "
                     f"setup name resolution."
-                )
+                ) from err
 
         # Check that NAPALM is installed
         try:
             import napalm
             from napalm.base.exceptions import ModuleImportError
         except ModuleNotFoundError as e:
-            if getattr(e, "name") == "napalm":
-                raise ServiceUnavailable("NAPALM is not installed. Please see the documentation for instructions.")
+            if e.name == "napalm":
+                raise ServiceUnavailable(
+                    "NAPALM is not installed. Please see the documentation for instructions."
+                ) from e
             raise e
 
         # Validate the configured driver
         try:
             driver = napalm.get_network_driver(device.platform.napalm_driver)
-        except ModuleImportError:
+        except ModuleImportError as err:
             raise ServiceUnavailable(
                 f"NAPALM driver for platform {device.platform} not found: {device.platform.napalm_driver}."
-            )
+            ) from err
 
         # Verify user permission
         if not request.user.has_perm("dcim.napalm_read_device"):
@@ -565,7 +567,7 @@ class DeviceViewSet(ConfigContextQuerySetMixin, NautobotModelViewSet):
         try:
             d.open()
         except Exception as e:
-            raise ServiceUnavailable(f"Error connecting to the device at {host}: {e}")
+            raise ServiceUnavailable(f"Error connecting to the device at {host}: {e}") from e
 
         # Validate and execute each specified NAPALM method
         for method in napalm_methods:

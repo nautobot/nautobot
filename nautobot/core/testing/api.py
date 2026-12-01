@@ -1139,7 +1139,7 @@ class APIViewTestCases:
             PATCH a single object without permission.
             """
             url = self._get_detail_url(self._get_queryset().first())
-            update_data = self.update_data or getattr(self, "create_data")[0]
+            update_data = self.update_data or self.create_data[0]
 
             # Try PATCH without permission
             with utils.disable_warnings("django.request"):
@@ -1182,7 +1182,7 @@ class APIViewTestCases:
             self.maxDiff = None
             instance = self._get_queryset().first()
             url = self._get_detail_url(instance)
-            update_data = self.update_data or getattr(self, "create_data")[0]
+            update_data = self.update_data or self.create_data[0]
 
             # Add object-level permission
             obj_perm = users_models.ObjectPermission(name="Test permission", actions=["change"])

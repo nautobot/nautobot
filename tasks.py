@@ -458,7 +458,7 @@ def dump_service_ports_to_disk(context):
     """
     service_ports = {}
 
-    for attempt in range(4):  # pylint: disable=unused-variable
+    for _attempt in range(4):  # pylint: disable=unused-variable
         result = docker_compose(context, "ps --format json", hide=True)
 
         for line in result.stdout.splitlines():
@@ -1045,8 +1045,8 @@ def compress_images(context, path=None, fix=False):
     """Check whether included images are well-optimized, and optionally compress them if desirable."""
     try:
         from PIL import Image
-    except ImportError:
-        raise Exit("Pillow (PIL) must be installed, perhaps you need to use 'poetry run invoke'?")
+    except ImportError as err:
+        raise Exit("Pillow (PIL) must be installed, perhaps you need to use 'poetry run invoke'?") from err
 
     if not path:
         path = ["nautobot", "examples"]

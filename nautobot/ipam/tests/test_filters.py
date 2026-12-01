@@ -284,7 +284,7 @@ class PrefixTestCase(FilterTestCases.FilterTestCase, FilterTestCases.TenancyFilt
         self.assertEqual(self.filterset(params, self.queryset).qs.count(), 1)
         params = {"prefix_exact": "192.0.2.1/29"}
         with self.assertRaises(ValidationError) as exc:
-            self.filterset(params, self.queryset).qs  # pylint: disable=expression-not-assigned
+            self.filterset(params, self.queryset).qs  # ruff: ignore[useless-expression] # pylint: disable=expression-not-assigned
         self.assertTrue("Invalid prefix_exact value" in str(exc.exception))
 
     def test_prefix_and_descendants(self):
@@ -879,17 +879,17 @@ class IPAddressTestCase(FilterTestCases.FilterTestCase, FilterTestCases.TenancyF
 
         params = {"prefix_exact": [str(ipv4_parent)]}
         with self.assertRaises(ValidationError) as exc:
-            self.filterset(params, self.queryset).qs  # pylint: disable=expression-not-assigned
+            self.filterset(params, self.queryset).qs  # ruff: ignore[useless-expression] # pylint: disable=expression-not-assigned
         self.assertTrue("Invalid prefix_exact value" in str(exc.exception))
 
         params = {"prefix_exact": [str(ipv6_parent)]}
         with self.assertRaises(ValidationError) as exc:
-            self.filterset(params, self.queryset).qs  # pylint: disable=expression-not-assigned
+            self.filterset(params, self.queryset).qs  # ruff: ignore[useless-expression] # pylint: disable=expression-not-assigned
         self.assertTrue("Invalid prefix_exact value" in str(exc.exception))
 
         params = {"prefix_exact": ["10.1.1.1"]}
         with self.assertRaises(ValidationError) as exc:
-            self.filterset(params, self.queryset).qs  # pylint: disable=expression-not-assigned
+            self.filterset(params, self.queryset).qs  # ruff: ignore[useless-expression] # pylint: disable=expression-not-assigned
         self.assertTrue("Invalid prefix_exact value (missing mask)" in str(exc.exception))
 
     def test_filter_address(self):

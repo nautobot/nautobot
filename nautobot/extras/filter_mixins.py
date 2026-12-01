@@ -209,7 +209,7 @@ class RelationshipFilter(ModelMultipleChoiceFilter):
         self.relationship = relationship
         self.qs = qs
         self.side = side
-        super().__init__(queryset=queryset, *args, **kwargs)
+        super().__init__(*args, queryset=queryset, **kwargs)
 
     def generate_query(self, value, **kwargs):
         query = Q()

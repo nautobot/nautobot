@@ -506,7 +506,7 @@ class NautobotCSVRendererTest(TestCase):
         location_type = dcim_models.LocationType.objects.filter(parent__isnull=False).first()
 
         request = RequestFactory().get(reverse("dcim-api:location-list"), ACCEPT="text/csv")
-        setattr(request, "accepted_media_type", ["text/csv"])
+        request.accepted_media_type = ["text/csv"]
 
         data = dcim_serializers.LocationTypeSerializer(
             instance=location_type, context={"request": request, "depth": 0}
@@ -600,11 +600,11 @@ class ModelViewSetMixinTest(testing.APITestCase):
             instance = queryset.first()
         # FK related objects should have been auto-selected
         with self.assertNumQueries(0):
-            instance.status
-            instance.role
-            instance.parent
-            instance.tenant
-            instance.nat_inside
+            instance.status  # ruff: ignore[useless-expression]
+            instance.role  # ruff: ignore[useless-expression]
+            instance.parent  # ruff: ignore[useless-expression]
+            instance.tenant  # ruff: ignore[useless-expression]
+            instance.nat_inside  # ruff: ignore[useless-expression]
         # Reverse relations should have been auto-prefetched
         with self.assertNumQueries(0):
             list(instance.nat_outside_list.all())
@@ -645,11 +645,11 @@ class ModelViewSetMixinTest(testing.APITestCase):
             instance = queryset.first()
         # FK related objects should still have been auto-selected
         with self.assertNumQueries(0):
-            instance.status
-            instance.role
-            instance.parent
-            instance.tenant
-            instance.nat_inside
+            instance.status  # ruff: ignore[useless-expression]
+            instance.role  # ruff: ignore[useless-expression]
+            instance.parent  # ruff: ignore[useless-expression]
+            instance.tenant  # ruff: ignore[useless-expression]
+            instance.nat_inside  # ruff: ignore[useless-expression]
         # Reverse relations should NOT have been auto-prefetched
         with self.assertNumQueries(1):
             list(instance.nat_outside_list.all())

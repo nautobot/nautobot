@@ -908,7 +908,7 @@ class PrettyPrintQueryTest(TestCase):
 )""",
         ]
 
-        tests = zip(queries, results)
+        tests = zip(queries, results, strict=True)
 
         for query, expected in tests:
             with self.subTest(query=query):

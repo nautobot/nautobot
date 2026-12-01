@@ -13,6 +13,7 @@ from django.test import override_settings, SimpleTestCase, tag
 from django.test.utils import isolate_apps
 
 from nautobot.core.models.utils import (
+    array_to_string,
     construct_composite_key,
     construct_natural_slug,
     deconstruct_composite_key,
@@ -36,6 +37,9 @@ User = get_user_model()
 
 
 class ModelUtilsTestCase(TestCase):
+    def test_array_to_string(self):
+        self.assertEqual(array_to_string([0, 1, 2, 10, 14, 15, 16]), "0-2, 10, 14-16")
+
     @skip("Composite keys aren't being supported at this time")
     def test_construct_deconstruct_composite_key(self):
         """Test that construct_composite_key() and deconstruct_composite_key() work and are symmetric."""
@@ -204,14 +208,14 @@ class NaturalKeyTestCase(TestCase):
         cache.delete(Manufacturer._content_type_cache_key)
 
         with patch.object(Manufacturer, "_content_type", return_value=True) as mock__content_type:
-            Manufacturer._content_type_cached
-            Manufacturer._content_type_cached
-            Manufacturer._content_type_cached
+            Manufacturer._content_type_cached  # ruff: ignore[useless-expression]
+            Manufacturer._content_type_cached  # ruff: ignore[useless-expression]
+            Manufacturer._content_type_cached  # ruff: ignore[useless-expression]
             self.assertEqual(mock__content_type.call_count, 1)
 
             time.sleep(3)  # Let the cache expire
 
-            Manufacturer._content_type_cached
+            Manufacturer._content_type_cached  # ruff: ignore[useless-expression]
             self.assertEqual(mock__content_type.call_count, 2)
 
         # Clean-up after ourselves
@@ -227,8 +231,8 @@ class NaturalKeyTestCase(TestCase):
         cache.delete(Manufacturer._content_type_cache_key)
 
         with patch.object(Manufacturer, "_content_type", return_value=True) as mock__content_type:
-            Manufacturer._content_type_cached
-            Manufacturer._content_type_cached
+            Manufacturer._content_type_cached  # ruff: ignore[useless-expression]
+            Manufacturer._content_type_cached  # ruff: ignore[useless-expression]
             Manufacturer(mock__content_type.call_count, 2)
 
 

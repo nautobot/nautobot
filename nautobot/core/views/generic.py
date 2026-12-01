@@ -409,7 +409,7 @@ class ObjectListView(UIComponentsMixin, ObjectPermissionRequiredMixin, View):
         # added to `extra_context()` because  this method has been used by multiple apps without any parameters.
         # Changing 'def extra context()' to 'def extra context(request)' might break current methods
         # in plugins and core that either override or implement it without request.
-        setattr(self, "request", request)
+        self.request = request
         context.update(self.extra_context())
 
         # Some of the legacy views overriding title in `extra_context` method.

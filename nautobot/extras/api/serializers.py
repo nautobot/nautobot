@@ -1011,7 +1011,7 @@ class JobCreationSerializer(BaseModelSerializer):
                 try:
                     models.ScheduledJob.get_crontab(attrs["crontab"])
                 except Exception as e:
-                    raise serializers.ValidationError({"crontab": e})
+                    raise serializers.ValidationError({"crontab": e}) from e
 
         return attrs
 
@@ -1058,7 +1058,7 @@ class JobMultiPartInputSerializer(serializers.Serializer):
                 try:
                     ScheduledJob.get_crontab(attrs["_schedule_crontab"])
                 except Exception as e:
-                    raise serializers.ValidationError({"_schedule_crontab": e})
+                    raise serializers.ValidationError({"_schedule_crontab": e}) from e
 
         return attrs
 

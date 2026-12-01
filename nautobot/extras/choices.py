@@ -324,7 +324,7 @@ class JobResultStatusChoices(ChoiceSet):
     STATUS_STARTED = states.STARTED
     STATUS_SUCCESS = states.SUCCESS
 
-    CHOICES = sorted(zip(states.ALL_STATES, states.ALL_STATES))
+    CHOICES = sorted(zip(states.ALL_STATES, states.ALL_STATES, strict=True))
 
     #: Set of all possible states.
     ALL_STATES = states.ALL_STATES

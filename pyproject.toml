@@ -457,6 +457,7 @@ extend-exclude = [
 preview = true
 explicit-preview-rules = true
 select = [
+    "B",  # flake8-bugbear
     "DJ",  # flake8-django
     "E",  # pycodestyle
     "F",  # pyflakes

@@ -49,8 +49,8 @@ def _get_registered_content(obj, method, template_context, return_html=True):
         instance = template_extension(context)
         content = getattr(instance, method)()
         if not return_html:
-            for i, content in enumerate(content):
-                objects.append({f"{plugin_name}:{i + 1}": content})
+            for i, c in enumerate(content):
+                objects.append({f"{plugin_name}:{i + 1}": c})
         else:
             html += content
 

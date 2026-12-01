@@ -326,7 +326,7 @@ class Mixins:
                 expected_nodes = cable_path.get_path()
                 path = returned_paths[str(cable_path.pk)]
                 self.assertEqual([str(node["id"]) for node in path], [str(node.pk) for node in expected_nodes])
-                for node, expected_node in zip(path, expected_nodes):
+                for node, expected_node in zip(path, expected_nodes, strict=True):
                     if expected_node == port:
                         # The port itself is viewable, so it is still rendered in full.
                         self.assertEqual(node["name"], port.name)
@@ -2505,7 +2505,7 @@ class DeviceTest(APIViewTestCases.APIViewTestCase):
 
         child_device.refresh_from_db()
         with self.assertRaises(DeviceBay.DoesNotExist):
-            child_device.parent_bay
+            child_device.parent_bay  # ruff: ignore[useless-expression]
 
         # And assign it again
         patch_data = {"parent_bay": device_bay_2.pk}

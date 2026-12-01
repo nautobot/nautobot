@@ -282,7 +282,9 @@ class FilterTestCases:
                     contact_status, _ = Status.objects.get_or_create(name="Active")
                     contact_status.content_types.add(ContentType.objects.get_for_model(ContactAssociation))
 
-                for contact, team, instance in zip(Contact.objects.all()[:3], Team.objects.all()[:3], self.queryset):
+                for contact, team, instance in zip(
+                    Contact.objects.all()[:3], Team.objects.all()[:3], self.queryset, strict=False
+                ):
                     ContactAssociation.objects.create(
                         contact=contact,
                         associated_object=instance,

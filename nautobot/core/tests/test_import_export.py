@@ -3724,7 +3724,7 @@ class ImportPrimaryIPTests(ImportExportJobTestCase):
         return yaml.safe_dump([record])
 
     def test_import__unassigned_primary_ip_when_not_required(self):
-        for import_format, ip in zip(("csv", "json", "yaml"), self.ips):
+        for import_format, ip in zip(("csv", "json", "yaml"), self.ips, strict=False):
             with self.subTest(import_format=import_format):
                 name = f"Primary IP Device {import_format}"
                 with override_config(PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT=False):

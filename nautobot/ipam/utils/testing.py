@@ -57,7 +57,7 @@ CUMULATIVE_BY_MASK_LENGTH.reverse()
 # Chance to stop subdividing at any given prefix length and create a network Prefix with this length
 CHANCE_TO_STOP = [
     0 if not cumulative else frequency / cumulative
-    for frequency, cumulative in zip(FREQUENCY_BY_MASK_LENGTH, CUMULATIVE_BY_MASK_LENGTH)
+    for frequency, cumulative in zip(FREQUENCY_BY_MASK_LENGTH, CUMULATIVE_BY_MASK_LENGTH, strict=True)
 ]
 
 

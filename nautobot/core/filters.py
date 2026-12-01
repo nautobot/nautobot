@@ -1155,7 +1155,7 @@ class BaseFilterSet(django_filters.FilterSet):
                 self._is_valid = self._is_valid and set(self.form.data.keys()).issubset(self.form.cleaned_data.keys())
             else:
                 # Trigger warning logs associated with generating self.errors
-                self.errors
+                self.errors  # ruff: ignore[useless-expression]
         return self._is_valid
 
     @property

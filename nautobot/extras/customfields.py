@@ -82,7 +82,7 @@ def _generate_bulk_object_changes(queryset, job_logger=logger):
     index = 0
     with change_logging(new_context):
         with deferred_change_logging_for_bulk_operation():
-            for index, instance in enumerate(queryset.iterator(), start=1):
+            for _, instance in enumerate(queryset.iterator(), start=1):
                 _handle_changed_object(queryset.model, instance, created=False)
 
     job_logger.info("Created %d ObjectChange records", index)

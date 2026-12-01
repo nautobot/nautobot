@@ -82,7 +82,7 @@ class NamespaceParentedModelMixin:
         instance = super().from_db(db, field_names, values)
         # Cache original values so clean()/save() can detect edits to immutable fields.
         tracked = set(cls._change_tracked_host_fields)
-        for field_name, value in zip(field_names, values):
+        for field_name, value in zip(field_names, values, strict=True):
             if field_name == "parent_id":
                 instance._parent_id = value
             elif field_name in tracked:
@@ -794,7 +794,7 @@ class Prefix(PrimaryModel):
         instance = super().from_db(db, field_names, values)
         # These cached values are used to detect changes during save,
         # avoiding unnecessary re-parenting of subnets and IPs if these fields have not been updated.
-        for field_name, value in zip(field_names, values):
+        for field_name, value in zip(field_names, values, strict=True):
             if field_name == "broadcast":
                 instance._broadcast = value
             elif field_name == "ip_version":

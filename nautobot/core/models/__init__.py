@@ -452,7 +452,7 @@ class BaseModel(models.Model):
                 f"Wrong number of natural-key args for {cls.__name__}.natural_key_args_to_kwargs() -- "
                 f"expected no more than {len(natural_key_field_lookups)} but got {len(args)}."
             )
-        return dict(zip(natural_key_field_lookups, args))
+        return dict(zip(natural_key_field_lookups, args, strict=True))
 
 
 class ContentTypeRelatedQuerySet(RestrictedQuerySet):

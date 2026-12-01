@@ -168,8 +168,10 @@ class CSVModelChoiceField(django_forms.ModelChoiceField):
     def to_python(self, value):
         try:
             return super().to_python(value)
-        except MultipleObjectsReturned:
-            raise ValidationError(f'"{value}" is not a unique value for this field; multiple objects were found')
+        except MultipleObjectsReturned as err:
+            raise ValidationError(
+                f'"{value}" is not a unique value for this field; multiple objects were found'
+            ) from err
 
 
 class CSVContentTypeField(CSVModelChoiceField):
@@ -206,12 +208,12 @@ class CSVContentTypeField(CSVModelChoiceField):
         value = self.prepare_value(value)
         try:
             app_label, model = value.split(".")
-        except ValueError:
-            raise ValidationError('Object type must be specified as "<app_label>.<model>"')
+        except ValueError as err:
+            raise ValidationError('Object type must be specified as "<app_label>.<model>"') from err
         try:
             return self.queryset.get(app_label=app_label, model=model)
-        except ObjectDoesNotExist:
-            raise ValidationError("Invalid object type")
+        except ObjectDoesNotExist as err:
+            raise ValidationError("Invalid object type") from err
 
 
 class MultipleContentTypeField(django_forms.ModelMultipleChoiceField):
@@ -354,12 +356,12 @@ class CSVMultipleContentTypeField(MultipleContentTypeField):
             for v in value:
                 try:
                     model = apps.get_model(v)
-                except (ValueError, LookupError):
+                except (ValueError, LookupError) as err:
                     raise ValidationError(
                         self.error_messages["invalid_choice"],
                         code="invalid_choice",
                         params={"value": v},
-                    )
+                    ) from err
                 ct = self.queryset.model.objects.get_for_model(model)
                 pk_list.append(ct.pk)
 
@@ -441,7 +443,7 @@ class CommentField(django_forms.CharField):
         required = kwargs.pop("required", False)
         label = kwargs.pop("label", self.default_label)
         help_text = kwargs.pop("help_text", self.default_helptext)
-        super().__init__(required=required, label=label, help_text=help_text, *args, **kwargs)
+        super().__init__(*args, required=required, label=label, help_text=help_text, **kwargs)
 
 
 class MACAddressField(django_forms.Field):
@@ -456,8 +458,8 @@ class MACAddressField(django_forms.Field):
         # Validate MAC address format
         try:
             value = EUI(value.strip())
-        except AddrFormatError:
-            raise ValidationError(self.error_messages["invalid"], code="invalid")
+        except AddrFormatError as err:
+            raise ValidationError(self.error_messages["invalid"], code="invalid") from err
 
         return value
 
@@ -664,7 +666,7 @@ class DynamicModelChoiceMixin:
         # will be populated on-demand via the APISelect widget.
         data = bound_field.value()
         if data:
-            field_name = getattr(self, "to_field_name") or "pk"
+            field_name = self.to_field_name or "pk"
             filter_ = self.filter(field_name=field_name)
             try:
                 self.data_queryset = filter_.filter(self.queryset, data)
@@ -819,7 +821,7 @@ class JSONArrayFormField(django_forms.JSONField):
             try:
                 items = value.split(self.delimiter)
             except Exception as e:
-                raise ValidationError(e)
+                raise ValidationError(e) from e
         else:
             items = []
 
@@ -903,7 +905,7 @@ class NumericArrayField(SimpleArrayField):
             value = ",".join([str(n) for n in forms.parse_numeric_range(value)])
 
         except (TypeError, ValueError) as error:
-            raise ValidationError(error)
+            raise ValidationError(error) from error
         return super().to_python(value)
 
 
@@ -934,12 +936,12 @@ class MultiMatchModelMultipleChoiceField(DynamicModelChoiceMixin, django_filters
         # requiring the database backend deduplicate efficiently.
         try:
             values = frozenset(values)
-        except TypeError:
+        except TypeError as err:
             # list of lists isn't hashable, for example
             raise ValidationError(
                 self.error_messages["invalid_list"],
                 code="invalid_list",
-            )
+            ) from err
         pk_values = set()
         natural_key_values = set()
         for item in values:
@@ -981,12 +983,12 @@ class TagFilterField(DynamicModelMultipleChoiceField):
         query_params = query_params or {}
         query_params.update({"content_types": model._meta.label_lower})
         super().__init__(
+            *args,
             label="Tags",
             query_params=query_params,
             queryset=queryset,
             required=False,
             to_field_name="name",
-            *args,
             **kwargs,
         )
 

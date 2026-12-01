@@ -415,8 +415,8 @@ class ModelViewSet(
             with transaction.atomic():
                 instance = serializer.save()
                 self._validate_objects(instance)
-        except ObjectDoesNotExist:
-            raise PermissionDenied()
+        except ObjectDoesNotExist as err:
+            raise PermissionDenied() from err
 
     def perform_update(self, serializer):
         model = self.queryset.model
@@ -427,8 +427,8 @@ class ModelViewSet(
             with transaction.atomic():
                 instance = serializer.save()
                 self._validate_objects(instance)
-        except ObjectDoesNotExist:
-            raise PermissionDenied()
+        except ObjectDoesNotExist as err:
+            raise PermissionDenied() from err
 
     def perform_destroy(self, instance):
         model = self.queryset.model
@@ -846,8 +846,8 @@ class GraphQLDRFAPIView(NautobotAPIVersionMixin, APIView):
         elif content_type == "application/json":
             try:
                 return request.data
-            except ParseError:
-                raise HttpError(HttpResponseBadRequest("Request body contained Invalid JSON."))
+            except ParseError as err:
+                raise HttpError(HttpResponseBadRequest("Request body contained Invalid JSON.")) from err
 
         return {}
 

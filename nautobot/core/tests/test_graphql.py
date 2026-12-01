@@ -799,7 +799,7 @@ class GraphQLExtendSchemaType(GraphQLTestCaseBase):
         schema = extend_schema_type_tags(self.schema, Location)
 
         self.assertTrue(hasattr(schema, "resolve_tags"))
-        self.assertIsInstance(getattr(schema, "resolve_tags"), types.FunctionType)
+        self.assertIsInstance(schema.resolve_tags, types.FunctionType)
 
     def test_extend_config_context(self):
         schema = extend_schema_type_config_context(DeviceTypeGraphQL, Device)
@@ -810,19 +810,19 @@ class GraphQLExtendSchemaType(GraphQLTestCaseBase):
         schema = extend_schema_type(DeviceTypeGraphQL)
         self.assertIn("config_context", schema._meta.fields.keys())
         self.assertTrue(hasattr(schema, "resolve_tags"))
-        self.assertIsInstance(getattr(schema, "resolve_tags"), types.FunctionType)
+        self.assertIsInstance(schema.resolve_tags, types.FunctionType)
 
     def test_extend_schema_location(self):
         schema = extend_schema_type(self.schema)
         self.assertNotIn("config_context", schema._meta.fields.keys())
         self.assertTrue(hasattr(schema, "resolve_tags"))
-        self.assertIsInstance(getattr(schema, "resolve_tags"), types.FunctionType)
+        self.assertIsInstance(schema.resolve_tags, types.FunctionType)
 
     def test_extend_schema_null_field_choices(self):
         schema = extend_schema_type_null_field_choice(self.schema, Interface)
 
         self.assertTrue(hasattr(schema, "resolve_mode"))
-        self.assertIsInstance(getattr(schema, "resolve_mode"), types.FunctionType)
+        self.assertIsInstance(schema.resolve_mode, types.FunctionType)
 
 
 class GraphQLExtendSchemaRelationship(GraphQLTestCaseBase):
@@ -3099,7 +3099,7 @@ class MakeFilterCacheKeyTestCase(UnitTestTestCase):
     def test_result_is_hashable(self):
         result = _make_filter_cache_key({"tags": ["a", "b"], "name": "test"})
         # Should be usable as a dict key
-        {result: True}
+        {result: True}  # ruff: ignore[useless-expression]
 
     def test_same_kwargs_different_order_produce_same_key(self):
         key1 = _make_filter_cache_key({"a": 1, "b": 2})
