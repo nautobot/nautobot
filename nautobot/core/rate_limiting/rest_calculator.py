@@ -19,7 +19,7 @@ NON_FILTER_PARAMS = frozenset(
         "exclude",
         "sort",  # result ordering
         "api_version",  # REST API version selector
-        "q",  # NOTE: really a SearchFilter (icontains) — unpriced here
+        "q",  # NOTE: really a SearchFilter (icontains), but not included in the cost estimate
     }
 )
 

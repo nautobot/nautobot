@@ -2,6 +2,7 @@ from abc import ABC, abstractmethod
 from contextlib import ExitStack
 import json
 import logging
+import math
 import re
 import time
 from urllib.parse import urlsplit, urlunsplit
@@ -13,7 +14,7 @@ from django.contrib.auth.middleware import RemoteUserMiddleware as RemoteUserMid
 from django.db import connections, ProgrammingError
 from django.http import Http404, HttpResponse, JsonResponse, QueryDict
 from django.shortcuts import resolve_url
-from django.urls import resolve
+from django.urls import resolve, reverse
 from django.urls.exceptions import Resolver404
 from django.utils import timezone
 from django.utils.cache import patch_vary_headers
@@ -622,6 +623,12 @@ class RequestPerformanceMeasurementsMiddleware:
         return enabled_performance_measurements
 
 
+def _is_rest_api_request(request):
+    """Return True if the request is being made via the REST API, excluding the GraphQL endpoint under it."""
+    graphql_api_path = reverse("graphql-api")
+    return is_api_request(request) and not request.path_info.startswith(graphql_api_path)
+
+
 class ComplexityCostRateLimitingMiddleware:
     """A middleware to instrument a complexity cost estimation in the response header for api requests
 
@@ -645,15 +652,10 @@ class ComplexityCostRateLimitingMiddleware:
         if is_complexity_cost_calculation_enabled is False:
             return self.get_response(request)
 
-        is_graphql_request = False
-        if is_api_request(request) is True:
-            response = self.perform_rest_api_complexity_cost_rate_limiting(request)
-        elif is_graphql_request is True:
-            response = self.perform_graphql_complexity_cost_rate_limiting(request)
-        else:
-            response = self.get_response(request)
+        if _is_rest_api_request(request) is True:
+            return self.perform_rest_api_complexity_cost_rate_limiting(request)
 
-        return response
+        return self.get_response(request)
 
     def perform_rest_api_complexity_cost_rate_limiting(self, request):
         should_complexity_cost_calculation_enforced = settings.RATE_LIMITING_REST_MODE == "enforce"
@@ -676,14 +678,23 @@ class ComplexityCostRateLimitingMiddleware:
 
         if custom_rate_limiting_complexity_cost_estimation_function is not None:
             request_complexity_cost_estimate = custom_rate_limiting_complexity_cost_estimation_function(request)
+            # A negative cost would lower the consumed budget in Redis and give the token more budget
+            if not isinstance(request_complexity_cost_estimate, (int, float)) or request_complexity_cost_estimate < 0:
+                raise ValueError(
+                    "RATE_LIMITING_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION must return a non-negative number, "
+                    f"but it returned {request_complexity_cost_estimate!r}"
+                )
         elif request.method in READ_METHODS:
             read_request_features = classify_rest_read_request_features(request)
             request_complexity_cost_estimate = estimate_rest_read_request_cost(read_request_features)
         else:
             request_complexity_cost_estimate = settings.RATE_LIMITING_REST_WRITE_COST
 
+        # Redis `INCRBY` rejects a non-integer amount, and the cost settings and a custom function can produce floats
+        request_complexity_cost_estimate = math.ceil(request_complexity_cost_estimate)
+
         # ----------------------------------------------------------------------
-        #  Spend The Caller's Budget
+        #  Charge The Token's Budget
         # ----------------------------------------------------------------------
         rate_limit_budget = settings.RATE_LIMITING_REST_BUDGET
         rate_limiting_window_in_seconds = settings.RATE_LIMITING_REST_BUDGET_WINDOW_IN_SECONDS
@@ -720,7 +731,7 @@ class ComplexityCostRateLimitingMiddleware:
             f"w={rate_limiting_window_in_seconds}",  # Duration that budget applies
         ]
         rate_limit_data = [
-            f'"{budget_policy_name}"',  # Connects RateLimitPolicy to RateLimit headers, states which cost rule is being applie
+            f'"{budget_policy_name}"',  # Connects RateLimitPolicy to RateLimit headers, states which cost rule is being applied
             f"r={advertised_remaining_budget}",  # Remaining budget
             f"t={advertised_remaining_window_time_in_seconds}",  # Remaining window of time
         ]
@@ -735,17 +746,17 @@ class ComplexityCostRateLimitingMiddleware:
         }
 
         # --------------------
-        #  If Budget Is Hit, No Further Middleware Allowed, Terminate
+        #  If The Budget Is Fully Consumed, Deny The Request
         # --------------------
         # Bucket was already charged, but need to know if we had available budget before charge
         # So we subtract the cost of this request from the consumed budget to see where we were
         # at the beginning of this request
         consumed_budget_before_this_request = consumed_budget - request_complexity_cost_estimate
-        has_budget_been_fully_exhausted = consumed_budget_before_this_request >= rate_limit_budget
+        is_budget_fully_consumed = consumed_budget_before_this_request >= rate_limit_budget
 
-        if should_complexity_cost_calculation_enforced is True and has_budget_been_fully_exhausted is True:
+        if should_complexity_cost_calculation_enforced is True and is_budget_fully_consumed is True:
             response = JsonResponse(
-                {"detail": "Request was throttled. The estimated complexity cost exceeds the budget."},
+                {"detail": "Request denied. This token's rate limit budget is fully consumed until the window resets."},
                 status=status.HTTP_429_TOO_MANY_REQUESTS,
             )
             response.headers["Retry-After"] = str(advertised_remaining_window_time_in_seconds)
@@ -764,6 +775,3 @@ class ComplexityCostRateLimitingMiddleware:
             response.headers[header_name] = header_value
 
         return response
-
-    def perform_graphql_complexity_cost_rate_limiting(self, request):
-        return self.get_response(request)

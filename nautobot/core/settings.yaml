@@ -2004,32 +2004,6 @@ properties:
     environment_variable: "NAUTOBOT_RATE_LIMITING_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION"
     type: "string"
     version_added: "3.3.0"
-  RATE_LIMITING_GRAPHQL_MODE:
-    default: "off"
-    description: "Cost-based rate limiting mode for token-authenticated GraphQL API requests."
-    details: |-
-      | Value   | Behavior                                                                                                                |
-      |---------|-------------------------------------------------------------------------------------------------------------------------|
-      | off     | Requests are neither charged nor limited.                                                                               |
-      | report  | Each request's cost is calculated and reported in the response headers. No budget is consumed and no request is denied. |
-      | enforce | Each request's cost is charged against the token's budget, and requests are denied once that budget is exhausted.       |
-
-      Only `"enforce"` consumes budget. In `report` mode the `RateLimit` header always reports a
-      full budget, so it shows the per-request cost but not what `enforce` would have rejected.
-
-      Requests without an `Authorization` header are never charged. If Redis is unreachable the
-      limiter fails open: the request is served and a full budget is reported.
-    enum:
-    - "off"
-    - "report"
-    - "enforce"
-    environment_variable: "NAUTOBOT_RATE_LIMITING_GRAPHQL_MODE"
-    see_also:
-      "Guide to Nautobot rate limiting": "./rate-limiting.md"
-      "RATE_LIMITING_REST_MODE": "#rate_limiting_rest_mode"
-      "RATE_LIMITING_REST_BUDGET": "#rate_limiting_rest_budget"
-    type: "string"
-    version_added: "3.3.0"
   RATE_LIMITING_REST_BUDGET:
     default: 1000
     description: >-
@@ -2110,14 +2084,14 @@ properties:
       | Value   | Behavior                                                                                                                |
       |---------|-------------------------------------------------------------------------------------------------------------------------|
       | off     | Requests are neither charged nor limited.                                                                               |
-      | report  | Each request's cost is calculated and reported in the response headers. No budget is consumed and no request is denied. |
-      | enforce | Each request's cost is charged against the token's budget, and requests are denied once that budget is exhausted.       |
+      | report  | Each request's cost is estimated and reported in the response headers. No budget is consumed and no request is denied. |
+      | enforce | Each request's cost is charged to the token's budget, and requests are denied once that budget is fully consumed.     |
 
       Only `enforce` consumes budget. In `report` mode the `RateLimit` header always reports a
-      full budget, so it shows the per-request cost but not what `enforce` would have rejected.
+      full budget, so it shows the per-request cost but not what `enforce` would have denied.
 
-      Requests without an `Authorization` header are never charged. If Redis is unreachable the
-      limiter fails open: the request is served and a full budget is reported.
+      Requests without an `Authorization` header are never charged. If Redis is unreachable,
+      Nautobot serves the request without charging the budget and reports the full budget.
     enum:
     - "off"
     - "report"
