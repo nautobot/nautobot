@@ -332,6 +332,24 @@ When querying related objects via [GraphQL](../../platform-functionality/graphql
 
 Refer to [GraphQL Permissions Enforcement](../../platform-functionality/graphql.md#permissions-enforcement) for more details.
 
+### User-Authored Jinja2 Templates
+
+Several features render a user-authored Jinja2 template against live Nautobot data, including [Custom Links](../../platform-functionality/customlink.md), [Computed Fields](../../platform-functionality/computedfield.md), [Export Templates](../../platform-functionality/exporttemplate.md), [Job Buttons](../../platform-functionality/jobs/jobbutton.md), and [Secret](../../platform-functionality/secret.md) parameters. These templates receive a model instance (`obj`) or queryset (`queryset`) and can traverse its relations through the Django ORM, for example `obj.tenant.devices.all()`. [External Integration](../../platform-functionality/externalintegration.md) templates receive whatever context the calling Job or App supplies, which may also include model instances. ([Webhook](../../platform-functionality/webhook.md) templates, by contrast, receive only pre-serialized change data, not model instances.)
+
+**Object permissions are not enforced while a template is rendered.** A template sees the same data whoever wrote it and whoever views the result. Nautobot restricts these templates in other ways. They run in a sandbox that blocks raw SQL, Python modules and data-altering methods, and they cannot read fields a model declares as sensitive. Apart from that, a template can read any other object and field in the database.
+
+This is by design, not an oversight. Neither of the two possible principals can be enforced consistently:
+
+- **The viewer.** Many templates have no viewer at render time. Computed fields are rendered by a model method that receives only the object, and their values appear in REST API responses, GraphQL results, tables and exports. Values that changed with each viewer's permissions would make these outputs inconsistent. Secret parameters and External Integration templates are rendered by Jobs, Apps and background tasks with whatever context the caller passes, which need not include a user. Even where a user is known, as with an Export Template run by the export Job, only the top-level queryset is limited to that user. Relations traversed from each object in it are not.
+- **The author.** Template-bearing records do not store an "author" principal. Several users may edit them over time, and templates provided by a [Git repository](../../platform-functionality/gitrepository.md) have no human author at all. The author's own permissions may also change after the template is written.
+
+As a result, **permission to create or change a template-bearing record is effectively permission to read every non-sensitive field of every object in Nautobot, and to show that data to anyone who sees the rendered output.** For example, consider a user whose `dcim.view_device` permission is limited to a single Device but who has `extras.add_customlink`. That user can write a Custom Link whose text iterates `obj.tenant.devices.all()` and prints each Device's `serial`. The serials of Devices they cannot otherwise view then appear on the page, for them and for every other user who opens it. Requesting those Devices' detail pages directly still returns the expected 403 or 404 error. This is a much larger disclosure than the brief related-object identifiers described in [Related Objects in UI List and Detail Views](#related-objects-in-ui-list-and-detail-views) above.
+
+Grant the permissions that let a user create or change these records only to users you would trust with read access to the whole database. See [Permissions To Grant With Caution](#permissions-to-grant-with-caution).
+
+!!! tip
+    Where a template is rendered for a specific requesting user, the author can _choose_ to limit traversals to what that user may view, using the `restrict()` method that Nautobot querysets provide. For example, in a Custom Link or Job Button, `obj.tenant.devices.restrict(request.user, "view")` limits the list to Devices the viewer may see. This is good practice for the template author, but it is not a security boundary. Nautobot cannot force a template to use it, and it does not apply where no `request` or `user` is in the template context.
+
 ### `EXEMPT_VIEW_PERMISSIONS`
 
 The [`EXEMPT_VIEW_PERMISSIONS`](../configuration/settings.md#exempt_view_permissions) setting globally disables `view` permission enforcement for the listed models (or all models, with `"*"`). This applies to anonymous users as well as authenticated ones. The wildcard deliberately never exempts users, groups, or object permissions, but any other model listed becomes world-viewable. Audit this setting first when reviewing a deployment's exposure — it neutralizes every `view` constraint discussed on this page.
@@ -370,6 +388,8 @@ Broadly: **permissions about _who can do what_ (users, groups, permissions, toke
 ### Permissions To Grant With Caution
 
 Some other permissions, while not posing the same inherent security risks as those in the previous section, should still be granted with caution due to potential for wide-ranging impact.
+
+- Any permission that lets a user create or change a record containing a [user-authored Jinja2 template](#user-authored-jinja2-templates). This includes `add` and `change` on Custom Links, Computed Fields, Export Templates, Job Buttons, External Integrations and Secrets. Such templates are rendered without object-permission checks, so the author can read, and show to other users, any non-sensitive data in Nautobot, however their own `view` permissions are constrained.
 
 - [Data Validation rules](../../platform-functionality/data-validation.md) - misdefined validation rules can flag swathes of existing data as invalid, or even entirely prevent saving records.
 - [Computed Fields](../../platform-functionality/computedfield.md) - poorly defined (expensive to calculate/render) custom field Jinja2 templates can significantly reduce performance of list views and object detail views.
