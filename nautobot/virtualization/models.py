@@ -147,8 +147,8 @@ class Cluster(PrimaryModel):
             if outside_host_count:
                 raise ValidationError(
                     {
-                        "location": f'Number of host devices outside location "{self.location}" and its descendants: '
-                        f"{outside_host_count}."
+                        "location": f'{outside_host_count} host devices are outside the location {self.location}'
+                        ' and its descendants.'
                     }
                 )
 
