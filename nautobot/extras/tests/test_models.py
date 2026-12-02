@@ -93,6 +93,7 @@ from nautobot.extras.models import (
     Role,
     SavedView,
     ScheduledJob,
+    ScheduledJobs,
     Secret,
     SecretsGroup,
     SecretsGroupAssociation,
@@ -3978,6 +3979,44 @@ class ScheduledJobTest(ModelTestCases.BaseModelTestCase):
         self.assertEqual(mock_task.apply_async.call_args.kwargs["queue"], "renamed-queue")
         job_result = JobResult.objects.get(scheduled_job=scheduled_job)
         self.assertEqual(job_result.celery_kwargs["queue"], "renamed-queue")
+
+    def test_schedule_changed_detects_first_schedule_on_fresh_install(self):
+        """
+        Regression test for https://github.com/nautobot/nautobot/issues/9864.
+
+        On a fresh install the `ScheduledJobs` tracking row does not exist until the first
+        `ScheduledJob` is saved. django-celery-beat's `schedule_changed()` compares
+        `ts > (last or ts)`, which is `False` when `last` is `None`, so beat ignores the
+        first schedule until it restarts. `NautobotDatabaseScheduler.schedule_changed()`
+        must report the appearance of the `ScheduledJobs` row as a change.
+        """
+        from nautobot.core.celery.schedulers import NautobotDatabaseScheduler
+
+        # Simulate a beat process that has been running since before the ScheduledJobs
+        # row existed: `_last_timestamp` is None and no tracking row is present.
+        scheduler = NautobotDatabaseScheduler.__new__(NautobotDatabaseScheduler)
+        scheduler._last_timestamp = None
+        ScheduledJobs.objects.all().delete()
+
+        # `close_old_connections()` is part of beat's connection management and would
+        # close the connection Django's TestCase relies on, so stub it out.
+        with mock.patch("django_celery_beat.schedulers.close_old_connections"):
+            # No scheduled jobs yet: nothing to report.
+            self.assertFalse(NautobotDatabaseScheduler.schedule_changed(scheduler))
+
+            # The first ScheduledJob save creates the ScheduledJobs row via post_save signal.
+            ScheduledJob.objects.create(
+                name="First Scheduled Job",
+                task="pass_job.TestPassJob",
+                job_model=self.job_model,
+                interval=JobExecutionType.TYPE_DAILY,
+                start_time=datetime(year=2050, month=1, day=22, hour=17, minute=0, tzinfo=get_default_timezone()),
+                time_zone=get_default_timezone(),
+            )
+            self.assertTrue(NautobotDatabaseScheduler.schedule_changed(scheduler))
+
+            # Once beat has recorded the timestamp, an unchanged row is no longer a change.
+            self.assertFalse(NautobotDatabaseScheduler.schedule_changed(scheduler))
 
     # TODO uncomment when we have a way to setup the NautobotDatabaseScheduler correctly
     # @mock.patch("nautobot.extras.utils.run_kubernetes_job_and_return_job_result")

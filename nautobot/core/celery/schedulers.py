@@ -285,6 +285,26 @@ class NautobotDatabaseScheduler(DatabaseScheduler):
             entry.model.save()
         return resp
 
+    def schedule_changed(self):
+        """
+        Override of django-celery-beat's `DatabaseScheduler.schedule_changed()`.
+
+        The upstream implementation compares `ts > (last or ts)`, where `ts` is the
+        `ScheduledJobs.last_update` timestamp and `last` is the timestamp beat saw on its
+        previous check. On a fresh install the `ScheduledJobs` row does not exist yet, so
+        `last` remains `None`; when the first `ScheduledJob` is saved the row is created,
+        but `ts > (None or ts)` evaluates to `ts > ts`, which is `False`. As a result beat
+        never notices the first schedule created after a fresh install until it restarts.
+
+        Treat the appearance of a `ScheduledJobs` timestamp where none existed before as a
+        change. (See https://github.com/nautobot/nautobot/issues/9864)
+        """
+        last = self._last_timestamp
+        changed = super().schedule_changed()
+        if not changed and last is None and self._last_timestamp is not None:
+            return True
+        return changed
+
     def enabled_models_qs(self):
         """
         Replace the django-celery-beat 2.8.x implementation with a simpler (less optimal) one for now.
