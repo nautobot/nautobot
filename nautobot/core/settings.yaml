@@ -162,7 +162,7 @@ properties:
     description: >-
       Custom content to be displayed in a banner at the bottom of all Nautobot pages.
     details: |-
-      +/- 2.2.4
+      !!! version-changed "Changed in version 2.2.4"
           Markdown formatting is supported within this message, as well as
           [a limited subset of HTML](../../platform-functionality/template-filters.md#render_markdown).
     environment_variable: "NAUTOBOT_BANNER_BOTTOM"
@@ -173,7 +173,7 @@ properties:
     description: >-
       Custom content to be displayed in a banner on the login page above the login form.
     details: |-
-      +/- 2.2.4
+      !!! version-changed "Changed in version 2.2.4"
           Markdown formatting is supported within this message, as well as
           [a limited subset of HTML](../../platform-functionality/template-filters.md#render_markdown).
     environment_variable: "NAUTOBOT_BANNER_LOGIN"
@@ -184,7 +184,7 @@ properties:
     description: >-
       Custom content to be displayed in a banner at the top of all Nautobot pages.
     details: |-
-      +/- 2.2.4
+      !!! version-changed "Changed in version 2.2.4"
           Markdown formatting is supported within this message, as well as
           [a limited subset of HTML](../../platform-functionality/template-filters.md#render_markdown).
     environment_variable: "NAUTOBOT_BANNER_TOP"
@@ -207,17 +207,17 @@ properties:
       This allows for, for instance, providing your own navbar logo and favicon.
       If a custom asset is not provided for any of the above options, the stock Nautobot asset is used.
     details: |-
-      +++ 2.1.0
+      !!! version-added "Added in version 2.1.0"
           The `header_bullet` and `nav_bullet` assets were added as options.
 
-      +++ 2.2.4
+      !!! version-added "Added in version 2.2.4"
           The `css` and `javascript` assets were added as options.
 
-      --- 3.0.0
+      !!! version-removed "Removed in version 3.0.0"
           The `header_bullet`, `nav_bullet`, `javascript`, and `css` assets were removed.
 
-      +++ 3.2.0
-          The `navbar_icon` asset was added as an option, replacing `icon_32` as the source for the navbar brand icon.
+      !!! version-added "Added in version 3.2.0"
+          The `navbar_icon` asset was added, replacing `icon_32` as the source for the navbar brand icon.
     properties:
       favicon:
         "$ref": "#/definitions/relative_path"
@@ -327,7 +327,7 @@ properties:
           the various `NAUTOBOT_REDIS_*` environment variables, as those variables apply to both `CACHES` and
           [`CELERY_BROKER_URL`](#celery_broker_url) alike, which is typically preferable.
 
-      +++ 2.3.4 "`NAUTOBOT_CACHES_TIMEOUT` environment variable"
+      !!! version-added "Added in version 2.3.4 - `NAUTOBOT_CACHES_TIMEOUT` environment variable"
           Added support for the environment variable `NAUTOBOT_CACHES_TIMEOUT` for configuring the
           `CACHES["default"]["TIMEOUT"]` setting. This environment variable also controls the cache timeout
           for administratively configurable settings.
@@ -606,7 +606,7 @@ properties:
           If enabling indefinite changelog retention, it is recommended to periodically delete old entries.
           Otherwise, the database may eventually exceed capacity.
 
-      +/- 2.3.0
+      !!! version-changed "Changed in version 2.3.0"
           As of Nautobot 2.3.0, changelog cleanup does not run automatically. Use the `Cleanup of ObjectChange records`
           system Job to handle changelog cleanup; you may schedule this to run automatically like any other Job if
           desired. The `CHANGELOG_RETENTION` setting provides a default age cutoff for the Job but may be overridden
@@ -1262,7 +1262,7 @@ properties:
     default: "~/.nautobot/jobs"
     description: "The file path to a directory where Jobs can be discovered."
     details: |-
-      +/- 2.0.0
+      !!! version-changed "Changed in version 2.0.0"
           This directory no longer requires an `__init__.py` file.
     environment_variable: "NAUTOBOT_JOBS_ROOT"
   KUBERNETES_DEFAULT_SERVICE_ADDRESS:
@@ -2556,7 +2556,7 @@ properties:
           migrating any existing files to the new storage backend or location. Steps for doing so are out of scope
           for this document.
 
-      +/- 3.1.0
+      !!! version-changed "Changed in version 3.1.0"
           This setting replaces the formerly supported Nautobot-specific settings of `JOB_FILE_IO_STORAGE`,
           `STORAGE_BACKEND` and `STORAGE_CONFIG`, as well as the general Django settings of `DEFAULT_FILE_STORAGE`
           and `STATICFILES_STORAGE`.

@@ -132,8 +132,8 @@ A row reads as a sentence from left to right:
 | **Condition type** | A preset from the catalog above, or **Raw expression** |
 | The rest | The parameters that preset declares, one to a line |
 
-![Conditions card](./images/conditions/conditions-card_light.png#only-light){ .on-glb }
-![Conditions card](./images/conditions/conditions-card_dark.png#only-dark){ .on-glb }
+![Conditions card](./images/conditions/conditions-card_light.webp#only-light){ .on-glb }
+![Conditions card](./images/conditions/conditions-card_dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/extras/webhooks/add/`"
 
 The JSON tab holds the same three rows as:

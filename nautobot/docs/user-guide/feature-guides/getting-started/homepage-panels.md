@@ -16,14 +16,14 @@ Your layout is saved automatically and restored on your next visit.
 
 The layout is stored under the `homepage_layout.panels` preference key. To reset it, go to **User Preferences** (`/user/preferences/`), select the `homepage_layout.panels` row, and click **Clear Selected**. The home page returns to its default order with all panels expanded.
 
-![Go To Profile](../images/getting-started-nautobot-ui/ss_51-homepage-panels-go-to-profile-light.png#only-light){ .on-glb }
-![Go To Profile](../images/getting-started-nautobot-ui/ss_51-homepage-panels-go-to-profile-dark.png#only-dark){ .on-glb }
+![Go To Profile](../images/getting-started-nautobot-ui/ss_51-homepage-panels-go-to-profile-light.webp#only-light){ .on-glb }
+![Go To Profile](../images/getting-started-nautobot-ui/ss_51-homepage-panels-go-to-profile-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/`"
 
-![Go To Preferences](../images/getting-started-nautobot-ui/ss_52-homepage-panels-go-to-preferences-light.png#only-light){ .on-glb }
-![Go To Preferences](../images/getting-started-nautobot-ui/ss_52-homepage-panels-go-to-preferences-dark.png#only-dark){ .on-glb }
+![Go To Preferences](../images/getting-started-nautobot-ui/ss_52-homepage-panels-go-to-preferences-light.webp#only-light){ .on-glb }
+![Go To Preferences](../images/getting-started-nautobot-ui/ss_52-homepage-panels-go-to-preferences-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/user/profile/`"
 
-![Clear Preferences](../images/getting-started-nautobot-ui/ss_53-homepage-panels-clear-preferences-light.png#only-light){ .on-glb }
-![Clear Preferences](../images/getting-started-nautobot-ui/ss_53-homepage-panels-clear-preferences-dark.png#only-dark){ .on-glb }
+![Clear Preferences](../images/getting-started-nautobot-ui/ss_53-homepage-panels-clear-preferences-light.webp#only-light){ .on-glb }
+![Clear Preferences](../images/getting-started-nautobot-ui/ss_53-homepage-panels-clear-preferences-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/user/preferences/`"

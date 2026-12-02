@@ -1,5 +1,7 @@
 ---
 render_macros: true
+include_yaml:
+  "settings_schema": "nautobot/core/settings.yaml"
 ---
 
 # Optional Configuration Settings
@@ -15,7 +17,7 @@ A number of settings can alternatively be configured via the Nautobot Admin UI. 
 <!-- pyml disable-num-lines 5 blanks-around-lists -->
 {% for property, attrs in settings_schema.properties.items() %}
 {% if attrs.is_constance_config|default(false) %}
-* [`{{ property }}`](#{{ property|lower }})
+* [`{{ property }}`]({{ "#" }}{{ property|lower }})
 {% endif %}
 {% endfor %}
 
@@ -46,7 +48,7 @@ can specify additional apps with ease.  Similarly, additional `MIDDLEWARE` can b
 ### `{{ property }}`
 
 {% if attrs.version_added|default(None) %}
-+++ {{ attrs.version_added }}
+!!! version-added "Added in version {{ attrs.version_added }}"
 {% endif %}
 
 {% if attrs.default_literal|default(None) %}

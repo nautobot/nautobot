@@ -15,8 +15,8 @@ To create a Tenant:
 3. Populate the `Name` field
 4. Click the `Create` button
 
-![Add tenant](../images/getting-started-nautobot-ui/12-add-tenant-light.png#only-light){ .on-glb }
-![Add tenant](../images/getting-started-nautobot-ui/12-add-tenant-dark.png#only-dark){ .on-glb }
+![Add tenant](../images/getting-started-nautobot-ui/12-add-tenant-light.webp#only-light){ .on-glb }
+![Add tenant](../images/getting-started-nautobot-ui/12-add-tenant-dark.webp#only-dark){ .on-glb }
 
 ## Assigning a Tenant to an Object
 
@@ -29,8 +29,8 @@ To add a Tenant to an existing Device:
     * This will take you to the main page for that Device
 4. On the specific Device page, click on the `Edit` button
 
-![Assign tenant to device 1](../images/getting-started-nautobot-ui/13-assign-tenant-to-device-light.png#only-light){ .on-glb }
-![Assign tenant to device 1](../images/getting-started-nautobot-ui/13-assign-tenant-to-device-dark.png#only-dark){ .on-glb }
+![Assign tenant to device 1](../images/getting-started-nautobot-ui/13-assign-tenant-to-device-light.webp#only-light){ .on-glb }
+![Assign tenant to device 1](../images/getting-started-nautobot-ui/13-assign-tenant-to-device-dark.webp#only-dark){ .on-glb }
 
 Once on the page to edit the Device:
 
@@ -39,7 +39,7 @@ Once on the page to edit the Device:
 
 This will take you back to the main page for the Device.
 
-![Assign tenant to device 2](../images/getting-started-nautobot-ui/14-assign-tenant-to-device-2-light.png#only-light){ .on-glb }
-![Assign tenant to device 2](../images/getting-started-nautobot-ui/14-assign-tenant-to-device-2-dark.png#only-dark){ .on-glb }
+![Assign tenant to device 2](../images/getting-started-nautobot-ui/14-assign-tenant-to-device-2-light.webp#only-light){ .on-glb }
+![Assign tenant to device 2](../images/getting-started-nautobot-ui/14-assign-tenant-to-device-2-dark.webp#only-dark){ .on-glb }
 
 Notice that the `Tenant` field is now populated/updated.

@@ -80,8 +80,8 @@ Please note the following behavioral details:
 
 Recording a change against an object requires serializing it, which can be slow for an object with very many associations (for example, a VRF assigned to thousands of Prefixes and Devices). Administrators can exclude specific association models, or specific sides of them, from this behavior with the [`CHANGELOG_M2M_EXCLUDED_ASSOCIATIONS`](../administration/configuration/settings.md#changelog_m2m_excluded_associations) setting. This setting can be configured either in your `nautobot_config.py` or, if it is not defined there, dynamically via the Nautobot Admin UI (see [Administratively Configurable Settings](../administration/configuration/settings.md#administratively-configurable-settings)). Each side is identified by the name of a foreign key field on the association model itself (for example, `vrf` or `prefix` on `VRFPrefixAssignment`), not by the name of the related model. Only the sides that are explicitly listed are excluded; an empty list excludes nothing. Excluded objects receive no change record for association changes, so their [webhooks](webhook.md), [job hooks](jobs/jobhook.md), and [events](events.md) do not fire for those changes either.
 
-![Excluding Associations from Change Logging](../../media/user-guide/platform-functionality/ss_changelog_m2m_excluded_light.png#only-light){ .on-glb }
-![Excluding Associations from Change Logging](../../media/user-guide/platform-functionality/ss_changelog_m2m_excluded_dark.png#only-dark){ .on-glb }
+![Excluding Associations from Change Logging](../../media/user-guide/platform-functionality/ss_changelog_m2m_excluded_light.webp#only-light){ .on-glb }
+![Excluding Associations from Change Logging](../../media/user-guide/platform-functionality/ss_changelog_m2m_excluded_dark.webp#only-dark){ .on-glb }
 
 !!! note
     `CHANGELOG_M2M_EXCLUDED_ASSOCIATIONS` only affects the change records that are recorded automatically against the associated objects. An object whose many-to-many relationship is modified directly (for example, `vrf.prefixes.add(...)`) is still recorded as changed, even if its side is excluded.

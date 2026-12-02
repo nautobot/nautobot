@@ -162,7 +162,7 @@ COPY --chown=nautobot:nautobot mkdocs.yml /source/mkdocs.yml
 COPY --chown=nautobot:nautobot nautobot /source/nautobot
 
 # Build the rendered docs, this ensures that the docs are in the final image.
-RUN mkdocs build && \
+RUN zensical build && \
     poetry build
 
 ################################ Stage: dev (development environment for Nautobot core)
