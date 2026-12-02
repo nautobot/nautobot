@@ -18,6 +18,7 @@ from nautobot.core.templatetags.helpers import validated_viewname
 from nautobot.core.utils.config import get_settings_or_config
 from nautobot.core.utils.permissions import get_permission_for_model
 from nautobot.core.utils.requests import (
+    convert_dict_to_querydict,
     convert_querydict_to_factory_formset_acceptable_querydict,
     normalize_querydict,
 )
@@ -237,7 +238,9 @@ class NautobotHTMLRenderer(renderers.BrowsableAPIRenderer):
                         for field_name, values in view.filter_params.items()
                     ]
                     if view.filterset_form_class is not None:
-                        filter_form = view.filterset_form_class(view.filter_params, label_suffix="")
+                        filter_form = view.filterset_form_class(
+                            convert_dict_to_querydict(view.filter_params), label_suffix=""
+                        )
                 table = self.construct_table(view, request=request, permissions=permissions)
             elif view.action == "destroy":
                 form = form_class(initial=request.GET)
