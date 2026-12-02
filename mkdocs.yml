@@ -683,6 +683,7 @@ nav:
           - UI Extensions:
               - "development/apps/api/ui-extensions/index.md"
               - Banners: "development/apps/api/ui-extensions/banners.md"
+              - Code and Diff Editor: "development/apps/api/ui-extensions/code-editor.md"
               - Home Page: "development/apps/api/ui-extensions/home-page.md"
               - Links in the Installed Apps View: "development/apps/api/configuration-view.md"
               - Navigation: "development/apps/api/ui-extensions/navigation.md"
@@ -766,6 +767,7 @@ nav:
           - Style Guide: "development/core/style-guide.md"
           - Testing: "development/core/testing.md"
           - Playwright Testing: "development/core/playwright-testing.md"
+          - Writing Playwright Tests: "development/core/playwright-writing-tests.md"
           - User Preferences: "development/core/user-preferences.md"
           - UI Component Framework: "development/core/ui-component-framework.md"
           - Release Checklist: "development/core/release-checklist.md"
