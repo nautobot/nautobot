@@ -11,10 +11,12 @@ model:
 
 import re
 from urllib.parse import urlencode
+import warnings
 
-from playwright.sync_api import expect, TimeoutError as PlaywrightTimeoutError
+from playwright.sync_api import expect
 
 from nautobot.playwright.base_page import BasePage
+from nautobot.playwright.bulk_edit_page import BulkEditPage
 
 
 class ListPage(BasePage):
@@ -69,12 +71,6 @@ class ListPage(BasePage):
     _ASSIGNMENT_MODAL = "#dynamic_group_assignment_modal"
     _ADD_TO_GROUPS = "select[name='add_to_groups']"
     _ASSIGNMENT_APPLY = "#dynamic_group_assignment_form button[type='submit']"
-    # The bulk edit form lists the selected ids as hidden pk inputs.
-    _BULK_EDIT_PKS = "form input[type='hidden'][name='pk']"
-    _BULK_EDIT_APPLY = "button[name='_apply']"
-    _BULK_DELETE_CONFIRM = "button[name='_confirm'][type='submit']"
-    _BULK_DELETE_WARNING = "#confirm-bulk-deletion"
-    _JOB_RESULT_URL = re.compile(r"/extras/job-results/(?P<pk>[0-9a-f-]{36})/")
     # The per-row overview toggle.
     _OVERVIEW_TOGGLE = "button.nb-overview-toggle"
     # Every overview fragment request, for routing and response waits.
@@ -190,7 +186,7 @@ class ListPage(BasePage):
         self._click_and_wait_for_navigation(self._TABLE_CONFIG_RESET)
 
     # -------------------------------------------------------------------------
-    # Row selection and bulk edit
+    # Row selection, and the buttons that open the bulk edit form and the bulk delete page
     # -------------------------------------------------------------------------
 
     @property
@@ -259,39 +255,6 @@ class ListPage(BasePage):
         """Click Edit All in the select-all box and wait for the bulk edit form to load."""
         self._click_and_wait_for_navigation(self._EDIT_ALL)
 
-    def expect_bulk_edit_count(self, count):
-        """Assert (auto-retrying) that the bulk edit form's heading states it edits *count* objects."""
-        expect(self.page.locator("h1", has_text=re.compile(rf"\bEditing {count} "))).to_have_count(1)
-
-    def get_bulk_edit_pks(self) -> list:
-        """IDs of the objects the bulk edit form will submit, read from its hidden pk inputs. Reads once, with no retry."""
-        return [pk.get_attribute("value") for pk in self.page.locator(self._BULK_EDIT_PKS).all()]
-
-    def _bulk_edit_dropdown(self, name):
-        """Locator for the Select2 widget that renders the bulk edit form's dropdown field *name*."""
-        return self.page.locator(f"select#id_{name} + span.select2-container")
-
-    def expect_bulk_edit_dropdown(self, name):
-        """Assert (auto-retrying) that the Select2 widget for the dropdown field *name* is shown."""
-        expect(self._bulk_edit_dropdown(name)).to_be_visible()
-
-    def expect_no_bulk_edit_dropdown(self, name):
-        """Assert (auto-retrying) that the Select2 widget for the dropdown field *name* is hidden."""
-        expect(self._bulk_edit_dropdown(name)).to_be_hidden()
-
-    def expect_bulk_edit_dropdown_unset(self, name):
-        """Assert (auto-retrying) that the dropdown field *name* shows its "—" placeholder, which renders only while nothing is selected."""
-        expect(self._bulk_edit_dropdown(name).locator(".select2-selection__placeholder")).to_have_text("—")
-
-    def set_null(self, name):
-        """Check the Set null box of the bulk edit form's field *name*."""
-        self.page.locator(f"#id_{name}_nullify").check()
-
-    def apply_bulk_edit(self) -> str:
-        """Submit the form and return the job result ID as soon as the browser starts loading the job result page."""
-        self.page.locator(self._BULK_EDIT_APPLY).click()
-        return self._wait_for_job_result_redirect("Apply")
-
     def click_delete_selected(self):
         """Open the dropdown next to Edit Selected, click Delete Selected, and wait for the next page to load."""
         self.page.locator(f"{self._edit_selected} + button[data-bs-toggle='dropdown']").click()
@@ -301,25 +264,30 @@ class ListPage(BasePage):
         """Click Delete All in the select-all box and wait for the confirmation page to load."""
         self._click_and_wait_for_navigation(self._DELETE_ALL)
 
-    def expect_bulk_delete_count(self, count):
-        """Assert (auto-retrying) that the confirmation page's warning and its confirm button both show *count* as the number of objects to delete."""
-        expect(self.page.locator(self._BULK_DELETE_WARNING)).to_contain_text(
-            f"The following operation will delete {count} "
+    # -------------------------------------------------------------------------
+    # Deprecated: the bulk edit form has its own page object, BulkEditPage
+    # -------------------------------------------------------------------------
+
+    def _bulk_edit_page(self, name):
+        """Warn that ListPage.*name* is deprecated, and return a BulkEditPage for the same browser page."""
+        warnings.warn(
+            f"ListPage.{name} is deprecated. Use BulkEditPage.{name} from nautobot.playwright.bulk_edit_page.",
+            DeprecationWarning,
+            stacklevel=3,
         )
-        expect(self.page.locator(self._BULK_DELETE_CONFIRM)).to_contain_text(f"Delete these {count} ")
+        return BulkEditPage(self.page, self.base_url)
 
-    def confirm_bulk_delete(self) -> str:
-        """Confirm the deletion and return the job result ID as soon as the browser starts loading the job result page."""
-        self.page.locator(self._BULK_DELETE_CONFIRM).click()
-        return self._wait_for_job_result_redirect("Confirm")
+    def expect_bulk_edit_count(self, count):
+        """Deprecated. Call `BulkEditPage.expect_bulk_edit_count` instead."""
+        self._bulk_edit_page("expect_bulk_edit_count").expect_bulk_edit_count(count)
 
-    def _wait_for_job_result_redirect(self, button) -> str:
-        """Wait until the browser starts loading a job result page after the caller clicks *button*, and return the job result's ID."""
-        try:
-            self.page.wait_for_url(self._JOB_RESULT_URL, wait_until="commit")
-        except PlaywrightTimeoutError:
-            raise AssertionError(f"{button} did not redirect to a job result. Page is at {self.page.url}") from None
-        return self._JOB_RESULT_URL.search(self.page.url).group("pk")
+    def get_bulk_edit_pks(self) -> list:
+        """Deprecated. Call `BulkEditPage.get_bulk_edit_pks` instead."""
+        return self._bulk_edit_page("get_bulk_edit_pks").get_bulk_edit_pks()
+
+    def apply_bulk_edit(self) -> str:
+        """Deprecated. Call `BulkEditPage.apply_bulk_edit` instead."""
+        return self._bulk_edit_page("apply_bulk_edit").apply_bulk_edit()
 
     # -------------------------------------------------------------------------
     # Overview rows

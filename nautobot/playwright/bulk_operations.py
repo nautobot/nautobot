@@ -4,7 +4,7 @@ A subclass specifies the model in class attributes and creates its records in
 `setup_items`:
 
     class DeviceBulkOperationsTestCase(bulk_operations.BulkOperationsTestCase):
-        page_class = DevicesPage
+        list_page_class = DevicesPage
         model_base_viewname = "dcim:device"
         model_edit_data = {"serial": "Test serial"}
         model_filter_by = {"location": "{prefix}-location-2"}
@@ -18,6 +18,8 @@ unique prefix (`?q=<prefix>`) that is in every record's name.
 
 import pytest
 
+from nautobot.playwright.bulk_delete_page import BulkDeletePage
+from nautobot.playwright.bulk_edit_page import BulkEditPage
 from nautobot.playwright.helpers import unique_name
 from nautobot.playwright.job_result_page import JobResultPage
 from nautobot.playwright.list_page import ListPage
@@ -39,7 +41,7 @@ class BulkOperationsTestCase:
 
     # The model's list page object, e.g. DevicesPage. Its LIST_PATH is the list view, and the
     # same path under /api/ is the REST endpoint.
-    page_class: type[ListPage]
+    list_page_class: type[ListPage]
     # The model's base view name, e.g. "dcim:device". model_plural takes the model name after the colon,
     # replaces each underscore with a space, and adds "s", which gives the plural that the list view's messages show.
     model_base_viewname: str
@@ -74,7 +76,7 @@ class BulkOperationsTestCase:
     @property
     def list_path(self) -> str:
         """The list view's path, e.g. /dcim/devices/."""
-        return self.page_class.LIST_PATH
+        return self.list_page_class.LIST_PATH
 
     @pytest.fixture(autouse=True)
     def _setup(self, auth_page, base_url, create_object, status_for, api_count):
@@ -94,7 +96,9 @@ class BulkOperationsTestCase:
                     f"expected {self.expected_counts[scope]}. Check model_expected_counts."
                 )
 
-        self.list_page = self.page_class(auth_page, base_url)
+        self.list_page = self.list_page_class(auth_page, base_url)
+        self.bulk_edit_page = BulkEditPage(auth_page, base_url)
+        self.bulk_delete_page = BulkDeletePage(auth_page, base_url)
         self.job_result_page = JobResultPage(auth_page, base_url)
         self.go_to_model_list_page()
         # expect_row_count(0) after a delete also passes when the row selector matches nothing, so check here that it matches rows.
@@ -118,14 +122,14 @@ class BulkOperationsTestCase:
     def edit_and_apply(self):
         """Fill in model_edit_data on the bulk edit form, submit it, and wait for the job to complete."""
         for field_name, field_value in self.model_edit_data.items():
-            self.list_page.fill_input(field_name, field_value)
-        self.list_page.apply_bulk_edit()
+            self.bulk_edit_page.fill_input(field_name, field_value)
+        self.bulk_edit_page.apply_bulk_edit()
         self.job_result_page.expect_job_description("Bulk edit objects.")
         self.job_result_page.expect_status("Completed")
 
     def confirm_delete(self):
         """Confirm the bulk delete and wait for the job to complete."""
-        self.list_page.confirm_bulk_delete()
+        self.bulk_delete_page.confirm_bulk_delete()
         self.job_result_page.expect_job_description("Bulk delete objects.")
         self.job_result_page.expect_status("Completed")
 
@@ -154,8 +158,8 @@ class BulkOperationsTestCase:
         """Editing every row on the page edits every record."""
         self.list_page.select_all_rows()
         self.list_page.click_edit_selected()
-        self.list_page.expect_url_contains(f"{self.list_path}edit/")
-        self.list_page.expect_bulk_edit_count(self.expected_counts["all"])
+        self.bulk_edit_page.expect_url_contains(f"{self.list_path}edit/")
+        self.bulk_edit_page.expect_bulk_edit_count(self.expected_counts["all"])
 
         self.edit_and_apply()
 
@@ -165,8 +169,8 @@ class BulkOperationsTestCase:
         """Editing one selected row edits only that record."""
         self.list_page.select_first_row()
         self.list_page.click_edit_selected()
-        self.list_page.expect_url_contains(f"{self.list_path}edit/")
-        self.list_page.expect_bulk_edit_count(1)
+        self.bulk_edit_page.expect_url_contains(f"{self.list_path}edit/")
+        self.bulk_edit_page.expect_bulk_edit_count(1)
 
         self.edit_and_apply()
 
@@ -177,8 +181,8 @@ class BulkOperationsTestCase:
         self.go_to_model_list_page(per_page=1)
         self.list_page.select_all_matching(self.expected_counts["all"])
         self.list_page.click_edit_all()
-        self.list_page.expect_url_contains(f"{self.list_path}edit/")
-        self.list_page.expect_bulk_edit_count(self.expected_counts["all"])
+        self.bulk_edit_page.expect_url_contains(f"{self.list_path}edit/")
+        self.bulk_edit_page.expect_bulk_edit_count(self.expected_counts["all"])
 
         self.edit_and_apply()
 
@@ -191,8 +195,8 @@ class BulkOperationsTestCase:
 
         self.list_page.select_all_rows()
         self.list_page.click_edit_selected()
-        self.list_page.expect_url_contains(f"{self.list_path}edit/")
-        self.list_page.expect_bulk_edit_count(self.expected_counts["filtered"])
+        self.bulk_edit_page.expect_url_contains(f"{self.list_path}edit/")
+        self.bulk_edit_page.expect_bulk_edit_count(self.expected_counts["filtered"])
 
         self.edit_and_apply()
 
@@ -205,8 +209,8 @@ class BulkOperationsTestCase:
 
         self.list_page.select_first_row()
         self.list_page.click_edit_selected()
-        self.list_page.expect_url_contains(f"{self.list_path}edit/")
-        self.list_page.expect_bulk_edit_count(1)
+        self.bulk_edit_page.expect_url_contains(f"{self.list_path}edit/")
+        self.bulk_edit_page.expect_bulk_edit_count(1)
 
         self.edit_and_apply()
 
@@ -219,8 +223,8 @@ class BulkOperationsTestCase:
 
         self.list_page.select_all_matching(self.expected_counts["filtered"])
         self.list_page.click_edit_all()
-        self.list_page.expect_url_contains(f"{self.list_path}edit/")
-        self.list_page.expect_bulk_edit_count(self.expected_counts["filtered"])
+        self.bulk_edit_page.expect_url_contains(f"{self.list_path}edit/")
+        self.bulk_edit_page.expect_bulk_edit_count(self.expected_counts["filtered"])
 
         self.edit_and_apply()
 
@@ -243,8 +247,8 @@ class BulkOperationsTestCase:
         """Deleting every row on the page deletes every record."""
         self.list_page.select_all_rows()
         self.list_page.click_delete_selected()
-        self.list_page.expect_url_contains(f"{self.list_path}delete/")
-        self.list_page.expect_bulk_delete_count(self.expected_counts["all"])
+        self.bulk_delete_page.expect_url_contains(f"{self.list_path}delete/")
+        self.bulk_delete_page.expect_bulk_delete_count(self.expected_counts["all"])
 
         self.confirm_delete()
         self.assert_remaining_count(0)
@@ -256,8 +260,8 @@ class BulkOperationsTestCase:
         """Deleting one selected row deletes only that record."""
         self.list_page.select_first_row()
         self.list_page.click_delete_selected()
-        self.list_page.expect_url_contains(f"{self.list_path}delete/")
-        self.list_page.expect_bulk_delete_count(1)
+        self.bulk_delete_page.expect_url_contains(f"{self.list_path}delete/")
+        self.bulk_delete_page.expect_bulk_delete_count(1)
 
         self.confirm_delete()
         self.assert_remaining_count(self.expected_counts["all"] - 1)
@@ -270,8 +274,8 @@ class BulkOperationsTestCase:
         self.go_to_model_list_page(per_page=1)
         self.list_page.select_all_matching(self.expected_counts["all"])
         self.list_page.click_delete_all()
-        self.list_page.expect_url_contains(f"{self.list_path}delete/")
-        self.list_page.expect_bulk_delete_count(self.expected_counts["all"])
+        self.bulk_delete_page.expect_url_contains(f"{self.list_path}delete/")
+        self.bulk_delete_page.expect_bulk_delete_count(self.expected_counts["all"])
 
         self.confirm_delete()
         self.assert_remaining_count(0)
@@ -286,8 +290,8 @@ class BulkOperationsTestCase:
 
         self.list_page.select_all_rows()
         self.list_page.click_delete_selected()
-        self.list_page.expect_url_contains(f"{self.list_path}delete/")
-        self.list_page.expect_bulk_delete_count(self.expected_counts["filtered"])
+        self.bulk_delete_page.expect_url_contains(f"{self.list_path}delete/")
+        self.bulk_delete_page.expect_bulk_delete_count(self.expected_counts["filtered"])
 
         self.confirm_delete()
         self.assert_remaining_count(self.expected_counts["all"] - self.expected_counts["filtered"])
@@ -302,8 +306,8 @@ class BulkOperationsTestCase:
 
         self.list_page.select_first_row()
         self.list_page.click_delete_selected()
-        self.list_page.expect_url_contains(f"{self.list_path}delete/")
-        self.list_page.expect_bulk_delete_count(1)
+        self.bulk_delete_page.expect_url_contains(f"{self.list_path}delete/")
+        self.bulk_delete_page.expect_bulk_delete_count(1)
 
         self.confirm_delete()
         self.assert_remaining_count(self.expected_counts["all"] - 1)
@@ -318,8 +322,8 @@ class BulkOperationsTestCase:
 
         self.list_page.select_all_matching(self.expected_counts["filtered"])
         self.list_page.click_delete_all()
-        self.list_page.expect_url_contains(f"{self.list_path}delete/")
-        self.list_page.expect_bulk_delete_count(self.expected_counts["filtered"])
+        self.bulk_delete_page.expect_url_contains(f"{self.list_path}delete/")
+        self.bulk_delete_page.expect_bulk_delete_count(self.expected_counts["filtered"])
 
         self.confirm_delete()
         self.assert_remaining_count(self.expected_counts["all"] - self.expected_counts["filtered"])

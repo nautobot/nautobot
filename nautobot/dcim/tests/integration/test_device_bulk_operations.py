@@ -9,7 +9,7 @@ from nautobot.playwright import bulk_operations
 class DeviceBulkOperationsTestCase(bulk_operations.BulkOperationsTestCase):
     """Device bulk edit and bulk delete, through the shared bulk operations tests."""
 
-    page_class = DevicesPage
+    list_page_class = DevicesPage
     model_base_viewname = "dcim:device"
     model_edit_data = {"serial": "Test serial"}
     model_filter_by = {"location": "{prefix}-location-2"}
@@ -33,11 +33,20 @@ class DeviceBulkOperationsTestCase(bulk_operations.BulkOperationsTestCase):
         device_type = create_object("dcim/device-types/", model=f"{prefix}-model", manufacturer=manufacturer["id"])
         role = create_object("extras/roles/", name=f"{prefix}-role", content_types=["dcim.device"])
         device_status = status_for("dcim.device")["id"]
-        for index, location in enumerate([locations[0]] * 3 + [locations[1]] * 2, start=1):
+        for index in (1, 2, 3):
             create_object(
                 "dcim/devices/",
                 name=f"{prefix}-device-{index}",
-                location=location["id"],
+                location=locations[0]["id"],
+                device_type=device_type["id"],
+                role=role["id"],
+                status=device_status,
+            )
+        for index in (4, 5):
+            create_object(
+                "dcim/devices/",
+                name=f"{prefix}-device-{index}",
+                location=locations[1]["id"],
                 device_type=device_type["id"],
                 role=role["id"],
                 status=device_status,

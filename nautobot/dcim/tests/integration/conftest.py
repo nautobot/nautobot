@@ -13,6 +13,7 @@ Fixtures here decide which objects a DCIM test starts from.
 import pytest
 
 from nautobot.dcim.tests.integration.pages.devices_page import DevicesPage
+from nautobot.playwright.bulk_edit_page import BulkEditPage
 
 
 @pytest.fixture
@@ -22,7 +23,7 @@ def device_bulk_edit_form(auth_page, base_url, created_device):
     devices.navigate(device_type=created_device["device_type"]["id"])
     devices.select_row(created_device["device"]["name"])
     devices.click_edit_selected()
-    return devices
+    return BulkEditPage(auth_page, base_url)
 
 
 @pytest.fixture

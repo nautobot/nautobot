@@ -7,7 +7,7 @@ test files, so a markup change is a one-file fix; test bodies read as user inten
 
 import re
 
-from playwright.sync_api import expect, Page
+from playwright.sync_api import expect, Page, TimeoutError as PlaywrightTimeoutError
 
 
 class BasePage:
@@ -19,6 +19,8 @@ class BasePage:
     _LOADING_INDICATOR = ".htmx-request"
     # A text field renders as an input or, for longer text such as JSON, a textarea.
     _TEXT_FIELD = "input[name='{field_name}'], textarea[name='{field_name}']"
+    # A form that starts a job, such as bulk edit, bulk delete or the job run form, redirects here.
+    _JOB_RESULT_URL = re.compile(r"/extras/job-results/(?P<pk>[0-9a-f-]{36})/")
     # One per panel header. A panel's own label renders uppercased ("MANAGEMENT"), a table's title does not.
     _PANEL_TITLE = ".card > .card-header strong"
     # Match "card" as a whole class. `contains(@class, 'card')` also matches the nearer card-header div.
@@ -93,6 +95,14 @@ class BasePage:
     def fill_input(self, field_name, value):
         """Type *value* into the text input or textarea named *field_name*."""
         self.page.locator(self._TEXT_FIELD.format(field_name=field_name)).fill(value)
+
+    def _wait_for_job_result_redirect(self, button) -> str:
+        """Wait until the browser starts loading a job result page after the caller clicks *button*, and return the job result's ID."""
+        try:
+            self.page.wait_for_url(self._JOB_RESULT_URL, wait_until="commit")
+        except PlaywrightTimeoutError:
+            raise AssertionError(f"{button} did not redirect to a job result. Page is at {self.page.url}") from None
+        return self._JOB_RESULT_URL.search(self.page.url).group("pk")
 
     def go_back(self):
         """Navigate browser history back one step and wait for the page to settle."""
