@@ -26,7 +26,7 @@ class ExtrasConfig(NautobotConfig):
         super().ready()
         from django.conf import settings
 
-        import nautobot.extras.signals  # ruff: ignore[unused-import]  # this import installs the signals
+        import nautobot.extras.signals  # ruff: ignore[unused-import]  # this import registers the signal handlers
         from nautobot.extras.signals import refresh_job_models
 
         nautobot_database_ready.connect(refresh_job_models, sender=self)

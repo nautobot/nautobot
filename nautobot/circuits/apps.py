@@ -13,4 +13,4 @@ class CircuitsConfig(NautobotConfig):
 
     def ready(self):
         super().ready()
-        import nautobot.circuits.signals  # ruff: ignore[unused-import]  # this import installs the signals
+        import nautobot.circuits.signals  # ruff: ignore[unused-import]  # this import registers the signal handlers

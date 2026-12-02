@@ -22,7 +22,7 @@ class IPAMConfig(NautobotConfig):
 
         from nautobot.ipam.fields import VarbinaryIPField
         import nautobot.ipam.jobs  # ruff: ignore[unused-import]  # this import registers the jobs
-        import nautobot.ipam.signals  # ruff: ignore[unused-import]  # this import installs the signals
+        import nautobot.ipam.signals  # ruff: ignore[unused-import]  # this import registers the signal handlers
 
         # Register VarbinaryIPField to be converted to a string type
         convert_django_field.register(VarbinaryIPField)(convert_field_to_string)

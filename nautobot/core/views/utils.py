@@ -168,8 +168,8 @@ def get_csv_form_fields_from_serializer_class(serializer_class):
     """From the given serializer class, build a list of field dicts suitable for rendering in the CSV import form."""
     serializer = serializer_class(context={"request": None, "depth": 0})
     fields = []
-    # Note that in all of the below cases we control the input string and it's known to be safe,
-    # so mark_safe() is being used correctly here.
+    # Every mark_safe() call in this function receives a string that we write ourselves and know to be safe,
+    # so mark_safe() is used correctly here.
     for field_name, field in serializer.fields.items():
         if field.read_only:
             continue
