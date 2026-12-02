@@ -1,1 +1,4 @@
-Added `BulkOperationsTestCase` (`nautobot.playwright.bulk_operations`), `JobResultPage`, the `require_celery_worker` fixture, and `ListPage` methods for bulk delete (`click_delete_selected`, `click_delete_all`, `expect_bulk_delete_count`, `confirm_bulk_delete`), Edit All (`click_edit_all`), row selection (`select_first_row`), the list URL (`expect_on_list`) and the bulk edit form (`expect_bulk_edit_dropdown`, `expect_no_bulk_edit_dropdown`, `expect_bulk_edit_dropdown_unset`, `set_null`) to `nautobot.playwright`. Moved `fill_input` from `ObjectFormPage` to `BasePage`, so every page object has it.
+Added `nautobot.playwright.bulk_operations.BulkOperationsTestCase`, which a model's tests subclass to test bulk edit and bulk delete from its list view.
+Added `nautobot.playwright.job_result_page.JobResultPage` and the `require_celery_worker` fixture.
+Added `BulkEditPage` and `BulkDeletePage` to `nautobot.playwright` for the bulk edit form and the bulk delete confirmation page.
+Added `click_edit_all`, `click_delete_selected`, `click_delete_all`, `select_first_row` and `expect_on_list` to `nautobot.playwright.list_page.ListPage`.

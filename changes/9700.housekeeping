@@ -1,1 +1,1 @@
-Ported the device bulk edit and bulk delete Selenium tests to Playwright.
+Replaced the Selenium device bulk operations tests with their Playwright equivalents.
