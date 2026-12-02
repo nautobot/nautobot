@@ -298,6 +298,7 @@ As usual for Nautobot minor-version releases, 3.2.0 includes updates to many of 
 - [#9885](https://github.com/nautobot/nautobot/issues/9885) - Updated development NPM dependency `terser` to `5.51.4` to mitigate CVE-2026-140012.
 - [#9888](https://github.com/nautobot/nautobot/issues/9888) - Updated dependency `social-auth-core` to `>=7.3.0,<7.4` to mitigate many security vulnerabilities.
 - [#9888](https://github.com/nautobot/nautobot/issues/9888) - Updated dependency `social-auth-app-django` to `>=8.2.0,<8.3`.
+- [#9894](https://github.com/nautobot/nautobot/issues/9894) - Updated dependency `django` to `>=5.2.20,<5.3` to mitigate multiple vulnerabilities.
 
 ### Changed in v3.2.11
 
