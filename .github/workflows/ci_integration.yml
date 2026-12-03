@@ -1,9 +1,6 @@
 ---
 # Full CI for commits to the integration branches (main, develop, next)
 name: "CI - Integration Branch"
-permissions:
-  contents: "read"
-  packages: "read"
 on:  # yamllint disable
   push:
     branches:
@@ -12,6 +9,9 @@ on:  # yamllint disable
       - "next"
   workflow_call:
   workflow_dispatch:
+permissions:
+  contents: "read"
+  packages: "read"
 
 jobs:
   security-tooling:
