@@ -150,7 +150,7 @@ A constraint on an archive model that excludes a record stops the Job archiving 
 
 ## Removing Archived Records
 
-The "Logs Cleanup" Job offers only `extras.JobResult` and `extras.ObjectChange`, so `Logs Cleanup` does not delete anything from the archive tables.
+The "Logs Cleanup" Job lists only "Job results" (`extras.JobResult`) and "Change logs" (`extras.ObjectChange`) as choices for its Cleanup Types field, so `Logs Cleanup` does not delete anything from the archive tables.
 
 The archive tables therefore grow for as long as you keep running the Job. Plan for that growth, and delete archived records with a database query or a custom Job when you need to.
 
