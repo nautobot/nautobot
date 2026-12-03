@@ -32,6 +32,16 @@ GROUP_BUTTON = (
     "{}</ul></div>\n"
 )
 GROUP_LINK = '<li><a class="dropdown-item" href="{}"{}>{}</a></li>\n'
+ERROR_BUTTON = (
+    '<span class="d-inline-block" tabindex="0" data-bs-toggle="tooltip" data-bs-title="{}">'
+    '<a aria-disabled="true" class="btn btn-secondary disabled">'
+    '<span class="mdi mdi-alert"></span> {}</a></span>\n'
+)
+ERROR_GROUP_LINK = (
+    '<li><span class="d-block" tabindex="0" data-bs-toggle="tooltip" data-bs-title="{}">'
+    '<a aria-disabled="true" class="disabled dropdown-item"><span class="text-secondary">'
+    '<span class="mdi mdi-alert"></span> {}</span></a></span></li>\n'
+)
 
 
 @register.simple_tag(takes_context=True)
@@ -75,12 +85,7 @@ def custom_links(context, obj):
                         LINK_BUTTON, link_rendered, link_target, cl.button_class_css_class, text_rendered
                     )
             except Exception as e:
-                template_code += format_html(
-                    '<a aria-disabled="true" class="btn btn-secondary disabled" title="{}">'
-                    '<span class="mdi mdi-alert"></span> {}</a>\n',
-                    e,
-                    cl.name,
-                )
+                template_code += format_html(ERROR_BUTTON, e, cl.name)
 
     # Add grouped links to template
     for group, links in group_names.items():
@@ -96,12 +101,7 @@ def custom_links(context, obj):
                         raise ValueError("Custom link target URL uses a disallowed scheme")
                     links_rendered += format_html(GROUP_LINK, link_rendered, link_target, text_rendered)
             except Exception as e:
-                links_rendered += format_html(
-                    '<li><a aria-disabled="true" class="disabled dropdown-item" title="{}"><span class="text-secondary">'
-                    '<span class="mdi mdi-alert"></span> {}</span></a></li>',
-                    e,
-                    cl.name,
-                )
+                links_rendered += format_html(ERROR_GROUP_LINK, e, cl.name)
 
         if links_rendered:
             template_code += format_html(GROUP_BUTTON, links[0].button_class_css_class, group, links_rendered)

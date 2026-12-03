@@ -33,6 +33,7 @@ from nautobot.core.testing import (
 )
 from nautobot.core.testing.utils import extract_page_title, get_deletable_objects, post_data
 from nautobot.core.ui.object_detail import _JobModalButton
+from nautobot.core.utils.data import render_jinja2
 from nautobot.core.utils.permissions import get_permission_for_model
 from nautobot.dcim.choices import InterfaceDuplexChoices, InterfaceModeChoices, InterfaceTypeChoices
 from nautobot.dcim.models import (
@@ -2658,6 +2659,40 @@ class CustomLinkRenderingTestCase(TestCase):
         content = extract_page_body(response.content.decode(response.charset))
         self.assertIn('href="/dcim/locations/"', content, content)
         self.assertNotIn("disallowed scheme", content, content)
+
+    def test_custom_link_render_error_has_tooltip(self):
+        """A custom link that fails to render shows its error in a tooltip on a wrapper around the disabled button."""
+        content_type = ContentType.objects.get_for_model(Location)
+        location_type = LocationType.objects.get(name="Campus")
+        status = Status.objects.get_for_model(Location).first()
+        location = Location.objects.create(name="Test Location", location_type=location_type, status=status)
+        with self.assertRaises(Exception) as cm:
+            render_jinja2("{{ obj | bar }}", {"obj": location})
+        error = escape(str(cm.exception))
+
+        for group_name, wrapper_class, link_class in [
+            ("", "d-inline-block", "btn btn-secondary disabled"),
+            ("Links", "d-block", "disabled dropdown-item"),
+        ]:
+            with self.subTest(group_name=group_name):
+                CustomLink.objects.all().delete()
+                CustomLink.objects.create(
+                    content_type=content_type,
+                    name="Broken",
+                    text="{{ obj | bar }}",
+                    target_url="/dcim/locations/",
+                    group_name=group_name,
+                    new_window=False,
+                )
+                response = self.client.get(location.get_absolute_url(), follow=True)
+                self.assertEqual(response.status_code, 200)
+                content = extract_page_body(response.content.decode(response.charset))
+                self.assertIn(
+                    f'<span class="{wrapper_class}" tabindex="0" data-bs-toggle="tooltip" data-bs-title="{error}">'
+                    f'<a aria-disabled="true" class="{link_class}">',
+                    content,
+                    content,
+                )
 
 
 class DynamicGroupTestCase(
@@ -7195,6 +7230,31 @@ class JobButtonRenderingTestCase(TestCase):
         content = extract_page_body(response.content.decode(response.charset))
         self.assertNotIn("<script>alert", content, content)
         self.assertIn("&lt;script&gt;alert", content, content)
+
+    def test_job_button_render_error_has_tooltip(self):
+        """A job button that fails to render shows its error in a tooltip on a wrapper around the disabled button."""
+        self.job_button_1.text = "{{ obj | bar }}"
+        self.job_button_1.validated_save()
+        with self.assertRaises(Exception) as cm:
+            render_jinja2(self.job_button_1.text, {"obj": self.location_type})
+        error = escape(str(cm.exception))
+
+        for group_name, wrapper_class, button_class in [
+            ("", "d-inline-block", "btn btn-secondary disabled"),
+            ("Jobs", "d-block", "btn btn-link dropdown-item disabled"),
+        ]:
+            with self.subTest(group_name=group_name):
+                self.job_button_1.group_name = group_name
+                self.job_button_1.validated_save()
+                response = self.client.get(self.location_type.get_absolute_url(), follow=True)
+                self.assertEqual(response.status_code, 200)
+                content = extract_page_body(response.content.decode(response.charset))
+                self.assertIn(
+                    f'<span class="{wrapper_class}" tabindex="0" data-bs-toggle="tooltip" data-bs-title="{error}">'
+                    f'<a aria-disabled="true" class="{button_class}">',
+                    content,
+                    content,
+                )
 
     def test_view_object_with_unsafe_name(self):
         """Ensure that JobButton names can't be used as a vector for XSS."""
