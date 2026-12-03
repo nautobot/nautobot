@@ -32,9 +32,11 @@ def get_changelog(request):
     """Callback function to collect changelog for panel."""
     return (
         ObjectChange.objects.restrict(request.user, "view")
-        # The panel displays each row's `changed_object`, which is a GenericForeignKey over `changed_object_type`.
+        # The panel displays each row's `changed_object_type.name` and `changed_object`. `changed_object` is a
+        # GenericForeignKey that uses the `changed_object_type` and `changed_object_id` fields.
         # Without these two calls, the page runs extra queries on every row to load the content type and the changed
-        # object. prefetch_related() loads the changed objects with one query for each content type.
+        # object. select_related() loads the content types in the main query. prefetch_related() loads the changed
+        # objects with one query for each content type.
         .select_related("changed_object_type")
         .prefetch_related("changed_object")
         .only(

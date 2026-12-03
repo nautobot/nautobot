@@ -147,8 +147,9 @@ class HomeViewTestCase(TestCase):
     def test_changelog_panel_does_not_query_once_per_row(self):
         """The home page changelog panel must not run a query for each row.
 
-        The panel displays each row's `changed_object`, which is a GenericForeignKey. The panel must load these objects
-        with one query for each content type.
+        The panel displays each row's `changed_object_type.name` and `changed_object`. `changed_object` is a
+        GenericForeignKey. The panel must load the content types in its main query, and the changed objects with one
+        query for each content type.
         """
         # Without this permission, the panel shows "No permission" and does not display the rows created below.
         self.add_permissions("extras.view_objectchange")
@@ -175,6 +176,9 @@ class HomeViewTestCase(TestCase):
                 object_data={},
             )
 
+        # The first request fills the ContentType cache, which runs content type queries that do not depend on the
+        # number of rows. Count the queries of the second request only.
+        self.client.get(reverse("home"))
         with CaptureQueriesContext(connection) as ctx:
             response = self.client.get(reverse("home"))
         self.assertHttpStatus(response, 200)
@@ -191,6 +195,15 @@ class HomeViewTestCase(TestCase):
             2,
             f"the changelog panel issued {location_queries} dcim_location queries for twelve rows; "
             "changed_object has lost its prefetch_related",
+        )
+
+        content_type_table = connection.ops.quote_name(ContentType._meta.db_table)
+        content_type_queries = len([q for q in ctx.captured_queries if f"FROM {content_type_table}" in q["sql"]])
+        self.assertLessEqual(
+            content_type_queries,
+            2,
+            f"the changelog panel issued {content_type_queries} django_content_type queries for twelve rows; "
+            "changed_object_type has lost its select_related",
         )
 
     def test_home(self):
