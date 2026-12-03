@@ -1,6 +1,9 @@
 ---
 # Full CI for commits to the integration branches (main, develop, next)
 name: "CI - Integration Branch"
+permissions:
+  contents: "read"
+  packages: "read"
 on:  # yamllint disable
   push:
     branches:
