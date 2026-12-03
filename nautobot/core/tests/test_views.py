@@ -23,6 +23,7 @@ from nautobot.circuits.tables import ProviderTable
 from nautobot.circuits.views import ProviderUIViewSet
 from nautobot.core.constants import GLOBAL_SEARCH_EXCLUDE_LIST, SEARCH_MAX_RESULTS
 from nautobot.core.forms.forms import TableConfigForm
+from nautobot.core.jobs.bulk_actions import BulkDeleteObjects
 from nautobot.core.testing import TestCase
 from nautobot.core.testing.api import APITestCase
 from nautobot.core.testing.context import load_event_broker_override_settings
@@ -34,7 +35,7 @@ from nautobot.core.views.mixins import GetReturnURLMixin
 from nautobot.core.views.utils import METRICS_CACHE_KEY
 from nautobot.dcim.models.locations import Location, LocationType
 from nautobot.extras.choices import CustomFieldTypeChoices
-from nautobot.extras.models import FileProxy, Job, SavedView, Status
+from nautobot.extras.models import FileProxy, Job, JobResult, SavedView, Status
 from nautobot.extras.models.customfields import CustomField, CustomFieldChoice
 from nautobot.extras.registry import registry
 from nautobot.users.models import ObjectPermission
@@ -1675,3 +1676,39 @@ class ViewSetCustomActionsTestCase(TestCase):
         self.add_permissions("dcim.add_location", "dcim.change_location")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
+
+
+class BulkDestroyPkListHookTestCase(TestCase):
+    """Tests for `ObjectBulkDestroyViewMixin.get_bulk_destroy_pk_list()`."""
+
+    def setUp(self):
+        super().setUp()
+        self.selected = Provider.objects.create(name="Bulk Destroy Hook Selected")
+        self.added = Provider.objects.create(name="Bulk Destroy Hook Added")
+        self.add_permissions("circuits.delete_provider", "circuits.view_provider", "extras.view_jobresult")
+
+    @mock.patch.object(JobResult, "enqueue_job")
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+    def test_hook_changes_the_objects_to_delete_on_the_selection_step_only(self, mock_enqueue_job):
+        """Check that only the selection step calls the hook, and that the confirmation page and the bulk delete job use the pks that the hook returns."""
+        expected_pks = sorted([str(self.selected.pk), str(self.added.pk)])
+        job_model = BulkDeleteObjects().job_model
+        mock_enqueue_job.return_value = JobResult.objects.create(
+            name=job_model.name, job_model=job_model, user=self.user
+        )
+        url = reverse("circuits:provider_bulk_delete")
+
+        with mock.patch.object(
+            ProviderUIViewSet, "get_bulk_destroy_pk_list", autospec=True, return_value=expected_pks
+        ) as mock_hook:
+            response = self.client.post(url, {"pk": [str(self.selected.pk)]})
+            self.assertHttpStatus(response, 200)
+            mock_hook.assert_called_once()
+            self.assertEqual(mock_hook.call_args.args[1], [str(self.selected.pk)])
+            hidden_pks = re.findall(r'<input type="hidden" name="pk" value="([^"]+)"', response.content.decode())
+            self.assertEqual(sorted(hidden_pks), expected_pks)
+
+            self.client.post(url, {"pk": hidden_pks, "confirm": True, "_confirm": True})
+            mock_hook.assert_called_once()
+        mock_enqueue_job.assert_called_once()
+        self.assertEqual(sorted(mock_enqueue_job.call_args.kwargs["job_kwargs"]["pk_list"]), expected_pks)

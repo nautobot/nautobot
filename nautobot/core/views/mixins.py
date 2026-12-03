@@ -1286,6 +1286,16 @@ class ObjectBulkDestroyViewMixin(NautobotViewSetMixin, BulkDestroyModelMixin, Bu
         """
         return self.perform_bulk_destroy(request, **kwargs)
 
+    def get_bulk_destroy_pk_list(self, selected_pks):
+        """Return the pks of the objects to delete for the rows that the user selected on the list view.
+
+        Override this method when a row of the list view is not one object of the view's model. The default returns
+        `selected_pks` unchanged. `perform_bulk_destroy` does not call this method on the confirmation step, because that
+        step posts the pks of the objects to delete. It also does not call it for "select all", which deletes the objects
+        that match the list view's filters.
+        """
+        return selected_pks
+
     # TODO: this conflicts with BulkDestroyModelMixin.perform_bulk_destroy(self, objects)
     def perform_bulk_destroy(self, request, **kwargs):  # pylint:disable=arguments-renamed
         """
@@ -1296,6 +1306,8 @@ class ObjectBulkDestroyViewMixin(NautobotViewSetMixin, BulkDestroyModelMixin, Bu
         model = queryset.model
         self.pk_list = list(request.POST.getlist("pk"))
         delete_all = bool(request.POST.get("_all"))
+        if "_confirm" not in request.POST and not delete_all:
+            self.pk_list = [str(pk) for pk in self.get_bulk_destroy_pk_list(self.pk_list)]
         saved_view_id = request.GET.get("saved_view", "")
         data = {}
         self.key_params = {
