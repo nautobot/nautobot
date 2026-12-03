@@ -607,10 +607,22 @@ properties:
           Otherwise, the database may eventually exceed capacity.
 
       +/- 2.3.0
-          As of Nautobot 2.3.0, changelog cleanup does not run automatically. Use the `Cleanup of ObjectChange records`
+          As of Nautobot 2.3.0, changelog cleanup does not run automatically. Use the `Logs Cleanup`
           system Job to handle changelog cleanup; you may schedule this to run automatically like any other Job if
           desired. The `CHANGELOG_RETENTION` setting provides a default age cutoff for the Job but may be overridden
           at runtime if desired.
+
+      !!! warning "This setting does not apply to the Archive Old Records Job"
+          The `Archive Old Records` system Job copies old change records and Job results into archive tables and
+          deletes the originals. `Archive Old Records` has its own age threshold, which defaults to 365 days, and
+          it never reads `CHANGELOG_RETENTION`.
+
+          `Logs Cleanup` and `Archive Old Records` select records from the same live tables, and each Job uses its
+          own age threshold. The Job with the shorter threshold selects a record first, so a `Logs Cleanup` cutoff
+          shorter than the archive age threshold deletes records before `Archive Old Records` can archive them.
+          With both Jobs scheduled at their defaults, `Logs Cleanup` deletes every change record at 90 days and the
+          archive tables stay empty. See
+          [Change Log and Job Result Archiving](../../platform-functionality/log-archival.md).
     environment_variable: "NAUTOBOT_CHANGELOG_RETENTION"
     is_constance_config: true
     type: "integer"
