@@ -1,0 +1,1 @@
+Added `ObjectBulkDestroyViewMixin.get_bulk_destroy_pk_list()`, which a view can override to convert the rows selected on its list view into the objects to delete.
