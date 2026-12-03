@@ -24,7 +24,22 @@ from nautobot.core.filters import (
 )
 from nautobot.core.models.generics import PrimaryModel
 from nautobot.core.testing import views
-from nautobot.extras.models import Contact, ContactAssociation, Role, Status, Tag, Team
+from nautobot.extras.filter_mixins import (
+    CreatedUpdatedModelFilterSetMixin,
+    CustomFieldModelFilterSetMixin,
+    RelationshipModelFilterSetMixin,
+)
+from nautobot.extras.models import (
+    ChangeLoggedModel,
+    Contact,
+    ContactAssociation,
+    CustomFieldModel,
+    RelationshipModel,
+    Role,
+    Status,
+    Tag,
+    Team,
+)
 from nautobot.tenancy import models
 
 
@@ -222,6 +237,21 @@ class FilterTestCases:
             self.assertIsNotNone(self.filterset)
             self.assertFalse(self.filterset(params, self.queryset).is_valid())  # pylint: disable=not-callable
 
+        def test_filterset_inheritance(self):
+            """Test that the filterset and the model agree on the appropriate base classes or mixins."""
+            for model_mixin, filterset_mixin in (
+                (ChangeLoggedModel, CreatedUpdatedModelFilterSetMixin),
+                (CustomFieldModel, CustomFieldModelFilterSetMixin),
+                (RelationshipModel, RelationshipModelFilterSetMixin),
+            ):
+                with self.subTest(model_mixin=model_mixin.__name__):
+                    if issubclass(self.queryset.model, model_mixin):
+                        self.assertTrue(
+                            issubclass(self.filterset, filterset_mixin),
+                            f"{self.queryset.model.__name__} is a {model_mixin.__name__}, "
+                            f"but {self.filterset.__name__} isn't using {filterset_mixin.__name__}!",
+                        )
+
         def test_filters_generic(self):
             """Test all multiple choice filters declared in `self.generic_filter_tests`.
 
@@ -247,6 +277,18 @@ class FilterTestCases:
             """
             if not any(test[0] == "id" for test in self.generic_filter_tests):
                 self.generic_filter_tests = (["id"], *self.generic_filter_tests)
+
+            if issubclass(self.queryset.model, ChangeLoggedModel):
+                if not any(test[0] == "created" for test in self.generic_filter_tests):
+                    self.generic_filter_tests = (
+                        *self.generic_filter_tests,
+                        ["created"],
+                    )
+                if not any(test[0] == "last_updated" for test in self.generic_filter_tests):
+                    self.generic_filter_tests = (
+                        *self.generic_filter_tests,
+                        ["last_updated"],
+                    )
 
             if getattr(self.queryset.model, "is_contact_associable_model", False):
                 if not any(test[0] == "contacts" for test in self.generic_filter_tests):
@@ -494,12 +536,14 @@ class FilterTestCases:
                 with self.subTest(f"Asserting '{filter_field_name}' `q` filter predicates"):
                     queryset = self._get_relevant_filterset_queryset(self.queryset, filter_field_name)
                     obj = queryset.first()
+                    self.assertIsNotNone(obj)
                     obj_field_name = filter_field_name
 
                     is_nested_filter_name = "__" in filter_field_name
 
                     if is_nested_filter_name:
                         obj, obj_field_name = self._get_nested_related_obj_and_its_field_name(obj, obj_field_name)
+                    self.assertIsNotNone(obj)
                     self._assert_q_filter_predicate_validity(obj, obj_field_name, filter_field_name, lookup_method)
 
         def test_content_type_related_fields_uses_content_type_filter(self):

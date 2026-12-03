@@ -109,7 +109,6 @@ from nautobot.extras.filters import (
     CreatedUpdatedModelFilterSetMixin,
     LocalContextModelFilterSetMixin,
     NautobotFilterSet,
-    RelationshipModelFilterSetMixin,
     RoleModelFilterSetMixin,
     StatusModelFilterSetMixin,
 )
@@ -703,19 +702,19 @@ class DeviceTypeFilterSet(DeviceTypeModuleTypeCommonFiltersMixin, NautobotFilter
         return queryset.exclude(device_bay_templates__isnull=value)
 
 
-class ConsolePortTemplateFilterSet(ModularDeviceComponentTemplateModelFilterSetMixin, BaseFilterSet):
+class ConsolePortTemplateFilterSet(ModularDeviceComponentTemplateModelFilterSetMixin, NautobotFilterSet):
     class Meta:
         model = ConsolePortTemplate
         fields = ["type"]
 
 
-class ConsoleServerPortTemplateFilterSet(ModularDeviceComponentTemplateModelFilterSetMixin, BaseFilterSet):
+class ConsoleServerPortTemplateFilterSet(ModularDeviceComponentTemplateModelFilterSetMixin, NautobotFilterSet):
     class Meta:
         model = ConsoleServerPortTemplate
         fields = ["type"]
 
 
-class PowerPortTemplateFilterSet(ModularDeviceComponentTemplateModelFilterSetMixin, BaseFilterSet):
+class PowerPortTemplateFilterSet(ModularDeviceComponentTemplateModelFilterSetMixin, NautobotFilterSet):
     # TODO: solve https://github.com/nautobot/nautobot/issues/2875 to use this filter correctly
     power_outlet_templates = NaturalKeyOrPKMultipleChoiceFilter(
         prefers_id=True,
@@ -736,7 +735,7 @@ class PowerPortTemplateFilterSet(ModularDeviceComponentTemplateModelFilterSetMix
         ]
 
 
-class PowerOutletTemplateFilterSet(ModularDeviceComponentTemplateModelFilterSetMixin, BaseFilterSet):
+class PowerOutletTemplateFilterSet(ModularDeviceComponentTemplateModelFilterSetMixin, NautobotFilterSet):
     # TODO: solve https://github.com/nautobot/nautobot/issues/2875 to use this filter correctly
     power_port_template = NaturalKeyOrPKMultipleChoiceFilter(
         prefers_id=True,
@@ -749,19 +748,19 @@ class PowerOutletTemplateFilterSet(ModularDeviceComponentTemplateModelFilterSetM
         fields = ["type", "feed_leg"]
 
 
-class InterfaceTemplateFilterSet(ModularDeviceComponentTemplateModelFilterSetMixin, BaseFilterSet):
+class InterfaceTemplateFilterSet(ModularDeviceComponentTemplateModelFilterSetMixin, NautobotFilterSet):
     class Meta:
         model = InterfaceTemplate
         fields = ["type", "port_type", "mgmt_only"]
 
 
-class FrontPortTemplateFilterSet(ModularDeviceComponentTemplateModelFilterSetMixin, BaseFilterSet):
+class FrontPortTemplateFilterSet(ModularDeviceComponentTemplateModelFilterSetMixin, NautobotFilterSet):
     class Meta:
         model = FrontPortTemplate
         fields = ["type", "rear_port_position", "rear_port_template"]
 
 
-class RearPortTemplateFilterSet(ModularDeviceComponentTemplateModelFilterSetMixin, BaseFilterSet):
+class RearPortTemplateFilterSet(ModularDeviceComponentTemplateModelFilterSetMixin, NautobotFilterSet):
     has_front_port_templates = RelatedMembershipBooleanFilter(
         field_name="front_port_templates",
         label="Has front port templates",
@@ -772,7 +771,7 @@ class RearPortTemplateFilterSet(ModularDeviceComponentTemplateModelFilterSetMixi
         fields = ["type", "positions", "front_port_templates"]
 
 
-class DeviceBayTemplateFilterSet(DeviceComponentTemplateModelFilterSetMixin, BaseFilterSet):
+class DeviceBayTemplateFilterSet(DeviceComponentTemplateModelFilterSetMixin, NautobotFilterSet):
     class Meta:
         model = DeviceBayTemplate
         fields = []
@@ -1017,7 +1016,7 @@ class ConsolePortFilterSet(
     ModularDeviceComponentModelFilterSetMixin,
     CableTerminationModelFilterSetMixin,
     PathEndpointModelFilterSetMixin,
-    BaseFilterSet,
+    NautobotFilterSet,
 ):
     type = MultipleChoiceFilter(choices=ConsolePortTypeChoices, null_value=None)
 
@@ -1030,7 +1029,7 @@ class ConsoleServerPortFilterSet(
     ModularDeviceComponentModelFilterSetMixin,
     CableTerminationModelFilterSetMixin,
     PathEndpointModelFilterSetMixin,
-    BaseFilterSet,
+    NautobotFilterSet,
 ):
     type = MultipleChoiceFilter(choices=ConsolePortTypeChoices, null_value=None)
 
@@ -1043,7 +1042,7 @@ class PowerPortFilterSet(
     ModularDeviceComponentModelFilterSetMixin,
     CableTerminationModelFilterSetMixin,
     PathEndpointModelFilterSetMixin,
-    BaseFilterSet,
+    NautobotFilterSet,
 ):
     type = MultipleChoiceFilter(choices=PowerPortTypeChoices, null_value=None)
     # TODO: solve https://github.com/nautobot/nautobot/issues/2875 to use this filter correctly
@@ -1067,7 +1066,7 @@ class PowerOutletFilterSet(
     ModularDeviceComponentModelFilterSetMixin,
     CableTerminationModelFilterSetMixin,
     PathEndpointModelFilterSetMixin,
-    BaseFilterSet,
+    NautobotFilterSet,
 ):
     type = MultipleChoiceFilter(choices=PowerOutletTypeChoices, null_value=None)
 
@@ -1077,13 +1076,12 @@ class PowerOutletFilterSet(
 
 
 class InterfaceFilterSet(
-    BaseFilterSet,
+    NautobotFilterSet,
     ModularDeviceComponentModelFilterSetMixin,
     CableTerminationModelFilterSetMixin,
     PathEndpointModelFilterSetMixin,
     StatusModelFilterSetMixin,
     RoleModelFilterSetMixin,
-    CreatedUpdatedModelFilterSetMixin,
 ):
     # Override device and device_id filters from ModularDeviceComponentModelFilterSetMixin to
     # match against any peer virtual chassis members
@@ -1288,7 +1286,9 @@ class InterfaceFilterSet(
         }.get(value, queryset.none())
 
 
-class FrontPortFilterSet(ModularDeviceComponentModelFilterSetMixin, CableTerminationModelFilterSetMixin, BaseFilterSet):
+class FrontPortFilterSet(
+    ModularDeviceComponentModelFilterSetMixin, CableTerminationModelFilterSetMixin, NautobotFilterSet
+):
     # TODO: solve https://github.com/nautobot/nautobot/issues/2875 to use this filter correctly
     rear_port = NaturalKeyOrPKMultipleChoiceFilter(
         prefers_id=True,
@@ -1301,7 +1301,9 @@ class FrontPortFilterSet(ModularDeviceComponentModelFilterSetMixin, CableTermina
         fields = ["id", "name", "type", "description", "label", "rear_port_position", "tags"]
 
 
-class RearPortFilterSet(ModularDeviceComponentModelFilterSetMixin, CableTerminationModelFilterSetMixin, BaseFilterSet):
+class RearPortFilterSet(
+    ModularDeviceComponentModelFilterSetMixin, CableTerminationModelFilterSetMixin, NautobotFilterSet
+):
     front_ports = NaturalKeyOrPKMultipleChoiceFilter(
         to_field_name="name",
         queryset=FrontPort.objects.all(),
@@ -1316,7 +1318,7 @@ class RearPortFilterSet(ModularDeviceComponentModelFilterSetMixin, CableTerminat
         fields = ["id", "name", "type", "positions", "description", "label", "tags"]
 
 
-class DeviceBayFilterSet(DeviceComponentModelFilterSetMixin, BaseFilterSet):
+class DeviceBayFilterSet(DeviceComponentModelFilterSetMixin, NautobotFilterSet):
     # TODO: solve https://github.com/nautobot/nautobot/issues/2875 to use this filter correctly
     installed_device = NaturalKeyOrPKMultipleChoiceFilter(
         prefers_id=True,
@@ -1330,7 +1332,7 @@ class DeviceBayFilterSet(DeviceComponentModelFilterSetMixin, BaseFilterSet):
         fields = ["id", "name", "description", "label", "tags"]
 
 
-class InventoryItemFilterSet(DeviceComponentModelFilterSetMixin, RelationshipModelFilterSetMixin, BaseFilterSet):
+class InventoryItemFilterSet(DeviceComponentModelFilterSetMixin, NautobotFilterSet):
     q = SearchFilter(
         filter_predicates={
             "name": "icontains",
@@ -1791,7 +1793,7 @@ class CableFilterSet(NautobotFilterSet, StatusModelFilterSetMixin):
         return queryset.filter(pk__in=cable_ids)
 
 
-class ConnectionFilterSetMixin:
+class ConnectionFilterSetMixin(django_filters.FilterSet):
     def filter_location(self, queryset, name, value):
         if not value.strip():
             return queryset
@@ -1803,7 +1805,7 @@ class ConnectionFilterSetMixin:
         return queryset.filter(**{f"{name}__in": value})
 
 
-class ConsoleConnectionFilterSet(ConnectionFilterSetMixin, BaseFilterSet):
+class ConsoleConnectionFilterSet(ConnectionFilterSetMixin, NautobotFilterSet):
     q = SearchFilter(
         filter_predicates={
             "name": "icontains",
@@ -1822,7 +1824,7 @@ class ConsoleConnectionFilterSet(ConnectionFilterSetMixin, BaseFilterSet):
         fields = ["id", "name", "tags"]
 
 
-class PowerConnectionFilterSet(ConnectionFilterSetMixin, BaseFilterSet):
+class PowerConnectionFilterSet(ConnectionFilterSetMixin, NautobotFilterSet):
     q = SearchFilter(
         filter_predicates={
             "name": "icontains",
@@ -1841,7 +1843,7 @@ class PowerConnectionFilterSet(ConnectionFilterSetMixin, BaseFilterSet):
         fields = ["id", "name", "tags"]
 
 
-class InterfaceConnectionFilterSet(BaseFilterSet):
+class InterfaceConnectionFilterSet(NautobotFilterSet):
     """
     Filters CablePath rows representing interface-to-interface connections.
 
@@ -2011,7 +2013,7 @@ class InterfaceRedundancyGroupFilterSet(NautobotFilterSet, StatusModelFilterSetM
         return queryset.filter(virtual_ip__in=ip_queryset)
 
 
-class InterfaceRedundancyGroupAssociationFilterSet(BaseFilterSet):
+class InterfaceRedundancyGroupAssociationFilterSet(BaseFilterSet, CreatedUpdatedModelFilterSetMixin):
     """Filter for InterfaceRedundancyGroupAssociation."""
 
     q = SearchFilter(
@@ -2140,7 +2142,7 @@ class SoftwareVersionFilterSet(NautobotFilterSet, StatusModelFilterSetMixin):
         fields = "__all__"
 
 
-class DeviceTypeToSoftwareImageFileFilterSet(BaseFilterSet):
+class DeviceTypeToSoftwareImageFileFilterSet(BaseFilterSet, CreatedUpdatedModelFilterSetMixin):
     """Filters for DeviceTypeToSoftwareImageFile model."""
 
     q = SearchFilter(

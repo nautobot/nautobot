@@ -874,7 +874,8 @@ class Note(ChangeLoggedModel, DataComplianceModelMixin, BaseModel):
 
     def save(self, *args, **kwargs):
         # Record the user's name as static strings
-        self.user_name = self.user.username if self.user else "Undefined"
+        if not self.user_name:
+            self.user_name = self.user.username if self.user else "Undefined"
         return super().save(*args, **kwargs)
 
 

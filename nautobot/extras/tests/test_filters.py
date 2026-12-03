@@ -51,6 +51,7 @@ from nautobot.extras.filters import (
     ContactFilterSet,
     ContentTypeFilterSet,
     CustomFieldChoiceFilterSet,
+    CustomFieldFilterSet,
     CustomLinkFilterSet,
     DynamicGroupFilterSet,
     ExportTemplateFilterSet,
@@ -68,6 +69,7 @@ from nautobot.extras.filters import (
     JobResultFilterSet,
     MetadataChoiceFilterSet,
     MetadataTypeFilterSet,
+    NoteFilterSet,
     ObjectChangeFilterSet,
     ObjectMetadataFilterSet,
     RelationshipAssociationFilterSet,
@@ -115,6 +117,7 @@ from nautobot.extras.models import (
     JobResult,
     MetadataChoice,
     MetadataType,
+    Note,
     ObjectChange,
     ObjectMetadata,
     Relationship,
@@ -1045,6 +1048,29 @@ class CustomLinkTestCase(FilterTestCases.FilterTestCase):
         )
 
 
+class CustomFieldTestCase(FilterTestCases.FilterTestCase):
+    queryset = CustomField.objects.all()
+    filterset = CustomFieldFilterSet
+    generic_filter_tests = (
+        ("label",),
+        ("grouping",),
+        ("weight",),
+    )
+
+    @classmethod
+    def setUpTestData(cls):
+        for num in range(3):
+            CustomField.objects.create(
+                type=CustomFieldTypeChoices.TYPE_TEXT,
+                label=f"field {num}",
+                grouping=f"grouping {num}",
+                required=False,
+                weight=100 * num,
+            )
+
+    # TODO: test "content_types", "required", and "filter_logic" filters
+
+
 class CustomFieldChoiceTestCase(FilterTestCases.FilterTestCase):
     queryset = CustomFieldChoice.objects.all()
     filterset = CustomFieldChoiceFilterSet
@@ -1831,6 +1857,65 @@ class MetadataTypeTestCase(FilterTestCases.FilterTestCase):
         expected = self.queryset.filter(content_types=device_ct).distinct()
         params = {"content_type_id": device_ct.pk}
         self.assertQuerySetEqualAndNotEmpty(self.filterset(params, self.queryset).qs, expected)
+
+
+class NoteTestCase(FilterTestCases.FilterTestCase):
+    queryset = Note.objects.all()
+    filterset = NoteFilterSet
+    generic_filter_tests = (
+        ("user", "user__id"),
+        ("user", "user__username"),
+        ("user_name",),
+        ("assigned_object_id",),
+        ("assigned_object_type_id",),
+        ("note",),
+    )
+
+    @classmethod
+    def setUpTestData(cls):
+        location_ct = ContentType.objects.get_for_model(Location)
+
+        users = User.objects.all()
+
+        cls.locations = Location.objects.all()[:2]
+
+        Note.objects.create(
+            note="Location has been placed on **maintenance**.",
+            user=users[0],
+            assigned_object_type=location_ct,
+            assigned_object_id=cls.locations[0].pk,
+        )
+        Note.objects.create(
+            note="Location maintenance has ended.",
+            user=users[1],
+            assigned_object_type=location_ct,
+            assigned_object_id=cls.locations[0].pk,
+        )
+        Note.objects.create(
+            note="Location is under duress.",
+            user=users[2],
+            assigned_object_type=location_ct,
+            assigned_object_id=cls.locations[1].pk,
+        )
+        Note.objects.create(
+            note="Not a location at all.",
+            user=users[0],
+            assigned_object_type=ContentType.objects.get_for_model(Device),
+            assigned_object_id=Device.objects.first().pk,
+        )
+        Note.objects.create(
+            note="Also not a location...",
+            user=users[1],
+            assigned_object_type=ContentType.objects.get_for_model(IPAddress),
+            assigned_object_id=IPAddress.objects.first().pk,
+        )
+
+    def test_assigned_object_type(self):
+        params = {"assigned_object_type": "dcim.location"}
+        self.assertQuerySetEqualAndNotEmpty(
+            self.filterset(params, self.queryset).qs,
+            self.queryset.filter(assigned_object_type=ContentType.objects.get_for_model(Location)),
+        )
 
 
 class ObjectChangeTestCase(FilterTestCases.FilterTestCase):
