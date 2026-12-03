@@ -300,7 +300,7 @@ class DeviceTestCase(FormTestCases.BaseFormTestCase):
         device = self._device_with_interface_ips("Device with IPs", 2)
         form = DeviceForm(instance=device)
         ipv4_choices = form.fields["primary_ip4"].choices
-        self.assertEqual(ipv4_choices[0], (None, "---------"))
+        self.assertEqual(ipv4_choices[0], (None, "—"))
         self.assertEqual(ipv4_choices[1][0], "Interface IPs")
         self.assertCountEqual([label for _, label in ipv4_choices[1][1]], ["10.0.0.1/16 (eth1)", "10.0.0.2/16 (eth2)"])
         self.assertEqual(ipv4_choices[2][0], "NAT IPs")

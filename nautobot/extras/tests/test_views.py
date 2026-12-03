@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from http import HTTPStatus
 import json
 import re
-from unittest import expectedFailure, mock
+from unittest import mock
 import urllib.parse
 import uuid
 
@@ -1808,12 +1808,6 @@ class ArchivedJobResultTestCase(ViewTestCases.GetObjectViewTestCase, ViewTestCas
 
 class ArchivedObjectChangeTestCase(ViewTestCases.GetObjectViewTestCase, ViewTestCases.ListObjectsViewTestCase):
     model = ArchivedObjectChange
-
-    @expectedFailure
-    def test_filter_form_fields_are_working(self):
-        # TODO: there's a baseline breakage here for the `time__gte` and `time__lte` fields, not failing in baseline
-        # only because ObjectChangeTestCase is not a ListObjectsViewTestCase subclass (but it SHOULD be!).
-        super().test_filter_form_fields_are_working()
 
     @override_settings(PAGINATE_COUNT=50)
     def test_list_objects_linkifies_changed_objects_efficiently(self):

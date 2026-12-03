@@ -52,7 +52,7 @@ class VirtualMachineFormTestCase(TestCase):
         virtual_machine = self._virtual_machine_with_interface_ips("VM with IPs", 2)
         form = VirtualMachineForm(instance=virtual_machine)
         ipv4_choices = form.fields["primary_ip4"].choices
-        self.assertEqual(ipv4_choices[0], (None, "---------"))
+        self.assertEqual(ipv4_choices[0], (None, "—"))
         self.assertEqual(ipv4_choices[1][0], "Interface IPs")
         self.assertCountEqual([label for _, label in ipv4_choices[1][1]], ["10.0.0.1/16 (eth1)", "10.0.0.2/16 (eth2)"])
         self.assertEqual(ipv4_choices[2][0], "NAT IPs")
