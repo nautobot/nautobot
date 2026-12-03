@@ -36,6 +36,7 @@ from nautobot.dcim.models import (
 )
 from nautobot.dcim.tests import test_views
 from nautobot.extras.api.serializers import (
+    ArchivedJobResultSerializer,
     ArchivedObjectChangeSerializer,
     ConfigContextSerializer,
     JobResultSerializer,
@@ -1112,9 +1113,13 @@ class ArchivedAliasFieldTest(APITestCase):
         self.assertEqual(response.data["user"], {"id": str(archived_object_change.user_id)})
         self.assertEqual(response.data["user_id"], str(archived_object_change.user_id))
 
-    def test_archived_job_result_aliases_the_demoted_user_identifier(self):
+    def test_archived_job_result_exposes_every_job_result_field_name_apart_from_files(self):
+        self.assertEqual(set(JobResultSerializer().fields) - set(ArchivedJobResultSerializer().fields), {"files"})
+
+    def test_archived_job_result_aliases_the_demoted_identifiers(self):
         archived_job_result = ArchivedJobResult.objects.create(
             id=uuid.uuid4(),
+            job_model_id=uuid.uuid4(),
             name="an archived job result",
             date_created=now(),
             user_id=uuid.uuid4(),
@@ -1127,8 +1132,12 @@ class ArchivedAliasFieldTest(APITestCase):
         response = self.client.get(url, **self.header)
 
         self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual(response.data["job_model"], {"id": str(archived_job_result.job_model_id)})
+        self.assertEqual(response.data["job_model_id"], str(archived_job_result.job_model_id))
         self.assertEqual(response.data["user"], {"id": str(archived_job_result.user_id)})
         self.assertEqual(response.data["user_id"], str(archived_job_result.user_id))
+        self.assertIsNone(response.data["scheduled_job"])
+        self.assertIsNone(response.data["canceled_by"])
 
 
 #
