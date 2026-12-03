@@ -45,6 +45,7 @@ from nautobot.core.utils.config import get_settings_or_config
 from nautobot.core.utils.lookup import get_route_for_model
 from nautobot.core.utils.permissions import get_permission_for_model
 from nautobot.core.utils.requests import (
+    convert_dict_to_querydict,
     convert_querydict_to_dict,
     convert_querydict_to_factory_formset_acceptable_querydict,
     get_filterable_params_from_filter_params,
@@ -312,7 +313,7 @@ class ObjectListView(UIComponentsMixin, ObjectPermissionRequiredMixin, View):
                 dynamic_filter_form = DynamicFilterFormSet(filterset=filterset)
 
             if self.filterset_form is not None:
-                filter_form = self.filterset_form(filter_params, label_suffix="")
+                filter_form = self.filterset_form(convert_dict_to_querydict(filter_params), label_suffix="")
 
         # Check for YAML export support
         if request.GET.get("export") == "" and hasattr(model, "to_yaml"):  # 3.0 TODO: remove, irrelevant after #4746
@@ -1338,9 +1339,11 @@ class BulkDeleteView(
                 logger.debug("Form validation failed")
 
         else:
+            # The form validates `pk` against the queryset restricted to objects the user can delete. Leave the other
+            # selected objects out of the hidden `pk` inputs so that submitting the confirmation does not fail validation.
             form = form_cls(
                 initial={
-                    "pk": pk_list,
+                    "pk": pk_list if delete_all else [str(pk) for pk in queryset.values_list("pk", flat=True)],
                     "return_url": self.get_return_url(request),
                 }
             )
