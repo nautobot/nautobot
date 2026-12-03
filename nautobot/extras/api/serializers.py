@@ -1222,25 +1222,37 @@ class ObjectChangeSerializer(BaseModelSerializer):
 #
 
 
+ARCHIVED_USER_SCHEMA = {
+    "type": "object",
+    "properties": {"id": {"type": "string", "format": "uuid"}},
+    "nullable": True,
+}
+
+
 class ArchivedObjectChangeSerializer(ObjectChangeSerializer):
-    user = serializers.UUIDField(source="user_id", read_only=True, allow_null=True)
+    user = serializers.SerializerMethodField()
 
     class Meta(ObjectChangeSerializer.Meta):
         model = ArchivedObjectChange
+
+    @extend_schema_field(ARCHIVED_USER_SCHEMA)
+    def get_user(self, obj):
+        return {"id": str(obj.user_id)} if obj.user_id else None
 
 
 # This serializer does not inherit from JobResultSerializer. It's easier to start from BaseModelSerializer and add
 # the needed fields than to remove the `files` field that JobResultSerializer includes but ArchivedJobResult lacks.
 class ArchivedJobResultSerializer(CustomFieldModelSerializerMixin, BaseModelSerializer):
     status = ChoiceField(choices=JobResultStatusChoices, read_only=True)
-    job_model = serializers.UUIDField(source="job_model_id", read_only=True, allow_null=True)
-    user = serializers.UUIDField(source="user_id", read_only=True, allow_null=True)
-    scheduled_job = serializers.UUIDField(source="scheduled_job_id", read_only=True, allow_null=True)
-    canceled_by = serializers.UUIDField(source="canceled_by_id", read_only=True, allow_null=True)
+    user = serializers.SerializerMethodField()
 
     class Meta:
         model = ArchivedJobResult
         fields = "__all__"
+
+    @extend_schema_field(ARCHIVED_USER_SCHEMA)
+    def get_user(self, obj):
+        return {"id": str(obj.user_id)} if obj.user_id else None
 
 
 class ArchivedJobLogEntrySerializer(JobLogEntrySerializer):
