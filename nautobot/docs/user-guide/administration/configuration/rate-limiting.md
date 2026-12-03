@@ -23,7 +23,7 @@ If Nautobot cannot reach Redis, Nautobot serves the request without charging the
 
 When enforced, Nautobot rate limits every request to the REST API root, `/api/`, except requests to the GraphQL endpoint at `/api/graphql/` (see [GraphQL Rate Limiting](#graphql-rate-limiting)).
 
-Each token has a budget, and Nautobot finds it by the exact value of the request's `Authorization` header. Nautobot charges the budget before it authenticates the request, so this step uses the header value as sent and does not check whether the token is valid:
+Each token has a budget, and Nautobot looks up that budget by the exact value of the request's `Authorization` header. Nautobot charges the budget before it authenticates the request, so this step uses the header value as sent and does not check whether the token is valid:
 
 - Each token has its own budget. Two tokens of the same user have separate budgets.
 - A request without an `Authorization` header is never charged. This includes requests authenticated by a browser session, such as the browsable API. These responses still have rate limiting headers, and the headers always report the full budget.
@@ -313,7 +313,7 @@ Turning on `enforce` mode with the default settings can deny requests from clien
 
 
     def find_token_by_hash(hashed_token):
-        for token in Token.objects.select_related("user").iterator():
+        for token in Token.objects.with_sensitive_fields("key").select_related("user").iterator():
             if hash_user_identifier(f"Token {token.key}") == hashed_token:
                 return token
         return None
