@@ -7866,6 +7866,26 @@ class ObjectChangeTestCase(TestCase):
         response = self.client.get(f"{url}?{urllib.parse.urlencode(params)}")
         self.assertHttpStatus(response, 200)
 
+    def test_objectchange_list_filtered_by_time(self):
+        """The filter form must render when bound to multi-value filter params such as `time__lte`."""
+        url = reverse("extras:objectchange_list")
+        saved_view = SavedView.objects.create(
+            name="Object Changes Before 2099",
+            owner=self.user,
+            view="extras:objectchange_list",
+            config={"filter_params": {"time__lte": ["2099-01-01 12:00:00"]}},
+        )
+        for params in (
+            {"time__lte": "2099-01-01 12:00:00"},
+            {"time__gte": "2000-01-01 12:00:00", "time__lte": "2099-01-01 12:00:00"},
+            {"time_before": "2099-01-01 12:00:00"},
+            {"saved_view": saved_view.pk},
+        ):
+            with self.subTest(params=params):
+                response = self.client.get(f"{url}?{urllib.parse.urlencode(params)}")
+                self.assertHttpStatus(response, 200)
+                self.assertTrue(response.context["filter_form"].is_valid(), response.context["filter_form"].errors)
+
     def test_objectchange(self):
         objectchange = ObjectChange.objects.first()
         response = self.client.get(objectchange.get_absolute_url())
