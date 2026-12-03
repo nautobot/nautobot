@@ -2670,9 +2670,10 @@ class CustomLinkRenderingTestCase(TestCase):
             render_jinja2("{{ obj | bar }}", {"obj": location})
         error = escape(str(cm.exception))
 
-        for group_name, wrapper_class, link_class in [
-            ("", "d-inline-block", "btn btn-secondary disabled"),
-            ("Links", "d-block", "disabled dropdown-item"),
+        icon = '<span class="mdi mdi-alert"></span> Broken'
+        for group_name, wrapper_class, link_class, link_body in [
+            ("", "d-inline-block", "btn btn-secondary disabled", icon),
+            ("Links", "d-block", "disabled dropdown-item", f'<span class="text-secondary">{icon}</span>'),
         ]:
             with self.subTest(group_name=group_name):
                 CustomLink.objects.all().delete()
@@ -2685,13 +2686,11 @@ class CustomLinkRenderingTestCase(TestCase):
                     new_window=False,
                 )
                 response = self.client.get(location.get_absolute_url(), follow=True)
-                self.assertEqual(response.status_code, 200)
-                content = extract_page_body(response.content.decode(response.charset))
-                self.assertIn(
+                self.assertBodyContains(
+                    response,
                     f'<span class="{wrapper_class}" tabindex="0" data-bs-toggle="tooltip" data-bs-title="{error}">'
-                    f'<a aria-disabled="true" class="{link_class}">',
-                    content,
-                    content,
+                    f'<a aria-disabled="true" class="{link_class}">{link_body}</a></span>',
+                    html=True,
                 )
 
 
@@ -7247,13 +7246,12 @@ class JobButtonRenderingTestCase(TestCase):
                 self.job_button_1.group_name = group_name
                 self.job_button_1.validated_save()
                 response = self.client.get(self.location_type.get_absolute_url(), follow=True)
-                self.assertEqual(response.status_code, 200)
-                content = extract_page_body(response.content.decode(response.charset))
-                self.assertIn(
+                self.assertBodyContains(
+                    response,
                     f'<span class="{wrapper_class}" tabindex="0" data-bs-toggle="tooltip" data-bs-title="{error}">'
-                    f'<a aria-disabled="true" class="{button_class}">',
-                    content,
-                    content,
+                    f'<a aria-disabled="true" class="{button_class}">'
+                    f'<span class="mdi mdi-alert"></span> {self.job_button_1.name}</a></span>',
+                    html=True,
                 )
 
     def test_view_object_with_unsafe_name(self):
