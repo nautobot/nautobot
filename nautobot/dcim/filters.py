@@ -1843,7 +1843,7 @@ class PowerConnectionFilterSet(ConnectionFilterSetMixin, NautobotFilterSet):
         fields = ["id", "name", "tags"]
 
 
-class InterfaceConnectionFilterSet(NautobotFilterSet):
+class InterfaceConnectionFilterSet(BaseFilterSet):
     """
     Filters CablePath rows representing interface-to-interface connections.
 
