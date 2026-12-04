@@ -1,10 +1,8 @@
 """Tests for the operator-overridable rate limiting complexity cost estimation function."""
 
-from django.http import HttpResponse
 from django.test import override_settings, RequestFactory, SimpleTestCase
 from django.urls import reverse
 
-from nautobot.core.middleware import ComplexityCostRateLimitingMiddleware
 from nautobot.core.rate_limiting.rest_calculator import (
     classify_rest_read_request_features,
     get_custom_rate_limiting_complexity_cost_estimation_function,
@@ -30,6 +28,10 @@ def string_cost_function(request):
 
 def negative_cost_function(request):
     return -5
+
+
+def raising_cost_function(request):
+    raise RuntimeError("broken cost function")
 
 
 def method_aware_cost_function(request):
@@ -88,16 +90,6 @@ class GetCustomRateLimitingComplexityCostEstimationFunctionTestCase(SimpleTestCa
 
         self.assertEqual(get_request_cost, 33)
         self.assertEqual(post_request_cost, 77)
-
-    def test_custom_function_that_does_not_return_a_non_negative_number_raises_an_error(self):
-        middleware = ComplexityCostRateLimitingMiddleware(lambda request: HttpResponse())
-        request = self.factory.get(reverse("api-status"))
-
-        for function_name in ("string_cost_function", "negative_cost_function"):
-            with self.subTest(function_name=function_name):
-                with override_settings(RATE_LIMITING_REST_MODE="report", **{SETTING: f"{THIS_MODULE}.{function_name}"}):
-                    with self.assertRaisesRegex(ValueError, SETTING):
-                        middleware(request)
 
 
 class CustomRateLimitingComplexityCostEstimationFunctionMiddlewareTestCase(APITestCase):
@@ -166,3 +158,19 @@ class CustomRateLimitingComplexityCostEstimationFunctionMiddlewareTestCase(APITe
 
         self.assertEqual(response.headers["X-Nautobot-Cost"], "3")
         self.assertIn("r=997;", response.headers["RateLimit"])
+
+    def test_broken_custom_function_logs_an_error_and_the_request_costs_nothing(self):
+        for function_name in ("string_cost_function", "negative_cost_function", "raising_cost_function"):
+            with self.subTest(function_name=function_name):
+                with override_settings(
+                    RATE_LIMITING_REST_MODE="enforce",
+                    RATE_LIMITING_REST_BUDGET=1000,
+                    **{SETTING: f"{THIS_MODULE}.{function_name}"},
+                ):
+                    with self.assertLogs("nautobot.core.middleware", level="ERROR") as logs:
+                        response = self.read_api()
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers["X-Nautobot-Cost"], "0")
+                self.assertIn("r=1000;", response.headers["RateLimit"])
+                self.assertIn(SETTING, logs.output[0])

@@ -38,7 +38,7 @@ Nautobot does not rate limit UI pages.
 
 [`RATE_LIMITING_REST_BUDGET`](settings.md#rate_limiting_rest_budget) sets how many cost points each token can consume in one window. The default is `1000`.
 
-[`RATE_LIMITING_REST_BUDGET_WINDOW_IN_SECONDS`](settings.md#rate_limiting_rest_budget_window_in_seconds) sets the length of the window. The default is `60`.
+[`RATE_LIMITING_REST_BUDGET_WINDOW_IN_SECONDS`](settings.md#rate_limiting_rest_budget_window_in_seconds) sets the length of the window. The default is `60` seconds.
 
 A token's window starts at its first charged request. When the window ends, Redis deletes the token's consumed budget, and Nautobot starts a new window at the token's next charged request. Requests made during a window do not make the window longer.
 
@@ -200,7 +200,10 @@ To override the estimate, set `RATE_LIMITING_CUSTOM_COMPLEXITY_COST_ESTIMATION_F
 
 Nautobot's system checks import the path at startup and report an error if the path cannot be imported (`nautobot.core.E012`) or is not callable (`nautobot.core.E013`).
 
-The function accepts one argument, the `HttpRequest` to estimate, and returns a number that is `0` or higher. Nautobot rounds the number up and uses it as the request's cost. If the function returns anything else, Nautobot raises a `ValueError` and the request fails.
+The function accepts one argument, the `HttpRequest` to estimate, and returns a number that is `0` or higher. Nautobot rounds the number up and uses it as the request's cost.
+
+!!! warning
+    If the function raises an exception, or returns anything other than a number that is `0` or higher, Nautobot logs an error and uses a cost of `0` for the request. The request is still served, so a broken function does not break the REST API, but Nautobot does not rate limit any request until the function is fixed. Watch the Nautobot logs for errors that name `RATE_LIMITING_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION`.
 
 Nautobot calls the function for every read and write request to the REST API. Use `request.method` to give reads and writes different costs. The function replaces the built-in estimate for write requests too, so `RATE_LIMITING_REST_WRITE_COST` has no effect while a custom function is set.
 
@@ -235,8 +238,8 @@ def estimate_request_cost(request):
 | `filter_count` | The number of filter parameters, including filters with no lookup suffix. |
 | `indexable_lookups` | The number of filters with an indexable lookup. |
 | `unindexable_lookups` | The number of filters with an unindexable lookup. |
-
-`RestReadRequestFeatures` also has two methods: `do_computed_fields_exist()` returns `True` when `include=computed_fields` is set, and `is_response_format_csv()` returns `True` when `format=csv` is set.
+| `includes_computed_fields` | `True` when `include=computed_fields` is set. |
+| `is_csv` | `True` when `format=csv` is set. |
 
 ```python
 # nautobot_config.py
@@ -261,9 +264,9 @@ def estimate_request_cost(request):
     cost += rest_read_request_features.filter_count
     cost += rest_read_request_features.unindexable_lookups * 5
 
-    if rest_read_request_features.do_computed_fields_exist():
+    if rest_read_request_features.includes_computed_fields:
         cost += 10
-    if rest_read_request_features.is_response_format_csv():
+    if rest_read_request_features.is_csv:
         cost *= 3
 
     return cost

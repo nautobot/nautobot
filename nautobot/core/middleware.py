@@ -657,6 +657,27 @@ class ComplexityCostRateLimitingMiddleware:
 
         return self.get_response(request)
 
+    @staticmethod
+    def estimate_custom_complexity_cost(custom_function, request):
+        """Call the custom cost function, and return a cost of 0 if it raises or returns an invalid cost."""
+        try:
+            cost = custom_function(request)
+        except Exception:
+            stdlib_logger.exception(
+                "RATE_LIMITING_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION raised an exception; using a cost of 0"
+            )
+            return 0
+
+        if isinstance(cost, bool) or not isinstance(cost, (int, float)) or not math.isfinite(cost) or cost < 0:
+            stdlib_logger.error(
+                "RATE_LIMITING_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION must return a non-negative number, "
+                "but it returned %r; using a cost of 0",
+                cost,
+            )
+            return 0
+
+        return cost
+
     def perform_rest_api_complexity_cost_rate_limiting(self, request):
         should_complexity_cost_calculation_enforced = settings.RATE_LIMITING_REST_MODE == "enforce"
 
@@ -677,13 +698,9 @@ class ComplexityCostRateLimitingMiddleware:
         )
 
         if custom_rate_limiting_complexity_cost_estimation_function is not None:
-            request_complexity_cost_estimate = custom_rate_limiting_complexity_cost_estimation_function(request)
-            # A negative cost would lower the consumed budget in Redis and give the token more budget
-            if not isinstance(request_complexity_cost_estimate, (int, float)) or request_complexity_cost_estimate < 0:
-                raise ValueError(
-                    "RATE_LIMITING_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION must return a non-negative number, "
-                    f"but it returned {request_complexity_cost_estimate!r}"
-                )
+            request_complexity_cost_estimate = self.estimate_custom_complexity_cost(
+                custom_rate_limiting_complexity_cost_estimation_function, request
+            )
         elif request.method in READ_METHODS:
             read_request_features = classify_rest_read_request_features(request)
             request_complexity_cost_estimate = estimate_rest_read_request_cost(read_request_features)
