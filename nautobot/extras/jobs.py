@@ -1359,7 +1359,7 @@ def _prepare_job(job_class_path, request, kwargs) -> tuple[Job, dict]:
 
     # Get the JobModel record associated with this job
     try:
-        job.job_model  # ruff: ignore[useless-expression]
+        _ = job.job_model
     except JobModel.DoesNotExist:
         job.logger.exception(
             "Unable to find Job database record %s", job_class_path, extra={"grouping": "initialization"}

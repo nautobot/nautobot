@@ -208,14 +208,14 @@ class NaturalKeyTestCase(TestCase):
         cache.delete(Manufacturer._content_type_cache_key)
 
         with patch.object(Manufacturer, "_content_type", return_value=True) as mock__content_type:
-            Manufacturer._content_type_cached  # ruff: ignore[useless-expression]
-            Manufacturer._content_type_cached  # ruff: ignore[useless-expression]
-            Manufacturer._content_type_cached  # ruff: ignore[useless-expression]
+            _ = Manufacturer._content_type_cached
+            _ = Manufacturer._content_type_cached
+            _ = Manufacturer._content_type_cached
             self.assertEqual(mock__content_type.call_count, 1)
 
             time.sleep(3)  # Let the cache expire
 
-            Manufacturer._content_type_cached  # ruff: ignore[useless-expression]
+            _ = Manufacturer._content_type_cached
             self.assertEqual(mock__content_type.call_count, 2)
 
         # Clean-up after ourselves
@@ -231,8 +231,8 @@ class NaturalKeyTestCase(TestCase):
         cache.delete(Manufacturer._content_type_cache_key)
 
         with patch.object(Manufacturer, "_content_type", return_value=True) as mock__content_type:
-            Manufacturer._content_type_cached  # ruff: ignore[useless-expression]
-            Manufacturer._content_type_cached  # ruff: ignore[useless-expression]
+            _ = Manufacturer._content_type_cached
+            _ = Manufacturer._content_type_cached
             Manufacturer(mock__content_type.call_count, 2)
 
 

@@ -3103,7 +3103,7 @@ class MakeFilterCacheKeyTestCase(UnitTestTestCase):
     def test_result_is_hashable(self):
         result = _make_filter_cache_key({"tags": ["a", "b"], "name": "test"})
         # Should be usable as a dict key
-        {result: True}  # ruff: ignore[useless-expression]
+        _ = {result: True}
 
     def test_same_kwargs_different_order_produce_same_key(self):
         key1 = _make_filter_cache_key({"a": 1, "b": 2})

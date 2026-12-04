@@ -2505,7 +2505,7 @@ class DeviceTest(APIViewTestCases.APIViewTestCase):
 
         child_device.refresh_from_db()
         with self.assertRaises(DeviceBay.DoesNotExist):
-            child_device.parent_bay  # ruff: ignore[useless-expression]
+            _ = child_device.parent_bay
 
         # And assign it again
         patch_data = {"parent_bay": device_bay_2.pk}

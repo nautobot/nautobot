@@ -600,11 +600,11 @@ class ModelViewSetMixinTest(testing.APITestCase):
             instance = queryset.first()
         # FK related objects should have been auto-selected
         with self.assertNumQueries(0):
-            instance.status  # ruff: ignore[useless-expression]
-            instance.role  # ruff: ignore[useless-expression]
-            instance.parent  # ruff: ignore[useless-expression]
-            instance.tenant  # ruff: ignore[useless-expression]
-            instance.nat_inside  # ruff: ignore[useless-expression]
+            _ = instance.status
+            _ = instance.role
+            _ = instance.parent
+            _ = instance.tenant
+            _ = instance.nat_inside
         # Reverse relations should have been auto-prefetched
         with self.assertNumQueries(0):
             list(instance.nat_outside_list.all())
@@ -645,11 +645,11 @@ class ModelViewSetMixinTest(testing.APITestCase):
             instance = queryset.first()
         # FK related objects should still have been auto-selected
         with self.assertNumQueries(0):
-            instance.status  # ruff: ignore[useless-expression]
-            instance.role  # ruff: ignore[useless-expression]
-            instance.parent  # ruff: ignore[useless-expression]
-            instance.tenant  # ruff: ignore[useless-expression]
-            instance.nat_inside  # ruff: ignore[useless-expression]
+            _ = instance.status
+            _ = instance.role
+            _ = instance.parent
+            _ = instance.tenant
+            _ = instance.nat_inside
         # Reverse relations should NOT have been auto-prefetched
         with self.assertNumQueries(1):
             list(instance.nat_outside_list.all())
