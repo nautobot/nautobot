@@ -9,6 +9,9 @@ on:  # yamllint disable
       - "next"
   workflow_call:
   workflow_dispatch:
+permissions:
+  contents: "read"
+  packages: "read"
 
 jobs:
   security-tooling:
