@@ -1,0 +1,1 @@
+Refined REST rate-limiting cost-estimation algorithm to better handle the `limit` query parameter.
