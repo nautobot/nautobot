@@ -7,6 +7,9 @@ concurrency:  # Cancel any existing runs of this workflow for this same PR
 on:  # yamllint disable
   pull_request:
   workflow_call:
+permissions:
+  contents: "read"
+  packages: "read"
 
 jobs:
   security-tooling:
