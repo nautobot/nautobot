@@ -281,6 +281,7 @@ class Job(PrimaryModel):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._latest_result = None
+        self._latest_result_loaded = False
 
     def __str__(self):
         return self.name
@@ -323,8 +324,9 @@ class Job(PrimaryModel):
         Note that, as a performance optimization for this function's repeated use in
         JobListview, the returned object only includes its `status` field.
         """
-        if self._latest_result is None:
+        if not self._latest_result_loaded:
             self._latest_result = self.job_results.only("status").first()
+            self._latest_result_loaded = True
         return self._latest_result
 
     @property
@@ -783,6 +785,10 @@ class JobResult(SavedViewMixin, BaseModel, CustomFieldModel):
             models.Index(
                 name="extras_jr_statrdone_idx",
                 fields=["status", "-date_done"],
+            ),
+            models.Index(
+                name="extras_jr_jobrcreate_idx",
+                fields=["job_model", "-date_created"],
             ),
         ]
 

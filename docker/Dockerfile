@@ -1,5 +1,5 @@
 # syntax=docker/dockerfile:1
-ARG PYTHON_VER
+ARG PYTHON_VER=3.14
 # Small hack to make the devcontainer work until https://github.com/devcontainers/cli/issues/275 is fixed.
 ARG ARCH=${TARGETARCH:-amd64}
 
