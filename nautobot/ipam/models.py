@@ -19,14 +19,16 @@ from nautobot.core.models.fields import JSONArrayField, PositiveRangeNumberTextF
 from nautobot.core.models.generics import OrganizationalModel, PrimaryModel
 from nautobot.core.models.utils import array_to_string
 from nautobot.core.utils.data import UtilizationData
+from nautobot.core.utils.deprecation import warn_deprecated_at_caller
 from nautobot.dcim.models import Device, Interface, VirtualDeviceContext
+from nautobot.dcim.utils import is_host_interface_ip
 from nautobot.extras.models import RoleField, StatusField
 from nautobot.extras.utils import extras_features
 from nautobot.ipam import choices, constants
 from nautobot.virtualization.models import VirtualMachine, VMInterface
 
 from .fields import VarbinaryIPField
-from .querysets import IPAddressQuerySet, PrefixQuerySet, RIRQuerySet, VLANQuerySet
+from .querysets import IPAddressQuerySet, IPAddressRangeQuerySet, PrefixQuerySet, RIRQuerySet, VLANQuerySet
 from .validators import DNSValidator
 
 __all__ = (
@@ -34,6 +36,7 @@ __all__ = (
     "VLAN",
     "VRF",
     "IPAddress",
+    "IPAddressRange",
     "IPAddressToInterface",
     "Namespace",
     "Prefix",
@@ -98,7 +101,11 @@ class NamespaceParentedModelMixin:
             setattr(self, f"_{field_name}", getattr(self, field_name))
 
     @property
-    def _namespace(self):
+    def namespace(self):
+        """The Namespace this object belongs to, which is its parent Prefix's Namespace once saved.
+
+        Setting a Namespace clears `parent`, so that `clean()` re-resolves it within that Namespace.
+        """
         # if a namespace was explicitly set, use it
         if getattr(self, "_provided_namespace", None):
             return self._provided_namespace
@@ -106,11 +113,26 @@ class NamespaceParentedModelMixin:
             return self.parent.namespace
         return get_default_namespace()
 
-    @_namespace.setter
-    def _namespace(self, namespace):
+    @namespace.setter
+    def namespace(self, namespace):
         if namespace:
             self.parent = None
         self._provided_namespace = namespace
+
+    @property
+    def _namespace(self):
+        """Deprecated alias of `namespace`."""
+        warn_deprecated_at_caller(
+            "`_namespace` is deprecated, and will be removed in a future Nautobot release. Use `namespace` instead."
+        )
+        return self.namespace
+
+    @_namespace.setter
+    def _namespace(self, namespace):
+        warn_deprecated_at_caller(
+            "`_namespace` is deprecated, and will be removed in a future Nautobot release. Use `namespace` instead."
+        )
+        self.namespace = namespace
 
     def _get_closest_parent(self, host):
         """
@@ -121,7 +143,7 @@ class NamespaceParentedModelMixin:
         empty_values = [None, b"", ""]
         if host in empty_values:
             return None
-        namespace = self._namespace
+        namespace = self.namespace
         cache_key = (namespace.pk, host)
         if cache_key in self._closest_parent_cache:
             return self._closest_parent_cache[cache_key]
@@ -1803,7 +1825,7 @@ class IPAddress(NamespaceParentedModelMixin, PrimaryModel):
 
         if self.host and self.ip_version:
             exclusive_range = IPAddressRange.objects.filter(
-                parent__namespace=self._namespace,
+                parent__namespace=self.namespace,
                 ip_version=self.ip_version,
                 is_exclusive=True,
                 start_host__lte=self.host,
@@ -1828,13 +1850,13 @@ class IPAddress(NamespaceParentedModelMixin, PrimaryModel):
                     {
                         "parent": (
                             f"{self.parent} cannot be assigned as the parent of {self}. "
-                            f" In namespace {self._namespace}, the expected parent would be {closest_parent}."
+                            f" In namespace {self.namespace}, the expected parent would be {closest_parent}."
                         )
                     }
                 )
             # Otherwise, it was *implicitly* changed (e.g. by changing `namespace`), so just update it as appropriate.
             self.parent = closest_parent
-            self._namespace = None
+            self.namespace = None
 
         if self.host and self.parent_id:
             duplicate = IPAddress.objects.filter(parent_id=self.parent_id, host=self.host).exclude(pk=self.pk)
@@ -1848,6 +1870,16 @@ class IPAddress(NamespaceParentedModelMixin, PrimaryModel):
         super().clean()
 
     clean.alters_data = True
+
+    # Reverse relations from IPAddress to the Devices, VirtualMachines, and VirtualDeviceContexts using it as primary IP
+    primary_ip_for_relations = (
+        "primary_ip4_for",
+        "primary_ip6_for",
+        "primary_ip4_for_virtual_machines",
+        "primary_ip6_for_virtual_machines",
+        "ip4_vdcs",
+        "ip6_vdcs",
+    )
 
     @property
     def address(self):
@@ -1949,6 +1981,56 @@ class IPAddressToInterface(BaseModel):
         if self.interface is None and self.vm_interface is None:
             raise ValidationError({"interface": "Must associate to either an Interface or a VMInterface."})
 
+        if self.present_in_database:
+            saved = IPAddressToInterface.objects.values("ip_address", "interface", "vm_interface").get(pk=self.pk)
+            changed_fields = [field for field, value in saved.items() if getattr(self, f"{field}_id") != value]
+            if changed_fields:
+                raise ValidationError(
+                    {
+                        field: "Cannot be changed once created; delete this assignment and create a new one instead."
+                        for field in changed_fields
+                    }
+                )
+
+        self._validate_primary_ip_hosts()
+
+    def _validate_primary_ip_hosts(self):
+        """
+        Prevent invalidating a primary IP designation that relies on the IP address not being assigned to any interface.
+
+        Such a designation (permitted when `PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT` is disabled) would be rendered
+        invalid by assigning the IP address to an interface belonging to a different host.
+        """
+        if self.ip_address_id is None:
+            return
+        ip_address = self.ip_address
+        if ip_address.interface_assignments.exclude(pk=self.pk).exists():
+            # Any host using an already-assigned IP address as its primary IP doesn't rely on it being unassigned
+            return
+
+        is_primary_ip = Q(primary_ip4=ip_address) | Q(primary_ip6=ip_address)
+        devices = Device.objects.filter(is_primary_ip)
+        vdcs = VirtualDeviceContext.objects.filter(is_primary_ip)
+        virtual_machines = VirtualMachine.objects.filter(is_primary_ip)
+        if self.interface is not None:
+            vdcs = vdcs.exclude(interfaces=self.interface)
+            if self.interface.device_id is not None:
+                devices = devices.exclude(pk=self.interface.device_id)
+        if self.vm_interface is not None:
+            virtual_machines = virtual_machines.exclude(pk=self.vm_interface.virtual_machine_id)
+
+        affected_hosts = [
+            host for host in (*devices, *vdcs, *virtual_machines) if not is_host_interface_ip(host, ip_address)
+        ]
+        if affected_hosts:
+            raise ValidationError(
+                {
+                    "ip_address": f"{ip_address} is the primary IP of {', '.join(str(host) for host in affected_hosts)} "
+                    "without being assigned to any of its interfaces, "
+                    "so it cannot be assigned to an interface that does not belong to it."
+                }
+            )
+
     def __str__(self):
         if self.interface:
             parent_name = self.interface.parent.name if self.interface.parent else "No Parent"
@@ -2029,6 +2111,8 @@ class IPAddressRange(NamespaceParentedModelMixin, PrimaryModel):
         verbose_name="Exclusive (block IPs)",
         help_text="Prevent individual IP Address objects from being created within this range.",
     )
+
+    objects = BaseManager.from_queryset(IPAddressRangeQuerySet)()
 
     clone_fields = [
         "parent",
@@ -2154,12 +2238,12 @@ class IPAddressRange(NamespaceParentedModelMixin, PrimaryModel):
                 {
                     "parent": (
                         f"{self.parent} cannot be assigned as the parent of {self}. "
-                        f"In namespace {self._namespace}, the expected parent would be {closest_start}."
+                        f"In namespace {self.namespace}, the expected parent would be {closest_start}."
                     )
                 }
             )
         self.parent = closest_start
-        self._namespace = None
+        self.namespace = None
 
     def _validate_no_range_overlap(self):
         """Must not intersect any other IP Address Range in the same namespace."""

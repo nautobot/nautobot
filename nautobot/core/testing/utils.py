@@ -208,13 +208,13 @@ def get_expected_menu_item_name(view_model) -> str:
     name_map = {
         "Approval Workflow Definitions": "Workflow Definitions",
         "Approval Workflow Stages": "Approval Dashboard",
+        "Archived Object Changes": "Archived Change Log",
         "Controller Managed Device Groups": "Device Groups",
         "Object Changes": "Change Log",
         "Min Max Validation Rules": "Min/Max Rules",
         "Regular Expression Validation Rules": "Regex Rules",
         "Required Validation Rules": "Required Rules",
         "Unique Validation Rules": "Unique Rules",
-        "VM Interfaces": "Interfaces",
     }
 
     expected = bettertitle(view_model._meta.verbose_name_plural)

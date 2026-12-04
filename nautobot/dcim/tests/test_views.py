@@ -19,7 +19,7 @@ import yaml
 
 from nautobot.circuits.choices import CircuitTerminationSideChoices
 from nautobot.circuits.models import Circuit, CircuitTermination, CircuitType, Provider
-from nautobot.core.templatetags.buttons import job_export_url, job_import_url
+from nautobot.core.templatetags.buttons import job_export_url
 from nautobot.core.testing import (
     extract_page_body,
     ModelViewTestCase,
@@ -53,6 +53,7 @@ from nautobot.dcim.choices import (
     RackWidthChoices,
     SoftwareImageFileHashingAlgorithmChoices,
     SubdeviceRoleChoices,
+    WeightUnitChoices,
 )
 from nautobot.dcim.constants import DEVICE_RECURSION_DEPTH_LIMIT, NONCONNECTABLE_IFACE_TYPES
 from nautobot.dcim.filters import (
@@ -114,6 +115,7 @@ from nautobot.dcim.models import (
     VirtualChassis,
     VirtualDeviceContext,
 )
+from nautobot.dcim.tables import DeviceModuleBayTable
 from nautobot.dcim.utils import cable_status_color_css
 from nautobot.dcim.views import (
     CableCreateView,
@@ -134,6 +136,7 @@ from nautobot.extras.models import (
     CustomField,
     CustomFieldChoice,
     ExternalIntegration,
+    Job,
     JobResult,
     Relationship,
     RelationshipAssociation,
@@ -157,7 +160,10 @@ def create_test_device(name):
     """
     Convenience method for creating a Device (e.g. for component testing).
     """
-    location_type, _ = LocationType.objects.get_or_create(name="Campus")
+    device_ct = ContentType.objects.get_for_model(Device)
+    location_type, created = LocationType.objects.get_or_create(name="Campus")
+    if created:
+        location_type.content_types.add(device_ct)
     location_status = Status.objects.get_for_model(Location).first()
     location, _ = Location.objects.get_or_create(
         name="Test Location 1", location_type=location_type, status=location_status
@@ -165,7 +171,6 @@ def create_test_device(name):
     manufacturer, _ = Manufacturer.objects.get_or_create(name="Manufacturer 1")
     devicetype, _ = DeviceType.objects.get_or_create(model="Device Type 1", manufacturer=manufacturer)
     devicerole, _ = Role.objects.get_or_create(name="Device Role")
-    device_ct = ContentType.objects.get_for_model(Device)
     devicerole.content_types.add(device_ct)
     devicestatus = Status.objects.get_for_model(Device).first()
     device = Device.objects.create(
@@ -1043,6 +1048,10 @@ class DeviceTypeTestCase(
             "part_number": "123ABC",
             "u_height": 2,
             "is_full_depth": True,
+            "depth": 600,
+            "depth_unit": RackDimensionUnitChoices.UNIT_MILLIMETER,
+            "weight": Decimal("12.50"),
+            "weight_unit": WeightUnitChoices.UNIT_KILOGRAM,
             "subdevice_role": "",  # CharField
             "comments": "Some comments",
             "tags": [t.pk for t in Tag.objects.get_for_model(DeviceType)],
@@ -1051,44 +1060,64 @@ class DeviceTypeTestCase(
         cls.bulk_edit_data = {
             "u_height": 0,
             "is_full_depth": False,
+            "depth": 24,
+            "depth_unit": RackDimensionUnitChoices.UNIT_INCH,
+            "weight": Decimal("27.60"),
+            "weight_unit": WeightUnitChoices.UNIT_POUND,
             "comments": "changed comment",
         }
 
+    def test_detail_view_renders_units(self):
+        """The detail view shows the depth and weight together with their units."""
+        device_type = DeviceType.objects.create(
+            manufacturer=Manufacturer.objects.first(),
+            model="Measured Device Type",
+            depth=600,
+            depth_unit=RackDimensionUnitChoices.UNIT_MILLIMETER,
+            weight=Decimal("12.50"),
+            weight_unit=WeightUnitChoices.UNIT_KILOGRAM,
+        )
+        self.add_permissions("dcim.view_devicetype")
+        response = self.client.get(device_type.get_absolute_url())
+        self.assertHttpStatus(response, 200)
+        content = extract_page_body(response.content.decode(response.charset))
+        self.assertIn("600 Millimeters", content)
+        self.assertIn("12.50 Kilograms", content)
+
     def test_list_has_correct_links(self):
-        """Assert that the DeviceType list view has import/export buttons for both CSV and YAML/JSON formats."""
-        self.add_permissions("dcim.add_devicetype", "dcim.view_devicetype")
+        """Assert that the DeviceType list view has both import options (single-record YAML/JSON link, multi-record
+        import job modal) and the export trigger."""
+        self.add_permissions("dcim.add_devicetype", "dcim.view_devicetype", "extras.run_job")
+        # The import and export triggers reuse the job-modal framework's gate (view permission + enabled Job), so
+        # enable the system Jobs for the buttons to render enabled (as they are in production).
+        for class_path in ("nautobot.core.jobs.ExportObjectList", "nautobot.core.jobs.ImportObjects"):
+            job_model = Job.objects.get_for_class_path(class_path)
+            job_model.enabled = True
+            job_model.save()
         response = self.client.get(reverse("dcim:devicetype_list"))
         self.assertHttpStatus(response, 200)
         content = extract_page_body(response.content.decode(response.charset))
 
         yaml_import_url = reverse("dcim:devicetype_import")
-        csv_import_url = job_import_url(ContentType.objects.get_for_model(DeviceType))
-        # Dropdown provides both YAML/JSON and CSV import as options
+        # Dropdown provides both single-record YAML/JSON import and the multi-record import job as options
         self.assertInHTML(
             f'<a class="dropdown-item" href="{yaml_import_url}"><span class="mdi mdi-database-import text-secondary" aria-hidden="true"></span> Import from JSON/YAML (single record)</a>',
             content,
         )
-        self.assertInHTML(
-            f'<a class="dropdown-item" href="{csv_import_url}"><span class="mdi mdi-database-import text-secondary" aria-hidden="true"></span> Import from CSV (multiple records)</a>',
-            content,
-        )
+        import_url = reverse("extras:job_run_by_class_path", kwargs={"class_path": "nautobot.core.jobs.ImportObjects"})
+        self.assertIn('id="import-button"', content)
+        self.assertIn(f'hx-post="{import_url}"', content)
 
         export_url = job_export_url()
-        # Export is a little trickier to check since it's done as a form submission rather than an <a> element.
-        self.assertIn(f'<form action="{export_url}" method="post">', content)
-        self.assertInHTML(
-            f'<input type="hidden" name="content_type" value="{ContentType.objects.get_for_model(self.model).pk}">',
+        # Export now opens the ExportObjectList job form in the shared generic modal via HTMX.
+        self.assertIn(f'hx-post="{export_url}"', content)
+        self.assertIn('data-bs-target="#nautobot-generic-modal"', content)
+        # hx-vals JSON is HTML-escaped in the attribute (Django auto-escaping), so match the escaped form.
+        self.assertIn(
+            f"content_type&quot;: &quot;{ContentType.objects.get_for_model(self.model).pk}",
             content,
         )
-        self.assertInHTML('<input type="hidden" name="export_format" value="yaml">', content)
-        self.assertInHTML(
-            '<button class="dropdown-item" type="submit"><span class="mdi mdi-database-export text-secondary" aria-hidden="true"></span> Export as YAML</button>',
-            content,
-        )
-        self.assertInHTML(
-            '<button class="dropdown-item" type="submit"><span class="mdi mdi-database-export text-secondary" aria-hidden="true"></span> Export as CSV</button>',
-            content,
-        )
+        self.assertIn("Export to file", content)
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_import_objects(self):
@@ -1104,6 +1133,10 @@ manufacturer: {manufacturer.name}
 model: TEST-1000
 slug: test-1000
 u_height: 2
+depth: 600
+depth_unit: mm
+weight: 33.33
+weight_unit: kg
 subdevice_role: parent
 comments: test comment
 console-ports:
@@ -1199,6 +1232,10 @@ module-bays:
         self.assertHttpStatus(response, 200)
         dt = DeviceType.objects.get(model="TEST-1000")
         self.assertEqual(dt.comments, "test comment")
+        self.assertEqual(dt.depth, 600)
+        self.assertEqual(dt.depth_unit, RackDimensionUnitChoices.UNIT_MILLIMETER)
+        self.assertEqual(dt.weight, Decimal("33.33"))
+        self.assertEqual(dt.weight_unit, WeightUnitChoices.UNIT_KILOGRAM)
 
         # Verify all of the components were created
         self.assertEqual(dt.console_port_templates.count(), 3)
@@ -1491,14 +1528,32 @@ class ModuleTypeTestCase(
             "manufacturer": manufacturers[0].pk,
             "model": "Test Module Type X",
             "part_number": "123ABC",
+            "weight": Decimal("0.45"),
+            "weight_unit": WeightUnitChoices.UNIT_KILOGRAM,
             "tags": [t.pk for t in Tag.objects.get_for_model(ModuleType)],
             "comments": "test comment",
         }
 
         cls.bulk_edit_data = {
             "manufacturer": manufacturers[1].pk,
+            "weight": Decimal("2.20"),
+            "weight_unit": WeightUnitChoices.UNIT_POUND,
             "comments": "changed comment",
         }
+
+    def test_detail_view_renders_weight_unit(self):
+        """The detail view shows the weight together with its unit."""
+        module_type = ModuleType.objects.create(
+            manufacturer=Manufacturer.objects.first(),
+            model="Weighed Module Type",
+            weight=Decimal("0.45"),
+            weight_unit=WeightUnitChoices.UNIT_KILOGRAM,
+        )
+        self.add_permissions("dcim.view_moduletype")
+        response = self.client.get(module_type.get_absolute_url())
+        self.assertHttpStatus(response, 200)
+        content = extract_page_body(response.content.decode(response.charset))
+        self.assertIn("0.45 Kilograms", content)
 
     def test_detail_component_table_action_buttons_have_correct_return_url(self):
         """Assert that a component template's edit/delete buttons return to the correct tab of the ModuleType view."""
@@ -1520,40 +1575,39 @@ class ModuleTypeTestCase(
             self.assertIn(f'href="{action_url}?return_url={return_url}"', content)
 
     def test_list_has_correct_links(self):
-        """Assert that the ModuleType list view has import/export buttons for both CSV and YAML/JSON formats."""
-        self.add_permissions("dcim.add_moduletype", "dcim.view_moduletype")
+        """Assert that the ModuleType list view has both import options (single-record YAML/JSON link, multi-record
+        import job modal) and the export trigger."""
+        self.add_permissions("dcim.add_moduletype", "dcim.view_moduletype", "extras.run_job")
+        # The import and export triggers reuse the job-modal framework's gate (view permission + enabled Job), so
+        # enable the system Jobs for the buttons to render enabled (as they are in production).
+        for class_path in ("nautobot.core.jobs.ExportObjectList", "nautobot.core.jobs.ImportObjects"):
+            job_model = Job.objects.get_for_class_path(class_path)
+            job_model.enabled = True
+            job_model.save()
         response = self.client.get(reverse("dcim:moduletype_list"))
         self.assertHttpStatus(response, 200)
         content = extract_page_body(response.content.decode(response.charset))
 
         yaml_import_url = reverse("dcim:moduletype_import")
-        csv_import_url = job_import_url(ContentType.objects.get_for_model(ModuleType))
-        # Dropdown provides both YAML/JSON and CSV import as options
+        # Dropdown provides both single-record YAML/JSON import and the multi-record import job as options
         self.assertInHTML(
             f'<a class="dropdown-item" href="{yaml_import_url}"><span class="mdi mdi-database-import text-secondary" aria-hidden="true"></span> Import from JSON/YAML (single record)</a>',
             content,
         )
-        self.assertInHTML(
-            f'<a class="dropdown-item" href="{csv_import_url}"><span class="mdi mdi-database-import text-secondary" aria-hidden="true"></span> Import from CSV (multiple records)</a>',
-            content,
-        )
+        import_url = reverse("extras:job_run_by_class_path", kwargs={"class_path": "nautobot.core.jobs.ImportObjects"})
+        self.assertIn('id="import-button"', content)
+        self.assertIn(f'hx-post="{import_url}"', content)
 
         export_url = job_export_url()
-        # Export is a little trickier to check since it's done as a form submission rather than an <a> element.
-        self.assertIn(f'<form action="{export_url}" method="post">', content)
-        self.assertInHTML(
-            f'<input type="hidden" name="content_type" value="{ContentType.objects.get_for_model(self.model).pk}">',
+        # Export now opens the ExportObjectList job form in the shared generic modal via HTMX.
+        self.assertIn(f'hx-post="{export_url}"', content)
+        self.assertIn('data-bs-target="#nautobot-generic-modal"', content)
+        # hx-vals JSON is HTML-escaped in the attribute (Django auto-escaping), so match the escaped form.
+        self.assertIn(
+            f"content_type&quot;: &quot;{ContentType.objects.get_for_model(self.model).pk}",
             content,
         )
-        self.assertInHTML('<input type="hidden" name="export_format" value="yaml">', content)
-        self.assertInHTML(
-            '<button class="dropdown-item" type="submit"><span class="mdi mdi-database-export text-secondary" aria-hidden="true"></span> Export as YAML</button>',
-            content,
-        )
-        self.assertInHTML(
-            '<button class="dropdown-item" type="submit"><span class="mdi mdi-database-export text-secondary" aria-hidden="true"></span> Export as CSV</button>',
-            content,
-        )
+        self.assertIn("Export to file", content)
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_import_objects(self):
@@ -1568,6 +1622,8 @@ class ModuleTypeTestCase(
 manufacturer: {manufacturer.name}
 model: TEST-1000
 slug: test-1000
+weight: 33.33
+weight_unit: g
 console-ports:
   - name: Console Port 1
     type: de-9
@@ -1655,6 +1711,8 @@ module-bays:
         response = self.client.post(reverse("dcim:moduletype_import"), data=form_data, follow=True)
         self.assertHttpStatus(response, 200)
         mt = ModuleType.objects.get(model="TEST-1000")
+        self.assertEqual(mt.weight, Decimal("33.33"))
+        self.assertEqual(mt.weight_unit, WeightUnitChoices.UNIT_GRAM)
 
         # Verify all of the components were created
         self.assertEqual(mt.console_port_templates.count(), 3)
@@ -2936,7 +2994,7 @@ class DeviceTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         module.parent_module_bay = root1
         module.validated_save()
 
-        panel = DeviceUIViewSet.DeviceModuleBaysTablePanel(weight=100)
+        panel = DeviceUIViewSet.DeviceModuleBaysTablePanel(weight=100, table_class=DeviceModuleBayTable)
         request = RequestFactory().get(reverse("dcim:device_modulebays", kwargs={"pk": device.pk}))
         request.user = self.user
 
@@ -6515,10 +6573,7 @@ class InterfaceConnectionsTestCase(ViewTestCases.ListObjectsViewTestCase):
         self.assertHttpStatus(response, 200)
         # Connections list view has no import action.
         page_content = extract_page_body(response.content.decode(response.charset))
-        self.assertNotIn(
-            reverse("extras:job_run_by_class_path", kwargs={"class_path": "nautobot.core.jobs.ImportObjects"}),
-            page_content,
-        )
+        self.assertNotIn('id="import-button"', page_content)
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_breakout_cable_lanes_are_grouped(self):

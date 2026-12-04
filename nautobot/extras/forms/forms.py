@@ -62,6 +62,7 @@ from nautobot.extras.choices import (
     ScheduledJobStateChoices,
     WebhookHttpMethodChoices,
 )
+from nautobot.extras.conditions.forms import reject_fields_not_offered
 from nautobot.extras.constants import JOB_OVERRIDABLE_FIELDS
 from nautobot.extras.datasources import get_datasource_content_choices
 from nautobot.extras.models import (
@@ -70,6 +71,8 @@ from nautobot.extras.models import (
     ApprovalWorkflowStage,
     ApprovalWorkflowStageDefinition,
     ApprovalWorkflowStageResponse,
+    ArchivedJobResult,
+    ArchivedObjectChange,
     ComputedField,
     ConfigContext,
     ConfigContextSchema,
@@ -147,6 +150,8 @@ __all__ = (
     "ApprovalWorkflowStageDefinitionFormSet",
     "ApprovalWorkflowStageFilterForm",
     "ApprovalWorkflowStageResponseFilterForm",
+    "ArchivedJobResultFilterForm",
+    "ArchivedObjectChangeFilterForm",
     "BaseDynamicGroupMembershipFormSet",
     "ComputedFieldBulkEditForm",
     "ComputedFieldFilterForm",
@@ -439,6 +444,40 @@ class ApprovalWorkflowStageResponseFilterForm(NautobotFilterForm):
 
     model = ApprovalWorkflowStageResponse
     q = forms.CharField(required=False, label="Search")
+
+
+#
+# Archived log models
+#
+
+
+class ArchivedJobResultFilterForm(BootstrapMixin, forms.Form):
+    model = ArchivedJobResult
+    q = forms.CharField(required=False, label="Search")
+    name = forms.CharField(required=False)
+    status = forms.MultipleChoiceField(
+        choices=JobResultStatusChoices,
+        required=False,
+        widget=StaticSelect2Multiple(),
+    )
+
+
+class ArchivedObjectChangeFilterForm(BootstrapMixin, forms.Form):
+    model = ArchivedObjectChange
+    q = forms.CharField(required=False, label="Search")
+    time__gte = forms.DateTimeField(label="After", required=False, widget=DateTimePicker())
+    time__lte = forms.DateTimeField(label="Before", required=False, widget=DateTimePicker())
+    action = forms.ChoiceField(
+        choices=add_blank_choice(ObjectChangeActionChoices),
+        required=False,
+        widget=StaticSelect2(),
+    )
+    changed_object_type = MultipleContentTypeField(
+        label="Object Type", queryset=ChangeLoggedModelsQuery().as_queryset(), choices_as_strings=True, required=False
+    )
+    change_context = forms.MultipleChoiceField(
+        required=False, label="Change Context", choices=ObjectChangeEventContextChoices, widget=StaticSelect2Multiple()
+    )
 
 
 #
@@ -1424,6 +1463,16 @@ class JobForm(BootstrapMixin, forms.Form):
 
     # 4.0 TODO: Rename JobForm to JobDataForm and JobEditForm to JobForm.
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # A Job variable's form field is built before any data exists (`BaseJob.as_form_class`), so a field
+        # whose choices depend on what another variable of the same Job is set to cannot populate them
+        # itself. Any field defining `configure_for_form()` is handed the assembled form to read that from.
+        for name, field in self.fields.items():
+            configure_for_form = getattr(field, "configure_for_form", None)
+            if configure_for_form is not None:
+                configure_for_form(self, name)
+
 
 class JobEditForm(NautobotModelForm):
     job_queues = DynamicModelMultipleChoiceField(
@@ -1761,24 +1810,13 @@ class JobHookForm(BootstrapMixin, forms.ModelForm):
             "type_create",
             "type_update",
             "type_delete",
+            "conditions",
         )
 
     def clean(self):
-        data = super().clean()
-
-        conflicts = JobHook.check_for_conflicts(
-            instance=self.instance,
-            content_types=self.cleaned_data.get("content_types"),
-            job=self.cleaned_data.get("job"),
-            type_create=self.cleaned_data.get("type_create"),
-            type_update=self.cleaned_data.get("type_update"),
-            type_delete=self.cleaned_data.get("type_delete"),
-        )
-
-        if conflicts:
-            raise ValidationError(conflicts)
-
-        return data
+        cleaned_data = super().clean()
+        reject_fields_not_offered(self)
+        return cleaned_data
 
 
 class JobHookFilterForm(BootstrapMixin, forms.Form):
@@ -2880,6 +2918,7 @@ class WebhookForm(BootstrapMixin, forms.ModelForm):
             "type_create",
             "type_update",
             "type_delete",
+            "conditions",
             "payload_url",
             "http_method",
             "http_content_type",
@@ -2891,21 +2930,9 @@ class WebhookForm(BootstrapMixin, forms.ModelForm):
         )
 
     def clean(self):
-        data = super().clean()
-
-        conflicts = Webhook.check_for_conflicts(
-            instance=self.instance,
-            content_types=self.cleaned_data.get("content_types"),
-            payload_url=self.cleaned_data.get("payload_url"),
-            type_create=self.cleaned_data.get("type_create"),
-            type_update=self.cleaned_data.get("type_update"),
-            type_delete=self.cleaned_data.get("type_delete"),
-        )
-
-        if conflicts:
-            raise ValidationError(conflicts)
-
-        return data
+        cleaned_data = super().clean()
+        reject_fields_not_offered(self)
+        return cleaned_data
 
 
 class WebhookFilterForm(BootstrapMixin, forms.Form):

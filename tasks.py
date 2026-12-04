@@ -20,6 +20,7 @@ import os
 import platform
 import re
 import shlex
+import shutil
 import struct
 import sys
 import termios
@@ -113,11 +114,8 @@ namespace.configure(
     {
         "nautobot": {
             "project_name": "nautobot",  # extended automatically with Nautobot major/minor ver, see docker_compose()
-            # Sticking with 3.13 rather than 3.14 as our default for now, because Django 5.2's test runner doesn't
-            # support parallel execution under 3.14's default multiprocessing start method. Relevant references:
-            # https://docs.python.org/3/library/multiprocessing.html#multiprocessing-start-methods
-            # https://code.djangoproject.com/ticket/36531
-            "python_ver": "3.13",
+            "python_ver": "3.14",
+            "postgres_ver": "15",
             "local": False,
             "ephemeral_ports": False,
             "compose_dir": os.path.join(BASE_DIR, "development/"),
@@ -157,26 +155,26 @@ def task(function=None, *args, **kwargs):
 
 def print_command(command, env=None):
     r"""
-    >>> command = "docker buildx build . --platform linux/amd64 --target final --load -f ./docker/Dockerfile --build-arg PYTHON_VER=3.9 -t networktocode/nautobot-py3.9:local --no-cache"
+    >>> command = "docker buildx build . --platform linux/amd64 --target final --load -f ./docker/Dockerfile --build-arg PYTHON_VER=3.14 -t networktocode/nautobot-py3.14:local --no-cache"
     >>> print_command(command)
     docker buildx build . \
         --platform linux/amd64 \
         --target final \
         --load \
         -f ./docker/Dockerfile \
-        --build-arg PYTHON_VER=3.9 \
-        -t networktocode/nautobot-py3.9:local \
+        --build-arg PYTHON_VER=3.14 \
+        -t networktocode/nautobot-py3.14:local \
         --no-cache
-    >>> env = {"PYTHON_VER": "3.9"}
+    >>> env = {"PYTHON_VER": "3.14"}
     >>> print_command(command, env=env)
-    PYTHON_VER=3.9 \
+    PYTHON_VER=3.14 \
     docker buildx build . \
         --platform linux/amd64 \
         --target final \
         --load \
         -f ./docker/Dockerfile \
-        --build-arg PYTHON_VER=3.9 \
-        -t networktocode/nautobot-py3.9:local \
+        --build-arg PYTHON_VER=3.14 \
+        -t networktocode/nautobot-py3.14:local \
         --no-cache
     """
     # Everywhere we have a `--foo`, a `-f`, a `--foo bar`, or a `-f bar`, wrap to a new line
@@ -219,6 +217,8 @@ def docker_compose(context, command, **kwargs):
     ]
 
     for compose_file in context.nautobot.compose_files:
+        if compose_file == "docker-compose.postgres.yml":
+            compose_file = f"docker-compose.postgres.{context.nautobot.postgres_ver}.yml"
         compose_file_path = os.path.join(context.nautobot.compose_dir, compose_file)
         compose_command_tokens.append(f'-f "{compose_file_path}"')
 
@@ -239,16 +239,23 @@ def docker_compose(context, command, **kwargs):
         print(f'Running docker compose command "{command}"')
     compose_command = " ".join(compose_command_tokens)
     env = kwargs.pop("env", {})
-    env.update({"PYTHON_VER": context.nautobot.python_ver, "NAUTOBOT_VER": NAUTOBOT_VER})
+    env.update(
+        {
+            "NAUTOBOT_VER": NAUTOBOT_VER,
+            "POSTGRES_VER": context.nautobot.postgres_ver,
+            "PYTHON_VER": context.nautobot.python_ver,
+        }
+    )
     if "hide" not in kwargs:
         print_command(compose_command, env=env)
     return context.run(compose_command, env=env, **kwargs)
 
 
-def run_command(context, command, service="nautobot", **kwargs):
+def run_command(context, command, service="nautobot", command_env=None, **kwargs):
     """Wrapper to run a command locally or inside the provided container."""
     if is_truthy(context.nautobot.local):
         env = kwargs.pop("env", {})
+        env.update(command_env or {})
         if "hide" not in kwargs:
             print_command(command, env=env)
         return context.run(command, pty=True, env=env, **kwargs)
@@ -258,12 +265,18 @@ def run_command(context, command, service="nautobot", **kwargs):
         results = docker_compose(context, docker_compose_status, hide="out")
 
         root = kwargs.pop("root", False)
+        cmd_env = ""
+        if command_env:
+            for key, value in command_env.items():
+                cmd_env += f'--env "{key}={value}" '
+
         if service in results.stdout:
-            compose_command = f"exec {'--user=root ' if root else ''}{service} {command}"
+            compose_command = f"exec {'--user=root ' if root else ''}{cmd_env}{service} {command}"
         else:
             # Explicitly set the container name to allow network access by calling "nautobot:<port>"
             compose_command = (
-                f"run {'--user=root ' if root else ''}--rm --name '{service}' --entrypoint '{command}' {service}"
+                f"run {'--user=root ' if root else ''}--rm "
+                f"{cmd_env}--name '{service}' --entrypoint '{command}' {service}"
             )
 
         return docker_compose(context, compose_command, pty=True, **kwargs)
@@ -639,9 +652,12 @@ def vscode(context, workspace_launch=True):
     except FileNotFoundError:
         lines = []
     finally:
-        cleaned_lines = [og_line for og_line in lines if not re.match(r"^(NAUTOBOT_VER|PYTHON_VER)=", og_line)]
-        cleaned_lines.append(f"PYTHON_VER={context.nautobot.python_ver}")
+        cleaned_lines = [
+            og_line for og_line in lines if not re.match(r"^(NAUTOBOT_VER|POSTGRES_VER|PYTHON_VER)=", og_line)
+        ]
         cleaned_lines.append(f"NAUTOBOT_VER={get_nautobot_major_minor_version(context)}")
+        cleaned_lines.append(f"POSTGRES_VER={context.nautobot.postgres_ver}")
+        cleaned_lines.append(f"PYTHON_VER={context.nautobot.python_ver}")
         with open(env_file_path, "w") as env_file_obj:
             env_file_obj.write("\n".join(cleaned_lines))
 
@@ -949,6 +965,10 @@ PYTHON_LINT_TARGETS = ["development/", "examples/", "nautobot/", "scripts/", "ta
 )
 def pylint(context, jobs=1, recursive=False, target=None, verbose=False):
     """Perform static analysis of Nautobot code."""
+    # The Playwright test code imports pytest and playwright, which only the optional playwright group installs.
+    if run_command(context, 'python -c "import playwright, pytest"', warn=True, hide=True).failed:
+        raise Exit("pylint needs pytest and playwright. Install them with `poetry install --with playwright`.")
+
     command = "pylint "
     if verbose:
         command += "--verbose "
@@ -1161,10 +1181,71 @@ def check_schema(context, api_version=None):
 
 @task(
     help={
+        "app": "Run only one app's Playwright tests, by app label (e.g. 'dcim' runs nautobot/dcim/tests/integration).",
+        "url": "Base URL of the running Nautobot instance under test (default: NAUTOBOT_PLAYWRIGHT_URL, or http://localhost:8080).",
+        "username": "Login username for the instance under test (default: NAUTOBOT_PLAYWRIGHT_USERNAME, or admin).",
+        "password": "Login password for the instance under test (default: NAUTOBOT_PLAYWRIGHT_PASSWORD, or admin).",
+        "token": "REST API token for the instance under test (default: NAUTOBOT_PLAYWRIGHT_API_TOKEN, or the dev token).",
+        "headed": "Run the browser headed (visible) instead of headless.",
+        "pattern": "Only run tests whose names match the given substring (pytest -k).",
+        "marker": "Only run tests carrying the given pytest mark (pytest -m), e.g. behavioral or 'not behavioral'.",
+        # (this task runs on the HOST by design; see the docstring.)
+    }
+)
+def playwright(
+    context, app=None, url=None, username=None, password=None, token=None, headed=False, pattern=None, marker=None
+):
+    """Run the Playwright test suite against a running Nautobot instance.
+
+    Unlike the other test tasks, playwright does not run inside the Docker development
+    container. pytest runs directly on the host because the browsers are installed
+    there and the suite only needs HTTP reachability to the instance under test.
+    Runs pytest with plugin auto-loading disabled, only the explicitly named plugins
+    load. Requires the playwright dependency group and a browser.
+    `poetry install --with playwright && poetry run playwright install chromium`
+    CI adds `--with-deps` to the browser install for the runner's OS packages,
+    not needed on a developer machine.
+    """
+    # This task runs pytest on the host rather than in a container, so it needs the
+    # Poetry environment. `poetry run` works whether or not a Poetry shell is active.
+    if shutil.which("poetry"):
+        runner = "poetry run pytest"
+    else:
+        raise Exit(
+            "Could not find pytest or poetry. The Playwright suite needs its optional dependency group:\n"
+            "  poetry install --with playwright && poetry run playwright install chromium"
+        )
+    # Traces and screenshots are captured only when a test fails (written under
+    # test-results/). CI uploads the directory as a build artifact on failure.
+    command = f"{runner} -p playwright -p base_url --tracing=retain-on-failure --screenshot=only-on-failure"
+    if app:
+        command += f" nautobot/{app}/tests/integration"
+    if headed:
+        command += " --headed"
+    if pattern:
+        command += f" -k {shlex.quote(pattern)}"
+    if marker:
+        command += f" -m {shlex.quote(marker)}"
+    env = {"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"}
+    if url:
+        env["NAUTOBOT_PLAYWRIGHT_URL"] = url
+    if username:
+        env["NAUTOBOT_PLAYWRIGHT_USERNAME"] = username
+    if password:
+        env["NAUTOBOT_PLAYWRIGHT_PASSWORD"] = password
+    if token:
+        env["NAUTOBOT_PLAYWRIGHT_API_TOKEN"] = token
+    print_command(command, env=env)
+    context.run(command, env=env, pty=True)
+
+
+@task(
+    help={
         "append_coverage": "Append coverage data to .coverage, otherwise it starts clean each time.",
         "buffer": "Discard output from passing tests.",
         "pdb": "Drop into the Python debugger on test failure. Should be used with `--no-buffer` to see output.",
         "cache_test_fixtures": "Save test database to a json fixture file to re-use on subsequent tests.",
+        "color": "Colorize test output.",
         "config_file": "Specify an alternative nautobot_config.py file to use for tests",
         "coverage": "Enable test code-coverage reporting. Off by default due to performance impact.",
         "exclude_tag": "Do not run tests with the specified tag (e.g. 'unit', 'integration', 'migration_test'). Can be used multiple times.",
@@ -1188,6 +1269,7 @@ def tests(
     buffer=True,
     pdb=False,
     cache_test_fixtures=True,
+    color=True,
     config_file="nautobot/core/tests/nautobot_config.py",
     coverage=False,
     exclude_tag=None,
@@ -1222,6 +1304,7 @@ def tests(
     if parallel_workers:
         parallel_workers = int(parallel_workers)
 
+    command_env = {}
     if coverage:
         append_arg = " --append" if append_coverage and not parallel else ""
         parallel_arg = " --parallel-mode" if parallel else ""
@@ -1232,6 +1315,9 @@ def tests(
     # booleans
     if context.nautobot.get("cache_test_fixtures", cache_test_fixtures):
         command += " --cache-test-fixtures"
+    if not color:
+        command_env["DJANGO_COLORS"] = "nocolor"
+        command_env["NO_COLOR"] = "1"
     if keepdb:
         command += " --keepdb"
     if not reusedb:
@@ -1260,7 +1346,7 @@ def tests(
     for item in pattern or []:
         command += f" -k='{item}'"
 
-    run_command(context, command)
+    run_command(context, command, command_env=command_env)
 
     if coverage:
         run_command(context, "coverage combine")

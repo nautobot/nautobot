@@ -46,6 +46,7 @@ from nautobot.extras.choices import (
     ObjectChangeActionChoices,
     ScheduledJobStateChoices,
 )
+from nautobot.extras.conditions.forms import messages_for_fields_not_offered
 from nautobot.extras.datasources import get_datasource_content_choices
 from nautobot.extras.models import (
     ApprovalWorkflow,
@@ -53,6 +54,9 @@ from nautobot.extras.models import (
     ApprovalWorkflowStage,
     ApprovalWorkflowStageDefinition,
     ApprovalWorkflowStageResponse,
+    ArchivedJobLogEntry,
+    ArchivedJobResult,
+    ArchivedObjectChange,
     ComputedField,
     ConfigContext,
     ConfigContextSchema,
@@ -96,6 +100,7 @@ from nautobot.extras.models import (
     UserSavedViewAssociation,
     Webhook,
 )
+from nautobot.extras.models.fields import CONDITIONS_HELP_TEXT
 from nautobot.extras.models.mixins import NotesMixin
 from nautobot.extras.utils import (
     ChangeLoggedModelsQuery,
@@ -245,6 +250,75 @@ class ComputedFieldSerializer(ValidatedModelSerializer, NotesSerializerMixin):
     class Meta:
         model = ComputedField
         fields = "__all__"
+
+
+#
+# Condition presets
+#
+
+
+class ConditionPresetParameterChoiceSerializer(serializers.Serializer):
+    """One value a `choice` preset parameter accepts."""
+
+    value = serializers.CharField(read_only=True)
+    label = serializers.CharField(read_only=True)
+
+
+class ConditionPresetParameterSerializer(serializers.Serializer):
+    """One parameter a condition preset takes from the user."""
+
+    name = serializers.CharField(read_only=True)
+    label = serializers.CharField(read_only=True)
+    kind = serializers.CharField(read_only=True)
+    required = serializers.BooleanField(read_only=True)
+    multiple = serializers.BooleanField(read_only=True)
+    help_text = serializers.CharField(read_only=True)
+    choices = ConditionPresetParameterChoiceSerializer(many=True, read_only=True, required=False)
+
+
+class ConditionPresetSerializer(serializers.Serializer):
+    """Serializer used for responses from the condition preset catalog endpoint."""
+
+    preset = serializers.CharField(read_only=True)
+    label = serializers.CharField(read_only=True)
+    description = serializers.CharField(read_only=True)
+    parameters = ConditionPresetParameterSerializer(many=True, read_only=True)
+    example = serializers.JSONField(read_only=True, required=False)
+
+
+#
+# Conditions
+#
+
+
+CONDITION_ROW_SCHEMA = {
+    "oneOf": [
+        {
+            "type": "object",
+            "required": ["type", "preset"],
+            "properties": {
+                "type": {"type": "string", "enum": ["preset"]},
+                "preset": {"type": "string", "description": "A `preset` key from `/api/extras/condition-presets/`."},
+                "values": {"type": "object", "description": "One entry per parameter the preset declares."},
+                "negate": {"type": "boolean", "default": False},
+            },
+        },
+        {
+            "type": "object",
+            "required": ["type", "source"],
+            "properties": {
+                "type": {"type": "string", "enum": ["expression"]},
+                "source": {"type": "string", "description": "A bare Jinja2 expression, not a template."},
+                "negate": {"type": "boolean", "default": False},
+            },
+        },
+    ],
+}
+
+
+@extend_schema_field({"type": "array", "items": CONDITION_ROW_SCHEMA})
+class ConditionsSerializerField(serializers.JSONField):
+    """Describes the stored rows for the schema. The model field is what validates them."""
 
 
 #
@@ -867,32 +941,36 @@ class JobClassDetailSerializer(JobClassSerializer):
     result = JobResultSerializer(required=False)
 
 
+def _reject_fields_not_offered(serializer, attrs):
+    """Reject a condition whose field cannot be referenced in a condition for the content types.
+
+    On a `PATCH`, the conditions or the content types the request leaves out come from the object.
+    """
+    conditions = attrs.get("conditions", getattr(serializer.instance, "conditions", None))
+    if "content_types" in attrs:
+        content_types = attrs["content_types"]
+    else:
+        content_types = serializer.instance.content_types.all() if serializer.instance is not None else None
+    messages = messages_for_fields_not_offered(conditions, content_types)
+    if messages:
+        raise serializers.ValidationError({"conditions": messages})
+
+
 class JobHookSerializer(NautobotModelSerializer):
     content_types = ContentTypeField(
         queryset=ChangeLoggedModelsQuery().as_queryset(),
         many=True,
     )
+    conditions = ConditionsSerializerField(required=False, help_text=CONDITIONS_HELP_TEXT)
 
     class Meta:
         model = JobHook
         fields = "__all__"
 
     def validate(self, attrs):
-        validated_attrs = super().validate(attrs)
-
-        conflicts = JobHook.check_for_conflicts(
-            instance=self.instance,
-            content_types=attrs.get("content_types"),
-            job=attrs.get("job"),
-            type_create=attrs.get("type_create"),
-            type_update=attrs.get("type_update"),
-            type_delete=attrs.get("type_delete"),
-        )
-
-        if conflicts:
-            raise serializers.ValidationError(conflicts)
-
-        return validated_attrs
+        attrs = super().validate(attrs)
+        _reject_fields_not_offered(self, attrs)
+        return attrs
 
 
 class JobCreationSerializer(BaseModelSerializer):
@@ -1140,6 +1218,31 @@ class ObjectChangeSerializer(BaseModelSerializer):
 
 
 #
+# Archived log models
+#
+
+
+class ArchivedObjectChangeSerializer(ObjectChangeSerializer):
+    class Meta(ObjectChangeSerializer.Meta):
+        model = ArchivedObjectChange
+
+
+# This serializer does not inherit from JobResultSerializer. It's easier to start from BaseModelSerializer and add
+# the needed fields than to remove the `files` field that JobResultSerializer includes but ArchivedJobResult lacks.
+class ArchivedJobResultSerializer(CustomFieldModelSerializerMixin, BaseModelSerializer):
+    status = ChoiceField(choices=JobResultStatusChoices, read_only=True)
+
+    class Meta:
+        model = ArchivedJobResult
+        fields = "__all__"
+
+
+class ArchivedJobLogEntrySerializer(JobLogEntrySerializer):
+    class Meta(JobLogEntrySerializer.Meta):
+        model = ArchivedJobLogEntry
+
+
+#
 # Relationship
 #
 
@@ -1318,27 +1421,16 @@ class WebhookSerializer(ValidatedModelSerializer, NotesSerializerMixin):
         queryset=ContentType.objects.filter(FeatureQuery("webhooks").get_query()).order_by("app_label", "model"),
         many=True,
     )
+    conditions = ConditionsSerializerField(required=False, help_text=CONDITIONS_HELP_TEXT)
 
     class Meta:
         model = Webhook
         fields = "__all__"
 
     def validate(self, attrs):
-        validated_attrs = super().validate(attrs)
-
-        conflicts = Webhook.check_for_conflicts(
-            instance=self.instance,
-            content_types=attrs.get("content_types"),
-            payload_url=attrs.get("payload_url"),
-            type_create=attrs.get("type_create"),
-            type_update=attrs.get("type_update"),
-            type_delete=attrs.get("type_delete"),
-        )
-
-        if conflicts:
-            raise serializers.ValidationError(conflicts)
-
-        return validated_attrs
+        attrs = super().validate(attrs)
+        _reject_fields_not_offered(self, attrs)
+        return attrs
 
 
 #

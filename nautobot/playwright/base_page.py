@@ -1,0 +1,272 @@
+"""Base page object for the Playwright test suite.
+
+Every page object extends `BasePage`. Selectors live in page objects, never in
+test files, so a markup change is a one-file fix; test bodies read as user intent
+(`locations.filter_by_parent(name)`) rather than selector plumbing.
+"""
+
+import re
+
+from playwright.sync_api import expect, Page
+
+
+class BasePage:
+    """Shared low-level behavior for all page objects."""
+
+    # htmx adds the htmx-request class to the requesting element (or its
+    # hx-indicator target) while a fragment request is in flight; it is the only
+    # in-page loading indicator core renders.
+    _LOADING_INDICATOR = ".htmx-request"
+    # One per panel header. A panel's own label renders uppercased ("MANAGEMENT"), a table's title does not.
+    _PANEL_TITLE = ".card > .card-header strong"
+    # Match "card" as a whole class. `contains(@class, 'card')` also matches the nearer card-header div.
+    _ENCLOSING_CARD = "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' card ')][1]"
+    # One element per message. A toast stays in the DOM after it hides, so check visibility, not presence.
+    _FLASH_MESSAGES = "#header_messages .alert, #toast-messages .toast"
+    # The page title star marks itself as the button tracking the current URL, so it needs no structural scoping.
+    _FAVORITE_STAR = "[data-nb-favorite-current]"
+    # One anchor per entry in the sidenav favorites flyout, whose `href` is the favorited link.
+    _FAVORITE_ENTRY = ".nb-sidenav-favorites-container li a"
+    # The star is `visibility: hidden` unless `#header` is hovered or has focus.
+    _HEADER = "#header"
+    # The one modal every page includes; the favorite form is loaded into it over HTMX.
+    _GENERIC_MODAL = "#nautobot-generic-modal"
+    # Options and the "No results found" message in the open Select2 dropdown. The message
+    # `li` also has the option class, so count options by their text.
+    _OPEN_DROPDOWN_OPTIONS = ".select2-container--open .select2-results__option:not([role='group'])"
+    _OPEN_DROPDOWN_MESSAGE = ".select2-container--open .select2-results__message"
+    # The footer renders the theme button only for a logged-in user.
+    _THEME_MODAL_BUTTON = "#btn-theme-modal"
+    _THEME_MODAL = "#theme_modal"
+    # These three are matched inside `theme_modal()`. Each choice is a <dt> name and a <dd> button.
+    _THEME_CHOICE_NAMES = "dl dt"
+    _THEME_CHOICE_BUTTON = "button[data-nb-theme]"
+    _THEME_MODAL_CANCEL = "#dismiss-modal-theme"
+    # Bootstrap adds a backdrop to <body> while a modal is open.
+    _MODAL_BACKDROP = ".modal-backdrop"
+
+    def __init__(self, page: Page, base_url: str):
+        """Bind the page object to a Playwright *page* and the instance *base_url*."""
+        self.page = page
+        self.base_url = base_url.rstrip("/")
+
+    def _goto(self, path):
+        """Navigate to `base_url + path` and wait for the page to settle."""
+        self.page.goto(f"{self.base_url}{path}")
+        self.wait_for_load()
+
+    def wait_for_load(self, timeout=15_000):
+        """Wait for the load event and for any loading overlay to disappear.
+
+        Uses "load" rather than "networkidle": Nautobot is server-rendered, so the DOM
+        is complete at load, and pages with polling or open Select2 AJAX connections
+        never reach networkidle at all.
+        """
+        self.page.wait_for_load_state("load", timeout=timeout)
+        # state="hidden" is satisfied by an indicator that finishes and detaches (or
+        # never existed), so no exception handling is needed for the happy paths. An
+        # indicator still visible at the timeout is a genuinely stuck page and the
+        # TimeoutError should propagate rather than surface later as a confusing
+        # assertion failure.
+        indicator = self.page.locator(self._LOADING_INDICATOR)
+        if indicator.count() > 0:
+            indicator.first.wait_for(state="hidden", timeout=timeout)
+
+    def current_url(self) -> str:
+        """Return the browser's current URL (a settled-state read; assert via expect_url_*)."""
+        return self.page.url
+
+    def expect_url_contains(self, fragment):
+        """Assert (auto-retrying) that the URL contains *fragment*."""
+        expect(self.page).to_have_url(re.compile(re.escape(fragment)))
+
+    def expect_url_lacks(self, fragment):
+        """Assert (auto-retrying) that the URL does not contain *fragment*."""
+        expect(self.page).not_to_have_url(re.compile(re.escape(fragment)))
+
+    def expect_flash_message(self, text):
+        """Assert (auto-retrying) that a visible flash message contains *text*."""
+        expect(self.page.locator(self._FLASH_MESSAGES).filter(has_text=text)).to_be_visible()
+
+    def go_back(self):
+        """Navigate browser history back one step and wait for the page to settle."""
+        self.page.go_back()
+        self.wait_for_load()
+
+    def _click_and_wait_for_navigation(self, selector, timeout=15_000):
+        """Click *selector* (a form submit) and wait for the resulting navigation.
+
+        The framenavigated listener is registered before the click, so the navigation
+        cannot be missed however fast it commits; a plain wait_for_load_state after the
+        click can resolve against the OLD document's already-complete load state.
+        """
+        with self.page.expect_event("framenavigated", timeout=timeout):
+            self.page.locator(selector).first.click()
+        self.wait_for_load()
+
+    # -------------------------------------------------------------------------
+    # Select2 fields
+    # -------------------------------------------------------------------------
+
+    def select2_filter_search(self, field_name, search=""):
+        """Click the Select2 field named *field_name* and type *search* into its search box.
+
+        The dropdown stays open, so the caller can then assert on its options or click one of them.
+        """
+        self.page.locator(f"select[name='{field_name}'] + span.select2-container").first.click()
+        # Scope to the open dropdown: list views keep every filter field's Select2 search
+        # input in the DOM simultaneously, so an unscoped .first picks the wrong field.
+        search_input = self.page.locator(".select2-container--open .select2-search__field").first
+        search_input.wait_for(state="visible", timeout=8_000)
+        search_input.fill(search)
+
+    def expect_filter_option_count(self, text, count):
+        """Assert (auto-retrying) that the open dropdown has exactly *count* options containing *text*."""
+        expect(self.page.locator(self._OPEN_DROPDOWN_OPTIONS).filter(has_text=text)).to_have_count(count)
+
+    def expect_no_filter_options(self):
+        """Assert (auto-retrying) that the open dropdown shows "No results found"."""
+        expect(self.page.locator(self._OPEN_DROPDOWN_MESSAGE)).to_have_text("No results found")
+
+    def select2_filter_pick(self, field_name, search="", pick_text=None, exact=True):
+        """Type-and-pick in an API-backed Select2 field, addressed by field *name*.
+
+        Filter fields and create/edit form fields use the `nautobot-select2-api` pattern.
+        The widget renders a `<span class="select2-container">` next to the hidden
+        `<select>`. Options load via AJAX from the REST API, so `select_option()` cannot see
+        them; the reliable gesture is click the container, type into the open dropdown's
+        search field, then click the matching result.
+
+        Args:
+            field_name (str): The `name` attribute of the underlying `<select>`.
+            search (str): Text typed into the dropdown's search box to narrow the options.
+            pick_text (str): Visible text of the option to click; first option if None.
+            exact (bool): Exact text match for *pick_text*. Pass False for fields whose
+                options render an ancestry path (e.g. locations: "Parent → Child"), where
+                an exact match on the bare name would never hit.
+        """
+        self.select2_filter_search(field_name, search)
+        if pick_text is not None:
+            # Wait for the target text itself, not just any option: AJAX-backed results
+            # flicker (Searching → empty → populated) and a generic wait can resolve
+            # during the empty window.
+            option = self.page.locator(".select2-dropdown").get_by_text(pick_text, exact=exact).first
+        else:
+            option = self.page.locator(".select2-results__option:not(:has-text('Searching'))").first
+        option.wait_for(state="visible", timeout=10_000)
+        option.click()
+
+    # -------------------------------------------------------------------------
+    # Favorites
+    # -------------------------------------------------------------------------
+
+    def reveal_favorite_star(self):
+        """Hover the header, without which the page title star is not actionable."""
+        self.page.locator(self._HEADER).hover()
+
+    def favorite_star(self, label):
+        """Locator for the page title star, named *label*, e.g. "Add to Favorites"."""
+        return self.page.locator(f'{self._FAVORITE_STAR}[aria-label="{label}"]')
+
+    def favorite_entries(self, path):
+        """Locator for the sidenav favorites flyout entries pointing at *path*."""
+        return self.page.locator(f'{self._FAVORITE_ENTRY}[href="{path}"]')
+
+    def favorite_modal(self):
+        """Locator for the modal the favorite form opens in."""
+        return self.page.locator(self._GENERIC_MODAL)
+
+    def favorite_modal_field(self, name):
+        """Locator for the favorite form input named *name*, `link` or `name`."""
+        return self.favorite_modal().locator(f'input[name="{name}"]')
+
+    def submit_favorite_modal(self):
+        """Submit the favorite form."""
+        self.favorite_modal().locator('button[type="submit"]').click()
+
+    # -------------------------------------------------------------------------
+    # Modals
+    # -------------------------------------------------------------------------
+
+    def open_modal(self, opener, modal):
+        """Click the *opener* selector and wait until the Bootstrap modal that matches *modal* has finished opening."""
+        # Bootstrap ignores a hide request while a modal is still opening, so a Cancel click straight after the
+        # opening click would leave the modal open. The shown.bs.modal listener is added before the click, so the
+        # listener cannot miss the event.
+        dialog = self.page.locator(modal)
+        dialog.evaluate(
+            "(element) => { element.removeAttribute('data-nb-shown');"
+            " element.addEventListener('shown.bs.modal', () => { element.setAttribute('data-nb-shown', 'true'); },"
+            " { once: true }); }"
+        )
+        self.page.locator(opener).click()
+        expect(dialog).to_have_attribute("data-nb-shown", "true")
+
+    # -------------------------------------------------------------------------
+    # Theme modal
+    # -------------------------------------------------------------------------
+
+    def theme_modal(self):
+        """Locator for the theme modal."""
+        return self.page.locator(self._THEME_MODAL)
+
+    def open_theme_modal(self):
+        """Click the theme button in the footer and wait until the theme modal has finished opening."""
+        self.open_modal(self._THEME_MODAL_BUTTON, self._THEME_MODAL)
+
+    def cancel_theme_modal(self):
+        """Click the theme modal's Cancel button."""
+        self.theme_modal().locator(self._THEME_MODAL_CANCEL).click()
+
+    def expect_theme_modal_open(self):
+        """Assert (auto-retrying) that the page has one theme modal and it is open, with a backdrop."""
+        expect(self.theme_modal()).to_have_count(1)
+        expect(self.theme_modal()).to_be_visible()
+        expect(self.page.locator(self._MODAL_BACKDROP)).to_have_count(1)
+
+    def expect_theme_modal_closed(self):
+        """Assert (auto-retrying) that the page has one theme modal and it is closed, with no backdrop."""
+        expect(self.theme_modal()).to_have_count(1)
+        expect(self.theme_modal()).to_be_hidden()
+        expect(self.page.locator(self._MODAL_BACKDROP)).to_have_count(0)
+
+    def expect_theme_choices(self, names):
+        """Assert (auto-retrying) that the theme modal lists exactly *names*, in order."""
+        expect(self.theme_modal().locator(self._THEME_CHOICE_NAMES)).to_have_text(names)
+
+    def expect_selected_theme(self, theme):
+        """Assert (auto-retrying) that only the *theme* button (`light`, `dark` or `system`) is highlighted."""
+        for class_name in ("border", "border-primary"):
+            highlighted = self.theme_modal().locator(f"{self._THEME_CHOICE_BUTTON}.{class_name}")
+            expect(highlighted).to_have_count(1)
+            expect(highlighted).to_have_attribute("data-nb-theme", theme)
+
+    # -------------------------------------------------------------------------
+    # Panels
+    # -------------------------------------------------------------------------
+
+    def panel(self, title, within=None):
+        """Locator for the panel card titled *title*, matched without regard to case, optionally only inside the *within* locator."""
+        root = within or self.page
+        heading = root.locator(self._PANEL_TITLE).filter(
+            has_text=re.compile(rf"^\s*{re.escape(title)}\s*$", re.IGNORECASE)
+        )
+        return heading.locator(self._ENCLOSING_CARD)
+
+    def expect_panel(self, title):
+        """Assert (auto-retrying) that exactly one panel on the page is titled *title*."""
+        expect(self.panel(title)).to_have_count(1)
+
+    def expect_no_panel(self, title):
+        """Assert (auto-retrying) that no panel on the page is titled *title*."""
+        expect(self.panel(title)).to_have_count(0)
+
+    def expect_panel_to_contain(self, title, text):
+        """Assert (auto-retrying) that the panel titled *title* shows *text*, scoped to that one card."""
+        expect(self.panel(title)).to_contain_text(text)
+
+    def expect_panel_field(self, title, key, value):
+        """Assert (auto-retrying) that in panel *title*, the row whose first cell is *key* shows *value* in its second cell."""
+        key_cell = self.page.locator("td:first-child").filter(has_text=re.compile(rf"^\s*{re.escape(key)}\s*$"))
+        row = self.panel(title).locator("tr").filter(has=key_cell)
+        expect(row.locator("td").nth(1)).to_contain_text(value)

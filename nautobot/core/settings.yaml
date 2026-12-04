@@ -114,6 +114,21 @@ properties:
     items:
       type: "string"
     type: "array"
+  ARCHIVE_OLD_RECORDS_JOB_FORCE_CASCADE_DELETE_ENABLED:
+    default: false
+    description: >-
+      Allow the "Archive Old Records" system job to be run with its "Force Cascade Delete" option, which archives
+      records even when deleting them would cascade into related objects.
+    details: |-
+      The related records are deleted along with the records being archived, and no archived copy of them is kept.
+      Relations that protect the record are never overridden, whatever this is set to.
+
+      While this is `false`, selecting the option makes the job fail before anything is archived. The job still
+      runs as normal when the option is left unselected.
+    environment_variable: "NAUTOBOT_ARCHIVE_OLD_RECORDS_JOB_FORCE_CASCADE_DELETE_ENABLED"
+    is_constance_config: true
+    type: "boolean"
+    version_added: "3.3.0"
   AUTH_PASSWORD_VALIDATORS:
     default: []
     description: >-
@@ -526,6 +541,17 @@ properties:
     environment_variable: "NAUTOBOT_CELERY_WORKER_REDIRECT_STDOUTS_LEVEL"
     type: "string"
     version_added: "2.0.0"
+  CHANGELOG_LEGACY_OBJECT_DATA:
+    default: true
+    description: >-
+      When `False`, new change records do not store `object_data`, the snapshot format used before Nautobot 1.3.
+      `object_data_v2` has superseded it, and the default will change to `False` in Nautobot 4.0. Turning this off saves
+      space in the change log database, but the API and UI will not show `object_data` for records written while it is
+      off. Most deployments should set this to `False`.
+    environment_variable: "NAUTOBOT_CHANGELOG_LEGACY_OBJECT_DATA"
+    is_constance_config: true
+    type: "boolean"
+    version_added: "3.3.0"
   CHANGELOG_M2M_EXCLUDED_ASSOCIATIONS:
     additionalProperties:
       items:
@@ -588,6 +614,24 @@ properties:
     environment_variable: "NAUTOBOT_CHANGELOG_RETENTION"
     is_constance_config: true
     type: "integer"
+  CHANGELOG_SKIP_UNCHANGED_SAVES:
+    default: true
+    description: >-
+      If `True`, saving an object without modifying any of its field values does not create a change record
+      and does not trigger webhooks, job hooks, or events. Set this to `False` to record such saves anyway,
+      as Nautobot did before 3.3.0.
+    details: |-
+      The object's `last_updated` timestamp is written either way; only the change record is affected.
+
+      !!! warning
+          This setting exists to give deployments time to adapt to the 3.3.0 behavior change. It is expected to be removed
+          in a future major release, so it should not be relied on indefinitely.
+
+      An individual model can opt out of the comparison regardless of this setting by declaring
+      `changelog_skip_unchanged_saves = False`.
+    environment_variable: "NAUTOBOT_CHANGELOG_SKIP_UNCHANGED_SAVES"
+    type: "boolean"
+    version_added: "3.3.0"
   CONFIG_CONTEXT_DYNAMIC_GROUPS_ENABLED:
     default: false
     description: >-
@@ -1897,6 +1941,25 @@ properties:
     is_constance_config: true
     type: "integer"
     version_added: "3.1"
+  PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT:
+    default: true
+    description: >-
+      By default, an IP address can only be designated as the primary IPv4 or IPv6 address of a device,
+      virtual machine, or virtual device context if it is assigned to one of that object's interfaces
+      (or is the NAT outside address of such an IP address).
+
+      Set this to False to additionally permit IP addresses that are not assigned to any interface,
+      for example to set a device's management IP address at the time of its creation.
+
+      Note that an IP address assigned to another object's interface, but not to any of this object's interfaces,
+      is never permitted.
+
+      Note also that changing this back from False to True will not automatically invalidate any existing
+      primary IP designations, but will disallow designating new primary IPs from unassigned IP addresses.
+    environment_variable: "NAUTOBOT_PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT"
+    is_constance_config: true
+    type: "boolean"
+    version_added: "3.3"
   PUBLISH_ROBOTS_TXT:
     default: true
     description: >-
@@ -1926,6 +1989,216 @@ properties:
     is_constance_config: true
     type: "boolean"
     version_added: "2.2.1"
+  RATE_LIMITING_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION:
+    default: ""
+    description: >-
+      Dotted path (e.g. `my_package.my_module.my_function`) to a function that replaces Nautobot's
+      built-in complexity cost estimate. An empty string uses the built-in estimate.
+    details: |-
+      The function takes one argument, the `HttpRequest` being estimated, and returns an int. The returned int is what will be charged for the request.
+
+      The dotted path must be importable, so the function has to live in an installed Python
+      package, in a Nautobot App, or in `nautobot_config.py` itself (referenced as
+      `nautobot_config.<function_name>`). Nautobot does not add any directory to `sys.path`,
+      so a loose file beside `nautobot_config.py` is not importable on its own.
+    environment_variable: "NAUTOBOT_RATE_LIMITING_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION"
+    type: "string"
+    version_added: "3.3.0"
+  RATE_LIMITING_GRAPHQL_MODE:
+    default: "off"
+    description: "Cost-based rate limiting mode for token-authenticated GraphQL API requests."
+    details: |-
+      | Value   | Behavior                                                                                                                |
+      |---------|-------------------------------------------------------------------------------------------------------------------------|
+      | off     | Requests are neither charged nor limited.                                                                               |
+      | report  | Each request's cost is calculated and reported in the response headers. No budget is consumed and no request is denied. |
+      | enforce | Each request's cost is charged against the token's budget, and requests are denied once that budget is exhausted.       |
+
+      Only `"enforce"` consumes budget. In `report` mode the `RateLimit` header always reports a
+      full budget, so it shows the per-request cost but not what `enforce` would have rejected.
+
+      Requests without an `Authorization` header are never charged. If Redis is unreachable the
+      limiter fails open: the request is served and a full budget is reported.
+    enum:
+    - "off"
+    - "report"
+    - "enforce"
+    environment_variable: "NAUTOBOT_RATE_LIMITING_GRAPHQL_MODE"
+    see_also:
+      "Guide to Nautobot rate limiting": "./rate-limiting.md"
+      "RATE_LIMITING_REST_MODE": "#rate_limiting_rest_mode"
+      "RATE_LIMITING_REST_BUDGET": "#rate_limiting_rest_budget"
+    type: "string"
+    version_added: "3.3.0"
+  RATE_LIMITING_REST_BUDGET:
+    default: 1000
+    description: >-
+      The complexity cost budget granted to each API token per window, in cost points.
+    details: |-
+      In `"enforce"` mode, a token is denied once its recorded consumption for the current window
+      reaches this value.
+
+      !!! note
+          This is a budget of *cost points*, not a count of requests or of returned objects. It is
+          unrelated to the REST API's `limit` query parameter.
+
+      Size this against the cost settings: with the defaults an unfiltered list request costs `4`,
+      so a budget of `1000` permits roughly 250 such requests per window.
+    environment_variable: "NAUTOBOT_RATE_LIMITING_REST_BUDGET"
+    minimum: 0
+    see_also:
+      "RATE_LIMITING_REST_BUDGET_WINDOW_IN_SECONDS": "#rate_limiting_rest_budget_window_in_seconds"
+    type: "integer"
+    version_added: "3.3.0"
+  RATE_LIMITING_REST_BUDGET_WINDOW_IN_SECONDS:
+    default: 60
+    description: >-
+      The length in seconds of each API token's complexity cost budget window.
+    details: |-
+      A token's window opens on its first charged request and closes after the specified window time.
+      Then the budget resets. Windows are per token and are not aligned to a wall clock, so
+      tokens reset in different intervals. Charges made during a window do not extend it.
+    environment_variable: "NAUTOBOT_RATE_LIMITING_REST_BUDGET_WINDOW_IN_SECONDS"
+    minimum: 1
+    see_also:
+      "RATE_LIMITING_REST_BUDGET": "#rate_limiting_rest_budget"
+    type: "integer"
+    version_added: "3.3.0"
+  RATE_LIMITING_REST_COMPUTED_FIELDS_MULTIPLIER:
+    default: 3.0
+    description: >-
+      Multiplier applied to a REST API request's running cost when `include=computed_fields` is
+      requested.
+    environment_variable: "NAUTOBOT_RATE_LIMITING_REST_COMPUTED_FIELDS_MULTIPLIER"
+    see_also:
+      "RATE_LIMITING_REST_READ_COST": "#rate_limiting_rest_read_cost"
+    type: "number"
+    version_added: "3.3.0"
+  RATE_LIMITING_REST_CSV_MULTIPLIER:
+    default: 3.0
+    description: "Multiplier applied to a REST API request's running cost when `format=csv` is requested."
+    environment_variable: "NAUTOBOT_RATE_LIMITING_REST_CSV_MULTIPLIER"
+    see_also:
+      "RATE_LIMITING_REST_READ_COST": "#rate_limiting_rest_read_cost"
+    type: "number"
+    version_added: "3.3.0"
+  RATE_LIMITING_REST_DEPTH_MULTIPLIER_PER_LEVEL:
+    default: 1.0
+    description: "Weight of each level of serializer nesting requested via the `depth` query parameter."
+    details: |-
+      When `depth` is non-zero, the request's running cost is multiplied by
+      `1 + (depth × DEPTH_MULTIPLIER_PER_LEVEL)`.
+    environment_variable: "NAUTOBOT_RATE_LIMITING_REST_DEPTH_MULTIPLIER_PER_LEVEL"
+    see_also:
+      "RATE_LIMITING_REST_READ_COST": "#rate_limiting_rest_read_cost"
+    type: "number"
+    version_added: "3.3.0"
+  RATE_LIMITING_REST_INDEXABLE_LOOKUP_COST:
+    default: 3.0
+    description: >-
+      Cost added for each REST API filter whose lookup can use an index, such as `exact`, `in`, or
+      `isw` (`istartswith`).
+    environment_variable: "NAUTOBOT_RATE_LIMITING_REST_INDEXABLE_LOOKUP_COST"
+    see_also:
+      "RATE_LIMITING_REST_UNINDEXABLE_LOOKUP_COST": "#rate_limiting_rest_unindexable_lookup_cost"
+    type: "number"
+    version_added: "3.3.0"
+  RATE_LIMITING_REST_MODE:
+    default: "off"
+    description: "Cost-based rate limiting mode for token-authenticated REST API requests."
+    details: |-
+      | Value   | Behavior                                                                                                                |
+      |---------|-------------------------------------------------------------------------------------------------------------------------|
+      | off     | Requests are neither charged nor limited.                                                                               |
+      | report  | Each request's cost is calculated and reported in the response headers. No budget is consumed and no request is denied. |
+      | enforce | Each request's cost is charged against the token's budget, and requests are denied once that budget is exhausted.       |
+
+      Only `enforce` consumes budget. In `report` mode the `RateLimit` header always reports a
+      full budget, so it shows the per-request cost but not what `enforce` would have rejected.
+
+      Requests without an `Authorization` header are never charged. If Redis is unreachable the
+      limiter fails open: the request is served and a full budget is reported.
+    enum:
+    - "off"
+    - "report"
+    - "enforce"
+    environment_variable: "NAUTOBOT_RATE_LIMITING_REST_MODE"
+    see_also:
+      "Guide to Nautobot rate limiting": "./rate-limiting.md"
+      "RATE_LIMITING_REST_BUDGET": "#rate_limiting_rest_budget"
+    type: "string"
+    version_added: "3.3.0"
+  RATE_LIMITING_REST_READ_COST:
+    default: 5.0
+    description: "Base cost of a REST API `GET`, `HEAD`, or `OPTIONS` request."
+    details: |-
+      This is the starting point for the REST cost estimate of a read request. The weights combine
+      as follows:
+
+      1. Start from `READ_COST`.
+      2. Add `ROW_COST` for each row on the page that the request would return.
+      3. Multiply by `1 + (depth × DEPTH_MULTIPLIER_PER_LEVEL)` when `depth` is non-zero.
+      4. Add `INDEXABLE_LOOKUP_COST` for every filter whose lookup can use an index, and
+         `UNINDEXABLE_LOOKUP_COST` for every filter whose lookup cannot.
+      5. Multiply by `COMPUTED_FIELDS_MULTIPLIER` when `include=computed_fields` is requested.
+      6. Multiply by `CSV_MULTIPLIER` when `format=csv` is requested.
+
+      The result is rounded up to a whole number and charged against the token's budget.
+
+      Write requests do not use this formula. They are charged a flat `WRITE_COST`, rounded up.
+    environment_variable: "NAUTOBOT_RATE_LIMITING_REST_READ_COST"
+    see_also:
+      "RATE_LIMITING_REST_MODE": "#rate_limiting_rest_mode"
+      "RATE_LIMITING_REST_ROW_COST": "#rate_limiting_rest_row_cost"
+    type: "number"
+    version_added: "3.3.0"
+  RATE_LIMITING_REST_ROW_COST:
+    default: 0.1
+    description: >-
+      Cost added for each row on the page that a REST API read request would return.
+    details: |-
+      The row count is the size of the page the request would return: the requested `limit` is bounded by
+      `MAX_PAGE_SIZE`, or `PAGINATE_COUNT` when no `limit` is given. `PAGINATE_COUNT` is not bounded by
+      `MAX_PAGE_SIZE`, which matches what the paginator serves, so a request that omits `limit` is charged
+      for the full server default page. It is the size of the page, not the number of records that actually
+      match the filter, so a narrow filter requested with a large `limit` is charged for the large page.
+
+      Using the default weights, the base `READ_COST` of 5.0 equals the cost of 50 rows (50 × 0.1).
+      Every request pays that base cost, so many small pages cost more in total than one large page
+      that contains the same records.
+
+      Setting `MAX_PAGE_SIZE` to `0` removes any upper bound for a request. In that instance a normal request
+      is then charged for the `limit` it asked for. The exception is when `limit=0` and `MAX_PAGE_SIZE=0`.
+      This option pairing serves every record. Because this is an unbounded request the request is
+      penalized with a modifier that increases the row count estimation by two orders of magnitude (100). It is
+      a best effort negative reinforcement modifier to discourage this approach of querying when rate limiting
+      is enabled.
+    environment_variable: "NAUTOBOT_RATE_LIMITING_REST_ROW_COST"
+    see_also:
+      "MAX_PAGE_SIZE": "#max_page_size"
+      "PAGINATE_COUNT": "#paginate_count"
+      "RATE_LIMITING_REST_READ_COST": "#rate_limiting_rest_read_cost"
+    type: "number"
+    version_added: "3.3.0"
+  RATE_LIMITING_REST_UNINDEXABLE_LOOKUP_COST:
+    default: 3.0
+    description: >-
+      Cost added for each REST API filter whose lookup cannot use an index, such as `ic`
+      (`icontains`) or `re` (`regex`).
+    environment_variable: "NAUTOBOT_RATE_LIMITING_REST_UNINDEXABLE_LOOKUP_COST"
+    see_also:
+      "RATE_LIMITING_REST_READ_COST": "#rate_limiting_rest_read_cost"
+    type: "number"
+    version_added: "3.3.0"
+  RATE_LIMITING_REST_WRITE_COST:
+    default: 10.0
+    description: >-
+      Base cost of a REST API request using any method other than `GET`, `HEAD`, or `OPTIONS`.
+    environment_variable: "NAUTOBOT_RATE_LIMITING_REST_WRITE_COST"
+    see_also:
+      "RATE_LIMITING_REST_READ_COST": "#rate_limiting_rest_read_cost"
+    type: "number"
+    version_added: "3.3.0"
   REDIS_LOCK_TIMEOUT:
     default: 600
     description: >-
@@ -1997,6 +2270,34 @@ properties:
     see_also:
       "Remote User Authentication": "./authentication/remote.md"
     type: "string"
+  REQUEST_DB_DURATION_HEADER_ENABLED:
+    default: false
+    description: >-
+      When `true` Nautobot reports the time spent executing SQL for each request. This is
+      added to the response header `Server-Timing` field.
+      Example: `Server-Timing: db;dur=9.59;desc="5 database queries"`, where `dur` is milliseconds and the description reports the number of queries.
+    details: |-
+      Measures request SQL time.
+    environment_variable: "NAUTOBOT_REQUEST_DB_DURATION_HEADER_ENABLED"
+    see_also:
+      "Guide to Nautobot request performance measurements": "./request-performance-measurements.md"
+      "W3C Server Timing specification": "https://www.w3.org/TR/server-timing/"
+    type: "boolean"
+    version_added: "3.3.0"
+  REQUEST_TOTAL_DURATION_HEADER_ENABLED:
+    default: false
+    description: >-
+      When `true` Nautobot reports the total time spent processing each request. This is
+      added to the response header `Server-Timing` field.
+      Example: `Server-Timing: total;dur=42.71;desc="Total request duration"`, where `dur` is milliseconds.
+    details: |-
+      Measures total request processing time.
+    environment_variable: "NAUTOBOT_REQUEST_TOTAL_DURATION_HEADER_ENABLED"
+    see_also:
+      "Guide to Nautobot request performance measurements": "./request-performance-measurements.md"
+      "W3C Server Timing specification": "https://www.w3.org/TR/server-timing/"
+    type: "boolean"
+    version_added: "3.3.0"
   SANITIZER_PATTERNS:
     default: []
     default_literal: |-

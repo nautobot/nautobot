@@ -1,149 +1,173 @@
-from nautobot.core.testing.integration import SeleniumTestCase
-from nautobot.tenancy.models import Tenant
+"""Embedded create and embedded search on an object create form, driven from the Device form's related fields."""
+
+from playwright.sync_api import expect
+import pytest
+
+from nautobot.core.tests.integration.pages.embedded_modal import EmbeddedModal
+from nautobot.dcim.tests.integration.pages.device_create_page import DeviceCreatePage
+from nautobot.playwright.helpers import unique_name
+
+# The option label of the Device content type in content type selects.
+DEVICE_CONTENT_TYPE = "DCIM | device"
 
 
-class ObjectEditTestCase(SeleniumTestCase):
-    """Integration tests for object edit form."""
+def open_device_form(auth_page, base_url):
+    """Open an empty Device create form and return its embedded-action modal."""
+    form = DeviceCreatePage(auth_page, base_url)
+    form.navigate()
+    return EmbeddedModal(form)
 
-    def setUp(self):
-        super().setUp()
-        self.login_as_superuser()
 
-    def test_embedded_create(self):
-        self.browser.visit(self.live_server_url)
-        self.click_navbar_entry("Organization", "Locations")
-        self.browser.find_by_id("add-button").click()
+def find_one(api, endpoint, **filters):
+    """Return the one API record at *endpoint* that matches *filters*."""
+    response = api.get(f"/api/{endpoint}", params=filters)
+    assert response.ok, f"GET /api/{endpoint} returned {response.status}: {response.text()[:200]}"
+    results = response.json()["results"]
+    assert len(results) == 1, f"Expected one record at /api/{endpoint} matching {filters}, found {len(results)}"
+    return results[0]
 
-        # Click "Add a new tenant" button next to "Tenant" field
-        form_xpath = "//form[@id='nb-create-form']"
-        add_a_new_tenant_button_xpath = f"{form_xpath}//button[normalize-space()='Add a new tenant']"
-        self.assertTrue(self.browser.is_element_present_by_xpath(add_a_new_tenant_button_xpath, wait_time=10))
-        self.browser.find_by_xpath(add_a_new_tenant_button_xpath).click()
 
-        # Assert that modal window with "Add a new tenant" form has been opened
-        modal_xpath = "//div[@id='embedded_action_modal']"
-        self.assertTrue(
-            self.browser.is_element_present_by_xpath(
-                f"{modal_xpath}//h2[normalize-space()='Add a new tenant']", wait_time=10
-            )
-        )
+class ObjectEditTestCase:
+    """The embedded create and search modals, opened from the related fields of the Device create form."""
 
-        # Fill the required "Name" input
-        tenant_name = "test tenant"
-        self.browser.find_by_xpath(f"{modal_xpath}//input[@name='name']").fill(tenant_name)
+    # -------------------------------------------------------------------------
+    # Embedded create: the Tenant field
+    # -------------------------------------------------------------------------
 
-        # Press the "Create" (tenant) button
-        self.browser.find_by_xpath(f"{modal_xpath}//button[@type='submit']").click()
+    def test_embedded_create_opens_an_empty_form(self, auth_page, base_url):
+        """The "Add a new tenant" button opens the Tenant create form in the modal, with an empty name."""
+        modal = open_device_form(auth_page, base_url)
+        modal.open_create("tenant")
 
-        # Assert that newly created tenant record has been assigned to the related input from which it originated
-        tenant_field_xpath = f"{form_xpath}//select[@name='tenant']"
-        tenant_option_xpath = f"{tenant_field_xpath}/option[normalize-space()='{tenant_name}']"
-        self.assertTrue(self.browser.is_element_present_by_xpath(tenant_option_xpath, wait_time=10))
-        self.assertEqual(
-            self.browser.find_by_xpath(tenant_field_xpath).value, self.browser.find_by_xpath(tenant_option_xpath).value
-        )
+        modal.expect_title("Add a new tenant")
+        expect(modal.field("name")).to_have_value("")
 
-        # Assert that successful object creation Django message has been displayed
-        self.assertTrue(
-            self.browser.is_element_present_by_xpath(
-                f"//div[@id='header_messages']//div[contains(@class, 'alert alert-success') and normalize-space()='Created tenant {tenant_name}']",
-                wait_time=10,
-            )
-        )
+    @pytest.mark.behavioral
+    def test_embedded_create_selects_the_new_object(self, auth_page, base_url, api, create_object):
+        """Creating a tenant in the modal saves it, closes the modal and selects it in the Tenant field."""
+        name = unique_name()
+        create_object.track("tenancy/tenants/", name=name)
+        modal = open_device_form(auth_page, base_url)
+        modal.open_create("tenant")
+        modal.fill("name", name)
+        modal.submit_create()
 
-    def test_embedded_create_with_prefilled_content_type(self):
-        self.browser.visit(self.live_server_url)
-        self.click_navbar_entry("Organization", "Locations")
-        self.browser.find_by_id("add-button").click()
+        modal.expect_closed()
+        tenant = find_one(api, "tenancy/tenants/", name=name)
+        modal.expect_parent_field("tenant", tenant["id"], name)
 
-        # Click "Add a new dynamic group" button next to "Dynamic groups" field
-        add_a_new_dynamic_group_button_xpath = (
-            "//form[@id='nb-create-form']//button[normalize-space()='Add a new dynamic group']"
-        )
-        self.assertTrue(self.browser.is_element_present_by_xpath(add_a_new_dynamic_group_button_xpath, wait_time=10))
-        add_a_new_dynamic_group_button = self.browser.find_by_xpath(add_a_new_dynamic_group_button_xpath)
-        self.scroll_element_into_view(element=add_a_new_dynamic_group_button)
-        add_a_new_dynamic_group_button.click()
+    @pytest.mark.behavioral
+    def test_embedded_create_shows_a_success_message(self, auth_page, base_url, create_object):
+        """Creating a tenant in the modal shows the same success message as the full create form."""
+        name = unique_name()
+        create_object.track("tenancy/tenants/", name=name)
+        modal = open_device_form(auth_page, base_url)
+        modal.open_create("tenant")
+        modal.fill("name", name)
+        modal.submit_create()
 
-        # Assert that modal window with "Add a new dynamic group" form has been opened
-        modal_xpath = "//div[@id='embedded_action_modal']"
-        self.assertTrue(
-            self.browser.is_element_present_by_xpath(
-                f"{modal_xpath}//h2[normalize-space()='Add a new dynamic group']", wait_time=10
-            )
-        )
+        modal.form.expect_flash_message(f"Created tenant {name}")
 
-        # Assert that the "Content Type" field is pre-filled with "DCIM | location"
-        content_type_field = self.browser.find_by_xpath(f"{modal_xpath}//select[@name='content_type']")
-        self.assertEqual(content_type_field.value, "dcim.location")
+    # -------------------------------------------------------------------------
+    # Embedded create with a prefilled content type: the Dynamic groups and Role fields
+    # -------------------------------------------------------------------------
 
-    def test_embedded_search(self):
-        tenant_name = "test tenant"
-        Tenant.objects.create(name=tenant_name)
+    @pytest.mark.behavioral
+    def test_embedded_create_prefills_the_dynamic_group_content_type(self, auth_page, base_url):
+        """The "Add a new dynamic group" button opens the form with the Device content type already selected."""
+        modal = open_device_form(auth_page, base_url)
+        modal.open_create("dynamic group")
 
-        self.browser.visit(self.live_server_url)
-        self.click_navbar_entry("Organization", "Locations")
-        self.browser.find_by_id("add-button").click()
+        modal.expect_prefilled("content_type", DEVICE_CONTENT_TYPE)
 
-        # Click "Search tenants" button next to "Tenant" field
-        form_xpath = "//form[@id='nb-create-form']"
-        search_tenants_button_xpath = f"{form_xpath}//button[normalize-space()='Search tenants']"
-        self.assertTrue(self.browser.is_element_present_by_xpath(search_tenants_button_xpath, wait_time=10))
-        self.browser.find_by_xpath(search_tenants_button_xpath).click()
+    @pytest.mark.behavioral
+    def test_embedded_create_prefills_the_role_content_types(self, auth_page, base_url):
+        """The "Add a new role" button opens the form with only the Device content type selected."""
+        modal = open_device_form(auth_page, base_url)
+        modal.open_create("role")
 
-        # Assert that modal window with "Search tenants" form has been opened
-        modal_xpath = "//div[@id='embedded_action_modal']"
-        self.assertTrue(
-            self.browser.is_element_present_by_xpath(
-                f"{modal_xpath}//h2[normalize-space()='Search tenants']", wait_time=10
-            )
-        )
+        modal.expect_prefilled("content_types", DEVICE_CONTENT_TYPE)
 
-        # Fill the "Name Contains" input
-        self.browser.find_by_xpath(f"{modal_xpath}//input[@name='name__ic']").fill(tenant_name)
+    @pytest.mark.behavioral
+    def test_embedded_create_with_prefilled_content_type_selects_the_new_object(
+        self, auth_page, base_url, api, create_object
+    ):
+        """A role created with the prefilled content type is saved for devices and selected in the Role field."""
+        name = unique_name()
+        create_object.track("extras/roles/", name=name)
+        modal = open_device_form(auth_page, base_url)
+        modal.open_create("role")
+        modal.fill("name", name)
+        modal.submit_create()
 
-        # Press the "Search" (tenants) button
-        self.browser.find_by_xpath(f"{modal_xpath}//button[@type='submit']").click()
+        modal.expect_closed()
+        role = find_one(api, "extras/roles/", name=name)
+        assert role["content_types"] == ["dcim.device"]
+        modal.expect_parent_field("role", role["id"], name)
 
-        # Press the first (and only) row of search results
-        first_row_xpath = f"{modal_xpath}//div[@class='nb-embedded-search-results']//tbody/tr"
-        self.assertTrue(self.browser.is_element_present_by_xpath(first_row_xpath, wait_time=10))
-        first_row = self.browser.find_by_xpath(first_row_xpath)
-        self.scroll_element_into_view(element=first_row)
-        self.browser.execute_script(
-            "arguments[0].click();", first_row._element
-        )  # Standard `.click()` does not work here
+    # -------------------------------------------------------------------------
+    # Embedded search: the Tenant field
+    # -------------------------------------------------------------------------
 
-        # Assert that newly created tenant record has been assigned to the related input from which it originated
-        tenant_field_xpath = f"{form_xpath}//select[@name='tenant']"
-        tenant_option_xpath = f"{tenant_field_xpath}/option[normalize-space()='{tenant_name}']"
-        self.assertTrue(self.browser.is_element_present_by_xpath(tenant_option_xpath, wait_time=20))
-        self.assertEqual(
-            self.browser.find_by_xpath(tenant_field_xpath).value, self.browser.find_by_xpath(tenant_option_xpath).value
-        )
+    def test_embedded_search_opens_the_search_form(self, auth_page, base_url):
+        """The "Search tenants" button opens the Tenant filter form in the modal, with no tenant group filter set."""
+        modal = open_device_form(auth_page, base_url)
+        modal.open_search("tenants")
 
-    def test_embedded_search_with_prefilled_content_type(self):
-        self.browser.visit(self.live_server_url)
-        self.click_navbar_entry("Organization", "Locations")
-        self.browser.find_by_id("add-button").click()
+        modal.expect_title("Search tenants")
+        modal.expect_not_prefilled("tenant_group")
 
-        # Click "Search dynamic groups" button next to "Dynamic groups" field
-        search_dynamic_groups_button_xpath = (
-            "//form[@id='nb-create-form']//button[normalize-space()='Search dynamic groups']"
-        )
-        self.assertTrue(self.browser.is_element_present_by_xpath(search_dynamic_groups_button_xpath, wait_time=10))
-        search_dynamic_groups_button = self.browser.find_by_xpath(search_dynamic_groups_button_xpath)
-        self.scroll_element_into_view(element=search_dynamic_groups_button)
-        search_dynamic_groups_button.click()
+    @pytest.mark.behavioral
+    def test_embedded_search_filters_the_results(self, auth_page, base_url, created_grouped_tenant):
+        """Searching by tenant group lists the tenant in that group and not the one outside it."""
+        group, tenant, other = (created_grouped_tenant[key] for key in ("group", "tenant", "other"))
+        modal = open_device_form(auth_page, base_url)
+        modal.open_search("tenants")
+        modal.search(tenant_group=group["name"])
 
-        # Assert that modal window with "Search dynamic groups" form has been opened
-        modal_xpath = "//div[@id='embedded_action_modal']"
-        self.assertTrue(
-            self.browser.is_element_present_by_xpath(
-                f"{modal_xpath}//h2[normalize-space()='Search dynamic groups']", wait_time=10
-            )
-        )
+        modal.expect_result_total(1)
+        expect(modal.result_rows(tenant["name"])).to_have_count(1)
+        expect(modal.result_rows(other["name"])).to_have_count(0)
 
-        # Assert that the "Content Type" field is pre-filled with "DCIM | location"
-        content_type_field = self.browser.find_by_xpath(f"{modal_xpath}//select[@name='content_type']")
-        self.assertEqual(content_type_field.value, "dcim.location")
+    @pytest.mark.behavioral
+    def test_embedded_search_selects_the_picked_object(self, auth_page, base_url, create_object):
+        """Picking a search result closes the modal and selects that tenant in the Tenant field."""
+        tenant = create_object("tenancy/tenants/", name=unique_name())
+        modal = open_device_form(auth_page, base_url)
+        modal.open_search("tenants")
+        modal.search(q=tenant["name"])
+        modal.select_result(tenant["name"])
+
+        modal.expect_closed()
+        modal.expect_parent_field("tenant", tenant["id"], tenant["name"])
+
+    # -------------------------------------------------------------------------
+    # Embedded search with a prefilled content type: the Dynamic groups and Role fields
+    # -------------------------------------------------------------------------
+
+    @pytest.mark.behavioral
+    def test_embedded_search_prefills_the_dynamic_group_content_type(self, auth_page, base_url):
+        """The "Search dynamic groups" button opens the filter form with the Device content type already selected."""
+        modal = open_device_form(auth_page, base_url)
+        modal.open_search("dynamic groups")
+
+        modal.expect_prefilled("content_type", DEVICE_CONTENT_TYPE)
+
+    @pytest.mark.behavioral
+    def test_embedded_search_with_prefilled_content_type_scopes_the_results(
+        self, auth_page, base_url, api_count, create_object
+    ):
+        """The "Search roles" button lists only device roles and leaves out a rack role.
+
+        The result total equals the number of device roles that the API returns.
+        """
+        create_object("extras/roles/", name=unique_name(), content_types=["dcim.device"])
+        create_object("extras/roles/", name=unique_name(), content_types=["dcim.rack"])
+        device_roles = api_count("extras/roles/", content_types="dcim.device")
+        assert device_roles < api_count("extras/roles/"), "Expected fewer device roles than roles in total"
+
+        modal = open_device_form(auth_page, base_url)
+        modal.open_search("roles")
+
+        modal.expect_prefilled("content_types", DEVICE_CONTENT_TYPE)
+        modal.expect_result_total(device_roles)

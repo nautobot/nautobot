@@ -59,6 +59,21 @@ class BannerClassChoices(ChoiceSet):
 
 
 #
+# Condition
+#
+
+
+class ConditionTypeChoices(ChoiceSet):
+    TYPE_PRESET = "preset"
+    TYPE_EXPRESSION = "expression"
+
+    CHOICES = (
+        (TYPE_PRESET, "Preset"),
+        (TYPE_EXPRESSION, "Expression"),
+    )
+
+
+#
 # Contact Association
 #
 
@@ -154,6 +169,19 @@ class CustomFieldTypeChoices(ChoiceSet):
         TYPE_MULTISELECT,
         TYPE_JSON,
         TYPE_MARKDOWN,
+    )
+
+    # Types whose values are free text
+    TEXT_LIKE_TYPES = (
+        TYPE_TEXT,
+        TYPE_URL,
+        TYPE_MARKDOWN,
+    )
+
+    # Types whose values come from CustomFieldChoice
+    SELECTION_TYPES = (
+        TYPE_SELECT,
+        TYPE_MULTISELECT,
     )
 
 
@@ -478,6 +506,13 @@ class ObjectChangeActionChoices(ChoiceSet):
         ACTION_CREATE: "success",
         ACTION_UPDATE: "primary",
         ACTION_DELETE: "danger",
+    }
+
+    # Name of the boolean field on Webhook/JobHook that opts a hook in to each action.
+    HOOK_FLAGS = {
+        ACTION_CREATE: "type_create",
+        ACTION_UPDATE: "type_update",
+        ACTION_DELETE: "type_delete",
     }
 
 

@@ -34,7 +34,7 @@ For more information see the [`django-prometheus`](https://github.com/korfuri/dj
 
 +++ 2.1.5
 
-Metrics by default do not require authentication to view. Authentication can be toggled with the `METRICS_AUTHENTICATION` configuration setting. If set to `True`, this will require the user to be logged in or to use an API token. See [REST API Authentication](../../platform-functionality/rest-api/authentication.md) for more details on API authentication.
+Metrics by default do not require authentication to view. Authentication can be toggled with the [`METRICS_AUTHENTICATED`](../configuration/settings.md#metrics_authenticated) configuration setting. If set to `True`, this will require the user to be logged in or to use an API token. See [REST API Authentication](../../platform-functionality/rest-api/authentication.md) for more details on API authentication.
 
 ### Sample Telegraf configuration
 
@@ -78,6 +78,32 @@ Additionally, there are a number of metrics custom to Nautobot specifically:
 These for example give you the option to identify the individual failure/exception rates of specific jobs. Note that all of these metrics are per instance. Thus, you need to do perform aggregations in your visualizations in order to get a complete picture if you are using multiple web servers and/or workers.
 
 For the exhaustive list of exposed metrics, visit the `/metrics` endpoint on your Nautobot instance. For further information about the different metrics types, see the [relevant Prometheus documentation](https://prometheus.io/docs/concepts/metric_types/).
+
+## Rate Limiting Metrics
+
++++ 3.3.0
+
+When Nautobot [rate-limiting](../configuration/rate-limiting.md) features are enabled, these metrics will be tracked.
+
+| Name                                          | Description                                                               | Type      |
+|-----------------------------------------------|---------------------------------------------------------------------------|-----------|
+| `nautobot_rate_limiting_rest_complexity_cost`       | Cumulative complexity cost charged for rate limiting                      | Counter   |
+| `nautobot_rate_limiting_rest_backend_errors`  | Budget charge attempts that could not be completed against the Redis backend (incl. exception type label) | Counter |
+
+Each metric is labeled by hashing the user's provided token. When a token cannot be found `Anonymous` is used as a label.
+
+## Request Performance Measurements
+
++++ 3.3.0
+
+When Nautobot [request performance measurements](../configuration/request-performance-measurements.md) are enabled, these metrics will be tracked.
+
+| Name                                          | Description                                                               | Type      |
+|-----------------------------------------------|---------------------------------------------------------------------------|-----------|
+| `nautobot_request_total_duration_in_seconds`  | Total wall clock duration of requests                                     | Histogram |
+| `nautobot_request_db_duration_in_seconds`     | Total time executing database queries during requests                     | Histogram |
+
+Each metric is labeled by hashing the user's provided token. When a token cannot be found `Anonymous` is used as a label.
 
 ## Multi Processing Notes
 

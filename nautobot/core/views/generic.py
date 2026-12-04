@@ -49,7 +49,9 @@ from nautobot.core.utils.requests import (
     convert_querydict_to_dict,
     convert_querydict_to_factory_formset_acceptable_querydict,
     get_filterable_params_from_filter_params,
+    NON_FILTER_PARAMS,
     normalize_querydict,
+    resolve_filter_params,
 )
 from nautobot.core.views.mixins import (
     BulkEditAndBulkDeleteModelMixin,
@@ -70,8 +72,8 @@ from nautobot.core.views.utils import (
     prepare_cloned_fields,
     view_changes_not_saved,
 )
-from nautobot.extras.models import ExportTemplate, SavedView, UserSavedViewAssociation
-from nautobot.extras.utils import get_saved_view_filter_params, get_saved_view_or_none
+from nautobot.extras.models import SavedView, UserSavedViewAssociation
+from nautobot.extras.utils import FeatureQuery, get_saved_view_filter_params, get_saved_view_or_none
 
 
 class GenericView(UIComponentsMixin, LoginRequiredMixin, View):
@@ -180,28 +182,17 @@ class ObjectListView(UIComponentsMixin, ObjectPermissionRequiredMixin, View):
     table: Optional[type[Table]] = None
     template_name = "generic/object_list.html"
     action_buttons = ("add", "import", "export")
-    non_filter_params = (
-        "export",  # trigger for CSV/export-template/YAML export # 3.0 TODO: remove, irrelevant after #4746
-        "page",  # used by django-tables2.RequestConfig
-        "per_page",  # used by get_paginate_count
-        "sort",  # table sorting
-        "saved_view",  # saved_view indicator pk or composite keys
-        "table_changes_pending",  # indicator for if there is any table changes not applied to the saved view
-        "all_filters_removed",  # indicator for if all filters have been removed from the saved view
-        "clear_view",  # indicator for if the clear view button is clicked or not
-    )
+    non_filter_params = NON_FILTER_PARAMS
 
     def get_filter_params(self, request):
         """Helper function - take request.GET and discard any parameters that are not used for queryset filtering."""
         params = request.GET.copy()
-        filter_params = get_filterable_params_from_filter_params(
+        return resolve_filter_params(
             params,
             self.non_filter_params,
             self.filterset(),  # pylint: disable=not-callable  # this fn is only called if filterset is not None
+            lambda: get_saved_view_filter_params(params.get("saved_view")),
         )
-        if params.get("saved_view") and not filter_params and not params.get("all_filters_removed"):
-            return get_saved_view_filter_params(params.get("saved_view"))
-        return filter_params
 
     def get_required_permission(self):
         return get_permission_for_model(self.queryset.model, "view")
@@ -225,6 +216,8 @@ class ObjectListView(UIComponentsMixin, ObjectPermissionRequiredMixin, View):
         if self.action_buttons is None:
             self.action_buttons = []
         for action in self.action_buttons:
+            if action in ("import", "export") and not FeatureQuery(action).includes(self.queryset.model):
+                continue
             if action in always_valid_actions or validated_viewname(self.queryset.model, action) is not None:
                 valid_actions.append(action)
             else:
@@ -322,23 +315,8 @@ class ObjectListView(UIComponentsMixin, ObjectPermissionRequiredMixin, View):
             if self.filterset_form is not None:
                 filter_form = self.filterset_form(convert_dict_to_querydict(filter_params), label_suffix="")
 
-        # Check for export template rendering
-        if request.GET.get("export"):  # 3.0 TODO: remove, irrelevant after #4746
-            et = get_object_or_404(
-                ExportTemplate,
-                content_type=content_type,
-                name=request.GET.get("export"),
-            )
-            try:
-                return et.render_to_response(self.queryset)
-            except Exception as e:
-                messages.error(
-                    request,
-                    f"There was an error rendering the selected export template ({et.name}): {e}",
-                )
-
         # Check for YAML export support
-        elif "export" in request.GET and hasattr(model, "to_yaml"):  # 3.0 TODO: remove, irrelevant after #4746
+        if request.GET.get("export") == "" and hasattr(model, "to_yaml"):  # 3.0 TODO: remove, irrelevant after #4746
             response = HttpResponse(self.queryset_to_yaml(), content_type="text/yaml")
             filename = f"{settings.BRANDING_PREPENDED_FILENAME}{self.queryset.model._meta.verbose_name_plural}.yaml"
             response["Content-Disposition"] = f'attachment; filename="{filename}"'
@@ -379,6 +357,7 @@ class ObjectListView(UIComponentsMixin, ObjectPermissionRequiredMixin, View):
                 user=request.user,
                 hide_hierarchy_ui=hide_hierarchy_ui,
                 configurable=True,
+                sticky_headers=True,
                 is_object_embedded_search_results=is_object_embedded_search_request,
             )
             if "pk" in table.base_columns and (permissions["change"] or permissions["delete"]):

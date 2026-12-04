@@ -33,6 +33,7 @@ from nautobot.extras.choices import (
 from nautobot.extras.constants import HTTP_CONTENT_TYPE_JSON
 from nautobot.extras.models import ChangeLoggedModel
 from nautobot.extras.models.mixins import (
+    ConditionsMixin,
     ContactMixin,
     DataComplianceModelMixin,
     DynamicGroupsModelMixin,
@@ -351,13 +352,15 @@ class CustomLink(
     group_name = models.CharField(
         max_length=CHARFIELD_MAX_LENGTH,
         blank=True,
-        help_text="Links with the same group will appear as a dropdown menu",
+        help_text="Links with the same group will appear together in a dropdown menu",
     )
     button_class = models.CharField(
         max_length=30,
         choices=ButtonClassChoices,
         default=ButtonClassChoices.CLASS_DEFAULT,
-        help_text="The class of the first link in a group will be used for the dropdown button",
+        help_text="The class of the standalone link button, or of the link's entry in a combined dropdown menu. "
+        "When only a single group applies to an object, the class of its first link will be used for the "
+        "dropdown button.",
     )
     new_window = models.BooleanField(help_text="Force link to open in a new window")
 
@@ -990,6 +993,7 @@ class UserSavedViewAssociation(BaseModel):
 @extras_features("graphql")
 class Webhook(
     ChangeLoggedModel,
+    ConditionsMixin,
     ContactMixin,
     DynamicGroupsModelMixin,
     NotesMixin,
@@ -1118,53 +1122,3 @@ class Webhook(
             return render_jinja2(self.body_template, context)
         else:
             return json.dumps(context, cls=JSONEncoder, ensure_ascii=False)
-
-    @classmethod
-    def check_for_conflicts(
-        cls, instance=None, content_types=None, payload_url=None, type_create=None, type_update=None, type_delete=None
-    ):
-        """
-        Helper method for enforcing uniqueness.
-
-        Don't allow two webhooks with the same content_type, same payload_url, and any action(s) in common.
-        Called by WebhookForm.clean() and WebhookSerializer.validate()
-        """
-
-        conflicts = {}
-        webhook_error_msg = "A webhook already exists for {action} on {content_type} to URL {url}"
-
-        if instance is not None and instance.present_in_database:
-            # This is a PATCH and might not include all relevant data e.g content_types, payload_url or actions
-            # Therefore we get data not available from instance
-            content_types = instance.content_types.all() if content_types is None else content_types
-            payload_url = instance.payload_url if payload_url is None else payload_url
-            type_create = instance.type_create if type_create is None else type_create
-            type_update = instance.type_update if type_update is None else type_update
-            type_delete = instance.type_delete if type_delete is None else type_delete
-
-        if content_types is not None:
-            for content_type in content_types:
-                webhooks = cls.objects.filter(content_types__in=[content_type], payload_url=payload_url)
-                if instance and instance.present_in_database:
-                    webhooks = webhooks.exclude(pk=instance.pk)
-
-                existing_type_create = webhooks.filter(type_create=type_create).exists() if type_create else False
-                existing_type_update = webhooks.filter(type_update=type_update).exists() if type_update else False
-                existing_type_delete = webhooks.filter(type_delete=type_delete).exists() if type_delete else False
-
-                if existing_type_create:
-                    conflicts.setdefault("type_create", []).append(
-                        webhook_error_msg.format(content_type=content_type, action="create", url=payload_url),
-                    )
-
-                if existing_type_update:
-                    conflicts.setdefault("type_update", []).append(
-                        webhook_error_msg.format(content_type=content_type, action="update", url=payload_url),
-                    )
-
-                if existing_type_delete:
-                    conflicts.setdefault("type_delete", []).append(
-                        webhook_error_msg.format(content_type=content_type, action="delete", url=payload_url),
-                    )
-
-        return conflicts

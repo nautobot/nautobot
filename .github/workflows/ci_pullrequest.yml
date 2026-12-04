@@ -7,6 +7,9 @@ concurrency:  # Cancel any existing runs of this workflow for this same PR
 on:  # yamllint disable
   pull_request:
   workflow_call:
+permissions:
+  contents: "read"
+  packages: "read"
 
 jobs:
   security-tooling:
@@ -247,7 +250,7 @@ jobs:
       - name: "Setup environment"
         uses: "networktocode/gh-action-setup-poetry-environment@v6"
         with:
-          poetry-install-options: "--extras=remote_storage"
+          poetry-install-options: "--extras=remote_storage --with playwright"
           poetry-version: "2.1.4"
           python-version: "3.14"
       - name: "Run pylint"
@@ -346,7 +349,7 @@ jobs:
           poetry-version: "2.1.4"
           python-version: "3.11"
       - name: "Run unittest"
-        run: "poetry run invoke tests --failfast --no-keepdb --no-cache-test-fixtures --parallel"
+        run: "poetry run invoke tests --failfast --no-keepdb --no-cache-test-fixtures --no-color --parallel"
     needs:
       - "check-migrations"
       - "check-schema"
@@ -360,11 +363,7 @@ jobs:
       - "djhtml"
       - "djlint"
   tests-mysql-plus-coverage:
-    # Sticking with Python 3.13 rather than 3.14 here for now, because Django 5.2's test runner doesn't
-    # support parallel execution under 3.14's default multiprocessing start method. Relevant references:
-    # https://docs.python.org/3/library/multiprocessing.html#multiprocessing-start-methods
-    # https://code.djangoproject.com/ticket/36531
-    name: "Unit tests (MySQL and Python 3.13) plus test coverage reporting"
+    name: "Unit tests (MySQL and Python 3.14) plus test coverage reporting"
     runs-on: "ubuntu-24.04"
     env:
       INVOKE_NAUTOBOT_LOCAL: "True"
@@ -399,13 +398,9 @@ jobs:
         with:
           poetry-install-options: "--extras=mysql --extras=remote_storage"
           poetry-version: "2.1.4"
-          # Sticking with Python 3.13 rather than 3.14 here for now, because Django 5.2's test runner doesn't
-          # support parallel execution under 3.14's default multiprocessing start method. Relevant references:
-          # https://docs.python.org/3/library/multiprocessing.html#multiprocessing-start-methods
-          # https://code.djangoproject.com/ticket/36531
-          python-version: "3.13"
+          python-version: "3.14"
       - name: "Run unittest"
-        run: "poetry run invoke tests --failfast --no-keepdb --no-cache-test-fixtures --parallel --coverage"
+        run: "poetry run invoke tests --failfast --no-keepdb --no-cache-test-fixtures --no-color --parallel --coverage"
       - name: "Generate coverage comment"
         if: >
           contains(fromJson('["ltm-1.6","develop","next"]'), github.base_ref) &&
@@ -439,11 +434,7 @@ jobs:
       - "djhtml"
       - "djlint"
   # tests-doltsql:
-  #   # Sticking with Python 3.13 rather than 3.14 here for now, because Django 5.2's test runner doesn't
-  #   # support parallel execution under 3.14's default multiprocessing start method. Relevant references:
-  #   # https://docs.python.org/3/library/multiprocessing.html#multiprocessing-start-methods
-  #   # https://code.djangoproject.com/ticket/36531
-  #   name: "Unit tests (DoltSQL and Python 3.13)"
+  #   name: "Unit tests (DoltSQL and Python 3.14)"
   #   runs-on: "ubuntu-24.04"
   #   env:
   #     INVOKE_NAUTOBOT_LOCAL: "True"
@@ -475,13 +466,9 @@ jobs:
   #       with:
   #         poetry-install-options: "--extras mysql"
   #         poetry-version: "2.1.4"
-  #         # Sticking with Python 3.13 rather than 3.14 here for now, because Django 5.2's test runner doesn't
-  #         # support parallel execution under 3.14's default multiprocessing start method. Relevant references:
-  #         # https://docs.python.org/3/library/multiprocessing.html#multiprocessing-start-methods
-  #         # https://code.djangoproject.com/ticket/36531
-  #         python-version: "3.13"
+  #         python-version: "3.14"
   #     - name: "Run unittest"
-  #       run: "poetry run invoke tests --no-keepdb --no-cache-test-fixtures --no-parallel"
+  #       run: "poetry run invoke tests --no-keepdb --no-cache-test-fixtures --no-color --no-parallel"
   #   needs:
   #     - "check-migrations"
   #     - "check-schema"
@@ -591,7 +578,7 @@ jobs:
       NAUTOBOT_SELENIUM_URL: "http://localhost:4444/wd/hub"
     services:
       postgres:
-        image: "postgres:14-alpine"
+        image: "postgres:18-alpine"
         env:
           POSTGRES_USER: "nautobot"
           POSTGRES_PASSWORD: "decinablesprewad"
@@ -614,14 +601,10 @@ jobs:
         with:
           poetry-install-options: ""  # override default "--only dev"
           poetry-version: "2.1.4"
-          # Sticking with Python 3.13 rather than 3.14 here for now, because Django 5.2's test runner doesn't
-          # support parallel execution under 3.14's default multiprocessing start method. Relevant references:
-          # https://docs.python.org/3/library/multiprocessing.html#multiprocessing-start-methods
-          # https://code.djangoproject.com/ticket/36531
-          python-version: "3.13"
+          python-version: "3.14"
       - name: "Run Integration Tests"
         # If NAUTOBOT_SELENIUM_HOST is set to 'localhost' or '127.0.0.1' the connection does not work
-        run: "NAUTOBOT_SELENIUM_HOST=`hostname -f` poetry run invoke tests --tag integration --no-keepdb"
+        run: "NAUTOBOT_SELENIUM_HOST=`hostname -f` poetry run invoke tests --tag integration --no-keepdb --no-color"
     needs:
       - "check-migrations"
       - "check-schema"
@@ -634,6 +617,97 @@ jobs:
       - "ui-code-check"
       - "djhtml"
       - "djlint"
+  playwright-test:
+    runs-on: "ubuntu-24.04"
+    env:
+      NAUTOBOT_CONFIG: "/tmp/playwright_nautobot_config.py"
+      NAUTOBOT_DB_USER: "nautobot"
+      NAUTOBOT_DB_PASSWORD: "decinablesprewad"
+      NAUTOBOT_ALLOWED_HOSTS: "localhost 127.0.0.1"
+      NAUTOBOT_SECRET_KEY: "ci-playwright-only-0123456789abcdef0123456789"
+      NAUTOBOT_INSTALLATION_METRICS_ENABLED: "false"
+      NAUTOBOT_PLAYWRIGHT_API_TOKEN: "0123456789abcdef0123456789abcdef01234567"
+    services:
+      postgres:
+        image: "postgres:18-alpine"
+        env:
+          POSTGRES_USER: "nautobot"
+          POSTGRES_PASSWORD: "decinablesprewad"
+          POSTGRES_DB: "nautobot"
+        ports:
+          - "5432:5432"
+      redis:
+        image: "redis:6-alpine"
+        ports:
+          - "6379:6379"
+    steps:
+      - name: "Check out repository code"
+        uses: "actions/checkout@v4"
+      - name: "Setup environment"
+        uses: "networktocode/gh-action-setup-poetry-environment@v6"
+        with:
+          poetry-install-options: "--with playwright"  # all dependency groups plus the optional playwright group (action default is "--only dev")
+          poetry-version: "2.1.4"
+          python-version: "3.14"
+      - name: "Install Playwright browser"
+        run: "poetry run playwright install --with-deps chromium"
+      - name: "Initialize Nautobot config"
+        run: "poetry run nautobot-server init --disable-installation-metrics ${NAUTOBOT_CONFIG}"
+      - name: "Migrate and seed test data"
+        run: |
+          poetry run nautobot-server migrate --no-input
+          poetry run nautobot-server generate_test_data --flush --no-input --seed Nautobot
+      - name: "Create superuser and API token"
+        run: |
+          DJANGO_SUPERUSER_PASSWORD=admin poetry run nautobot-server createsuperuser \
+            --noinput --username admin --email admin@example.com
+          poetry run nautobot-server shell --command "from django.contrib.auth import get_user_model; from nautobot.users.models import Token; Token.objects.get_or_create(user=get_user_model().objects.get(username='admin'), key='${NAUTOBOT_PLAYWRIGHT_API_TOKEN}')"
+      - name: "Start Celery worker"
+        # Tests that click a job button (e.g. Refresh Members) need a worker to run the job.
+        run: |
+          nohup poetry run nautobot-server celery worker --loglevel INFO &> /tmp/nautobot-worker.log &
+          for _ in $(seq 1 30); do
+            poetry run nautobot-server celery inspect ping &> /dev/null && exit 0
+            sleep 2
+          done
+          echo "Celery worker did not come up"; tail -50 /tmp/nautobot-worker.log; exit 1
+      - name: "Start Nautobot server"
+        run: |
+          nohup poetry run nautobot-server runserver 8080 --noreload --insecure &> /tmp/nautobot-server.log &
+          for _ in $(seq 1 60); do
+            curl -sf -o /dev/null http://localhost:8080/login/ && exit 0
+            sleep 2
+          done
+          echo "Nautobot server did not come up"; tail -50 /tmp/nautobot-server.log; exit 1
+      - name: "Run Playwright tests"
+        # invoke playwright sets PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 and enables only the
+        # intended pytest plugins explicitly (-p playwright -p base_url).
+        run: "poetry run invoke playwright"
+      - name: "Server log on failure"
+        if: "failure()"
+        run: "tail -100 /tmp/nautobot-server.log"
+      - name: "Worker log on failure"
+        if: "failure()"
+        run: "tail -100 /tmp/nautobot-worker.log"
+      - name: "Upload Playwright traces and screenshots on failure"
+        if: "failure()"
+        uses: "actions/upload-artifact@v4"
+        with:
+          name: "playwright-failure-artifacts"
+          path: "test-results/"
+          if-no-files-found: "ignore"
+    needs:
+      - "check-migrations"
+      - "check-schema"
+      - "compress-images"
+      - "docs"
+      - "hadolint"
+      - "markdownlint"
+      - "ruff"
+      - "yamllint"
+      - "ui-code-check"
+      - "djhtml"
+      - "djlint"      
   changelog:
     if: ${{ (contains(fromJson('["develop","next"]'), github.base_ref)) || (startsWith(github.base_ref, 'ltm')) }}
     runs-on: "ubuntu-24.04"
@@ -735,6 +809,7 @@ jobs:
       - "integration-test"
       - "migration-tests-mysql"
       - "migration-tests-postgres"
+      - "playwright-test"
       - "pylint"
       - "tests-mysql-plus-coverage"
       - "tests-postgres"

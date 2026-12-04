@@ -65,6 +65,9 @@ from nautobot.extras.models import (
     ApprovalWorkflowStage,
     ApprovalWorkflowStageDefinition,
     ApprovalWorkflowStageResponse,
+    ArchivedJobLogEntry,
+    ArchivedJobResult,
+    ArchivedObjectChange,
     ComputedField,
     ConfigContext,
     ConfigContextSchema,
@@ -1063,6 +1066,23 @@ class ApprovalWorkflowStageTest(
 
 
 #
+# Archived log models
+#
+
+
+class ArchivedJobLogEntryTest(APIViewTestCases.GetObjectViewTestCase, APIViewTestCases.ListObjectsViewTestCase):
+    model = ArchivedJobLogEntry
+
+
+class ArchivedJobResultTest(APIViewTestCases.GetObjectViewTestCase, APIViewTestCases.ListObjectsViewTestCase):
+    model = ArchivedJobResult
+
+
+class ArchivedObjectChangeTest(APIViewTestCases.GetObjectViewTestCase, APIViewTestCases.ListObjectsViewTestCase):
+    model = ArchivedObjectChange
+
+
+#
 #  Computed Fields
 #
 
@@ -1328,6 +1348,57 @@ class ConfigContextSchemaTest(APIViewTestCases.APIViewTestCase):
         ConfigContextSchema.objects.create(
             name="Schema 3", data_schema={"type": "object", "properties": {"baz": {"type": "string"}}}
         )
+
+
+class ConditionPresetsTest(APITestCase):
+    """The catalog a client reads to build condition rows, for whichever action carries them."""
+
+    def setUp(self):
+        super().setUp()
+        self.url = reverse("extras-api:condition-preset-list")
+
+    def test_catalog_is_served(self):
+        """The catalog is a registry rather than a queryset, so it comes back as a plain list, in key order."""
+        response = self.client.get(self.url, **self.header)
+
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertIsInstance(response.data, list)
+        self.assertEqual(
+            [preset["preset"] for preset in response.data],
+            ["field_changed", "field_compare", "field_transition", "user_is"],
+        )
+
+    def test_catalog_describes_each_parameter(self):
+        """Without the parameter schema a client cannot tell what to fill in, or with what."""
+        response = self.client.get(self.url, **self.header)
+
+        field_compare = next(preset for preset in response.data if preset["preset"] == "field_compare")
+        self.assertEqual(
+            [parameter["name"] for parameter in field_compare["parameters"]],
+            ["field", "operator", "value"],
+        )
+        operator = field_compare["parameters"][1]
+        self.assertEqual(operator["kind"], "choice")
+        self.assertTrue(operator["required"])
+        self.assertIn("gt", [choice["value"] for choice in operator["choices"]])
+
+    def test_catalog_carries_a_worked_example_per_preset(self):
+        """The parameter schema says what goes in `values`; the example says what wraps it."""
+        response = self.client.get(self.url, **self.header)
+
+        for preset in response.data:
+            with self.subTest(preset=preset["preset"]):
+                self.assertEqual(preset["example"]["type"], "preset")
+                self.assertEqual(preset["example"]["preset"], preset["preset"])
+                self.assertEqual(
+                    set(preset["example"]["values"]),
+                    {parameter["name"] for parameter in preset["parameters"]},
+                )
+
+    def test_catalog_needs_only_authentication(self):
+        """It describes what this installation can do, not any object, so no model permission gates it."""
+        self.assertHttpStatus(self.client.get(self.url, **self.header), status.HTTP_200_OK)
+        self.assertHttpStatus(self.client.get(self.url), status.HTTP_403_FORBIDDEN)
 
 
 class ContentTypeTest(APITestCase):
@@ -3748,6 +3819,7 @@ class JobHookTest(APIViewTestCases.APIViewTestCase):
                 "type_delete": True,
                 "job": jhr_log.pk,
                 "enabled": False,
+                "conditions": [{"type": "expression", "source": "data.name", "negate": False}],
             },
             {
                 "name": "JobHook5",
@@ -3770,6 +3842,7 @@ class JobHookTest(APIViewTestCases.APIViewTestCase):
                 job=jhr_log,
                 type_create=True,
                 type_delete=True,
+                conditions=[{"type": "preset", "preset": "field_changed", "values": {"field": "model"}}],
             ),
             JobHook(
                 name="JobHook2",
@@ -3791,41 +3864,36 @@ class JobHookTest(APIViewTestCases.APIViewTestCase):
             job_hook.save()
             job_hook.content_types.set([obj_type])
 
-    def test_validate_post(self):
-        """POST a job hook with values that duplicate another job hook"""
+    def test_job_hooks_like_an_existing_job_hook_are_saved(self):
+        """`JobHook1` is on DCIM | device type, create and delete, `TestJobHookReceiverLog`."""
+        self.add_permissions("extras.add_jobhook", "extras.change_jobhook", "extras.view_job")
+        job_hook_receiver_log = Job.objects.get(job_class_name="TestJobHookReceiverLog")
+        cases = [
+            (
+                "different content type",
+                {"name": "JobHook7", "content_types": ["dcim.consoleport"], "type_create": True},
+            ),
+            (
+                "different action",
+                {"name": "JobHook8", "content_types": ["dcim.devicetype"], "type_update": True},
+            ),
+            (
+                "same content type, same job and a common action",
+                {"name": "JobHook9", "content_types": ["dcim.devicetype"], "type_delete": True},
+            ),
+        ]
+        for label, data in cases:
+            with self.subTest(label):
+                response = self.client.post(
+                    self._get_list_url(), {**data, "job": job_hook_receiver_log.pk}, format="json", **self.header
+                )
+                self.assertHttpStatus(response, status.HTTP_201_CREATED)
 
-        data = {
-            "name": "JobHook4",
-            "content_types": ["dcim.devicetype"],
-            "job": Job.objects.get(job_class_name="TestJobHookReceiverLog").pk,
-            "type_create": False,
-            "type_delete": True,
-        }
-
-        self.add_permissions("extras.add_jobhook", "extras.view_job")
-        response = self.client.post(self._get_list_url(), data, format="json", **self.header)
-        self.assertContains(
-            response,
-            "A job hook already exists for delete on DCIM | device type to job TestJobHookReceiverLog",
-            status_code=400,
-        )
-
-    def test_validate_patch(self):
-        """PATCH an existing job hook with values that duplicate another job hook"""
-
-        data = {
-            "job": Job.objects.get(job_class_name="TestJobHookReceiverLog").pk,
-            "type_delete": True,
-        }
-
-        self.add_permissions("extras.change_jobhook", "extras.view_job")
-        job_hook2 = JobHook.objects.get(name="JobHook2")
-        response = self.client.patch(self._get_detail_url(job_hook2), data, format="json", **self.header)
-        self.assertContains(
-            response,
-            "A job hook already exists for delete on DCIM | device type to job TestJobHookReceiverLog",
-            status_code=400,
-        )
+        with self.subTest("PATCH to the same job and a common action"):
+            job_hook2 = JobHook.objects.get(name="JobHook2")
+            data = {"job": job_hook_receiver_log.pk}
+            response = self.client.patch(self._get_detail_url(job_hook2), data, format="json", **self.header)
+            self.assertHttpStatus(response, status.HTTP_200_OK)
 
 
 class JobButtonTest(APIViewTestCases.APIViewTestCase):
@@ -6733,6 +6801,7 @@ class WebhookTest(APIViewTestCases.APIViewTestCase):
             "http_method": "POST",
             "http_content_type": "application/json",
             "ssl_verification": True,
+            "conditions": [{"type": "expression", "source": "data.name", "negate": False}],
         },
         {
             "content_types": ["dcim.consoleport"],
@@ -6765,6 +6834,7 @@ class WebhookTest(APIViewTestCases.APIViewTestCase):
                 http_method="POST",
                 http_content_type="application/json",
                 ssl_verification=True,
+                conditions=[{"type": "preset", "preset": "field_changed", "values": {"field": "model"}}],
             ),
             Webhook(
                 name="api-test-2",
@@ -6790,100 +6860,165 @@ class WebhookTest(APIViewTestCases.APIViewTestCase):
             webhook.save()
             webhook.content_types.set([obj_type])
 
-    def test_create_webhooks_with_diff_content_type_same_url_same_action(self):
-        """
-        Create a new webhook with diffrent content_types, same url and same action with a webhook that exists
+    conditions = [
+        {
+            "type": "preset",
+            "preset": "field_compare",
+            "values": {"field": "display", "operator": "contains", "value": "console"},
+            "negate": False,
+        },
+        {"type": "expression", "source": "data.name", "negate": True},
+    ]
 
-        Example:
-            Webhook 1: DCIM | device type, create, http://localhost
-            Webhook 2: DCIM | console port, create, http://localhost
-        """
+    def _webhook_data(self, name, **kwargs):
+        """A creation payload shaped like `create_data`, with a name and URL of its own."""
+        return {
+            **self.create_data[0],
+            "name": name,
+            "payload_url": f"http://example.com/{name}",
+            "conditions": [],
+            **kwargs,
+        }
+
+    def test_create_with_conditions(self):
+        """`conditions` is writable, and is returned and stored exactly as it was sent."""
         self.add_permissions("extras.add_webhook")
-
-        data = (
-            {
-                "content_types": ["dcim.consoleport"],
-                "name": "api-test-7",
-                "type_create": self.webhooks[0].type_create,
-                "payload_url": self.webhooks[0].payload_url,
-                "http_method": self.webhooks[0].http_method,
-                "http_content_type": self.webhooks[0].http_content_type,
-                "ssl_verification": self.webhooks[0].ssl_verification,
-            },
+        response = self.client.post(
+            self._get_list_url(),
+            self._webhook_data("api-test-conditions", conditions=self.conditions),
+            format="json",
+            **self.header,
         )
-
-        response = self.client.post(self._get_list_url(), data, format="json", **self.header)
         self.assertHttpStatus(response, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["conditions"], self.conditions)
+        self.assertEqual(Webhook.objects.get(name="api-test-conditions").conditions, self.conditions)
 
-    def test_create_webhooks_with_same_content_type_same_url_diff_action(self):
-        """
-        Create a new webhook with same content_types, same url and diff action with a webhook that exists
-
-        Example:
-            Webhook 1: DCIM | device type, create, http://localhost
-            Webhook 2: DCIM | device type, delete, http://localhost
-        """
+    def test_create_without_conditions_stores_an_empty_list(self):
+        """Leaving the field out means the webhook fires on every change of its object types."""
         self.add_permissions("extras.add_webhook")
-
-        data = (
-            {
-                "content_types": ["dcim.devicetype"],
-                "name": "api-test-7",
-                "type_update": True,
-                "payload_url": self.webhooks[0].payload_url,
-                "http_method": self.webhooks[0].http_method,
-                "http_content_type": self.webhooks[0].http_content_type,
-                "ssl_verification": self.webhooks[0].ssl_verification,
-            },
+        response = self.client.post(
+            self._get_list_url(),
+            self._webhook_data("api-test-no-conditions"),
+            format="json",
+            **self.header,
         )
-
-        response = self.client.post(self._get_list_url(), data, format="json", **self.header)
         self.assertHttpStatus(response, status.HTTP_201_CREATED)
+        self.assertEqual(Webhook.objects.get(name="api-test-no-conditions").conditions, [])
 
-    def test_create_webhooks_with_same_content_type_same_url_common_action(self):
-        """
-        Create a new webhook with same content_types, same url and common action with a webhook that exists
-
-        Example:
-            Webhook 1: DCIM | device type, create, http://localhost
-            Webhook 2: DCIM | device type, create, update, http://localhost
-        """
+    def test_create_with_a_bad_condition_is_refused_and_the_error_points_at_the_row(self):
         self.add_permissions("extras.add_webhook")
-
-        data = (
-            {
-                "content_types": ["dcim.devicetype"],
-                "name": "api-test-7",
-                "type_create": self.webhooks[0].type_create,
-                "type_update": True,
-                "payload_url": self.webhooks[0].payload_url,
-                "http_method": self.webhooks[0].http_method,
-                "http_content_type": self.webhooks[0].http_content_type,
-                "ssl_verification": self.webhooks[0].ssl_verification,
-            },
+        conditions = [self.conditions[0], {"type": "preset", "preset": "no_such_preset"}]
+        response = self.client.post(
+            self._get_list_url(),
+            self._webhook_data("api-test-bad-condition", conditions=conditions),
+            format="json",
+            **self.header,
         )
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("Condition 2: ", str(response.data["conditions"][0]))
+        self.assertIn("no_such_preset", str(response.data["conditions"][0]))
+        self.assertFalse(Webhook.objects.filter(name="api-test-bad-condition").exists())
 
-        response = self.client.post(self._get_list_url(), data, format="json", **self.header)
+    def test_create_with_a_field_not_offered_is_refused(self):
+        """The editor would show that field as `—`, so the API refuses it as the form does."""
+        self.add_permissions("extras.add_webhook")
+        conditions = [{"type": "preset", "preset": "field_changed", "values": {"field": "mtu"}, "negate": False}]
+        response = self.client.post(
+            self._get_list_url(),
+            self._webhook_data("api-test-field-not-offered", conditions=conditions),
+            format="json",
+            **self.header,
+        )
         self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
         self.assertEqual(
-            response.data[0]["type_create"][0],
-            "A webhook already exists for create on DCIM | device type to URL http://example.com/test1",
+            [str(message) for message in response.data["conditions"]],
+            [
+                "Condition 1: Preset `field_changed`. "
+                "Parameter `field` names `mtu`, "
+                "which is not a field that can be referenced in a condition for the chosen content types."
+            ],
         )
 
-    def test_patch_webhooks_with_same_content_type_same_url_common_action(self):
+    def test_patching_content_types_alone_checks_the_stored_conditions(self):
+        """Without `conditions` in the request, the stored ones are checked against the new content types."""
         self.add_permissions("extras.change_webhook")
+        webhook = self.webhooks[0]
+        webhook.conditions = [
+            {"type": "preset", "preset": "field_changed", "values": {"field": "model"}, "negate": False}
+        ]
+        webhook.save()
 
-        self.webhooks[2].payload_url = self.webhooks[1].payload_url
-        self.webhooks[2].save()
-
-        data = {"type_update": True}
-
-        response = self.client.patch(self._get_detail_url(self.webhooks[2]), data, format="json", **self.header)
-        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(
-            response.data["type_update"][0],
-            f"A webhook already exists for update on DCIM | device type to URL {self.webhooks[1].payload_url}",
+        response = self.client.patch(
+            self._get_detail_url(webhook), {"content_types": ["dcim.consoleport"]}, format="json", **self.header
         )
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        self.assertIn(
+            "names `model`, which is not a field that can be referenced in a condition for the chosen content types",
+            str(response.data["conditions"]),
+        )
+
+    def test_patching_any_field_checks_the_stored_conditions(self):
+        """A partial update without the conditions is still refused while they cannot be referenced, as in the form."""
+        self.add_permissions("extras.change_webhook")
+        webhook = self.webhooks[0]
+        webhook.conditions = [
+            {"type": "preset", "preset": "field_changed", "values": {"field": "mtu"}, "negate": False}
+        ]
+        webhook.save()
+
+        response = self.client.patch(self._get_detail_url(webhook), {"enabled": False}, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("names `mtu`", str(response.data["conditions"]))
+        webhook.refresh_from_db()
+        self.assertTrue(webhook.enabled)
+
+    def test_patching_another_field_leaves_conditions_alone(self):
+        """A PATCH that never mentions `conditions` must not clear what is already stored."""
+        self.add_permissions("extras.change_webhook")
+        webhook = self.webhooks[0]
+        webhook.conditions = self.conditions
+        webhook.save()
+
+        response = self.client.patch(self._get_detail_url(webhook), {"enabled": False}, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        webhook.refresh_from_db()
+        self.assertEqual(webhook.conditions, self.conditions)
+
+    def test_webhooks_like_an_existing_webhook_are_saved(self):
+        """`api-test-1` is on DCIM | device type, create, http://example.com/test1."""
+        self.add_permissions("extras.add_webhook", "extras.change_webhook")
+        existing_webhook = self.webhooks[0]
+        request_settings = {
+            "payload_url": existing_webhook.payload_url,
+            "http_method": existing_webhook.http_method,
+            "http_content_type": existing_webhook.http_content_type,
+            "ssl_verification": existing_webhook.ssl_verification,
+        }
+        cases = [
+            (
+                "different content type",
+                {"name": "api-test-7", "content_types": ["dcim.consoleport"], "type_create": True},
+            ),
+            (
+                "different action",
+                {"name": "api-test-8", "content_types": ["dcim.devicetype"], "type_update": True},
+            ),
+            (
+                "same content type, same URL and a common action",
+                {"name": "api-test-9", "content_types": ["dcim.devicetype"], "type_create": True, "type_update": True},
+            ),
+        ]
+        for label, data in cases:
+            with self.subTest(label):
+                response = self.client.post(
+                    self._get_list_url(), {**request_settings, **data}, format="json", **self.header
+                )
+                self.assertHttpStatus(response, status.HTTP_201_CREATED)
+
+        with self.subTest("PATCH to the same URL and a common action"):
+            data = {"payload_url": existing_webhook.payload_url, "type_create": True}
+            response = self.client.patch(self._get_detail_url(self.webhooks[1]), data, format="json", **self.header)
+            self.assertHttpStatus(response, status.HTTP_200_OK)
 
     def test_patch_webhooks(self):
         self.add_permissions("extras.change_webhook")
@@ -6909,45 +7044,6 @@ class WebhookTest(APIViewTestCases.APIViewTestCase):
         data = {"payload_url": "http://example.com/test4"}
         response = self.client.patch(self._get_detail_url(self.webhooks[2]), data, format="json", **self.header)
         self.assertHttpStatus(response, status.HTTP_200_OK)
-
-    def test_invalid_webhooks_patch(self):
-        self.add_permissions("extras.change_webhook")
-
-        # Test patch payload_url with conflicts
-        instance_1 = Webhook.objects.create(
-            name="api-test-4",
-            type_update=True,
-            payload_url="http://example.com/test4",
-            http_method="POST",
-            http_content_type="application/json",
-            ssl_verification=True,
-        )
-        instance_1.content_types.set([ContentType.objects.get_for_model(DeviceType)])
-
-        data = {"payload_url": "http://example.com/test2"}
-        response = self.client.patch(self._get_detail_url(instance_1), data, format="json", **self.header)
-        self.assertEqual(
-            response.data["type_update"][0],
-            "A webhook already exists for update on DCIM | device type to URL http://example.com/test2",
-        )
-
-        # Test patch content_types with conflicts
-        instance_2 = Webhook.objects.create(
-            name="api-test-5",
-            type_create=True,
-            payload_url="http://example.com/test1",
-            http_method="POST",
-            http_content_type="application/json",
-            ssl_verification=True,
-        )
-        instance_2.content_types.set([ContentType.objects.get_for_model(Device)])
-
-        data = {"content_types": ["dcim.devicetype"]}
-        response = self.client.patch(self._get_detail_url(instance_2), data, format="json", **self.header)
-        self.assertEqual(
-            response.data["type_create"][0],
-            "A webhook already exists for create on DCIM | device type to URL http://example.com/test1",
-        )
 
 
 class RoleTest(APIViewTestCases.APIViewTestCase):

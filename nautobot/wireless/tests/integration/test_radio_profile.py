@@ -1,38 +1,30 @@
-from django.urls import reverse
+"""Radio profile bulk edit: select a row on the list and submit the bulk edit job."""
 
-from nautobot.core.testing.integration import SeleniumTestCase
-from nautobot.extras.models import JobResult
+import pytest
+
+from nautobot.wireless.tests.integration.pages.radio_profiles_page import RadioProfilesPage
 
 
-class RadioProfileTestCase(SeleniumTestCase):
-    """
-    Perform set of Radio Profile tests using Selenium.
-    """
+class RadioProfileTestCase:
+    """Bulk edit of radio profiles from the list view."""
 
-    def test_radio_profile_bulk_edit(self):
-        """
-        This test goes through the process of creating a radio profile and performing bulk edit.
-        """
-        self.login_as_superuser()
+    @pytest.mark.behavioral
+    def test_radio_profile_bulk_edit(self, auth_page, base_url, wait_for_job_result, created_radio_profile):
+        """Bulk editing the selected radio profile runs a Bulk Edit Objects job that succeeds."""
+        radio_profiles = RadioProfilesPage(auth_page, base_url)
+        radio_profiles.navigate(q=created_radio_profile["name"])
+        radio_profiles.expect_row_count(1)
 
-        # Create a radio profile
-        self.click_navbar_entry("Wireless", "Radio Profiles")
-        self.assertEqual(self.browser.url, self.live_server_url + reverse("wireless:radioprofile_list"))
-        self.click_list_view_add_button()
-        self.assertEqual(self.browser.url, self.live_server_url + reverse("wireless:radioprofile_add"))
-        self.fill_input("name", "Test Radio Profile 1")
-        self.browser.find_by_xpath("//select[@id='id_regulatory_domain']/option[@value='PL']").click()
-        self.click_edit_form_create_button()
+        radio_profiles.select_row(created_radio_profile["name"])
+        radio_profiles.click_edit_selected()
 
-        # Test bulk edit
-        self.click_navbar_entry("Wireless", "Radio Profiles")
-        self.assertEqual(self.browser.url, self.live_server_url + reverse("wireless:radioprofile_list"))
-        self.browser.find_by_xpath("//input[@name='pk']").click()
-        bulk_edit_url = reverse("wireless:radioprofile_bulk_edit")
-        self.browser.find_by_xpath(f"//button[starts-with(@formaction, '{bulk_edit_url}')]").click()
-
+        radio_profiles.expect_bulk_edit_count(1)
+        assert radio_profiles.get_bulk_edit_pks() == [created_radio_profile["id"]], (
+            "The bulk edit form should list the id of the selected row"
+        )
         # Submit bulk edit form without any changes
-        self.browser.find_by_xpath("//button[@name='_apply']", wait_time=5).click()
+        job_result = wait_for_job_result(radio_profiles.apply_bulk_edit())
 
-        job_result = JobResult.objects.filter(name="Bulk Edit Objects").first()
-        self.assertEqual(self.browser.url, self.live_server_url + reverse("extras:jobresult", args=[job_result.pk]))
+        assert job_result["name"] == "Bulk Edit Objects", f"Apply redirected to a {job_result['name']!r} job result"
+        status = job_result["status"]["value"]
+        assert status == "SUCCESS", f"The Bulk Edit Objects job ended as {status}"

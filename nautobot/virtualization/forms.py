@@ -23,6 +23,7 @@ from nautobot.dcim.form_mixins import (
     LocatableModelBulkEditFormMixin,
     LocatableModelFilterFormMixin,
     LocatableModelFormMixin,
+    UnassignedPrimaryIPFormMixin,
 )
 from nautobot.dcim.forms import INTERFACE_MODE_HELP_TEXT, InterfaceCommonForm
 from nautobot.dcim.models import Device, Platform, SoftwareImageFile, SoftwareVersion
@@ -194,7 +195,7 @@ class ClusterFilterForm(NautobotFilterForm, LocatableModelFilterFormMixin, Tenan
 #
 
 
-class VirtualMachineForm(NautobotModelForm, TenancyForm, LocalContextModelForm):
+class VirtualMachineForm(UnassignedPrimaryIPFormMixin, NautobotModelForm, TenancyForm, LocalContextModelForm):
     cluster_group = DynamicModelChoiceField(
         queryset=ClusterGroup.objects.all(),
         required=False,
@@ -267,7 +268,7 @@ class VirtualMachineForm(NautobotModelForm, TenancyForm, LocalContextModelForm):
 
             # Compile list of choices for primary IPv4 and IPv6 addresses
             for ip_version in [4, 6]:
-                ip_choices = [(None, "---------")]
+                ip_choices = [(None, "—")]
 
                 # Collect interface IPs
                 if interface_ip_assignments:
