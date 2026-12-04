@@ -229,12 +229,10 @@ class ArchivedJobResult(ArchivedLogModel, CustomFieldModel):
     # Indexed like the `JobResult.job_model_id`, for listing a job's archived results.
     job_model_id = models.UUIDField(blank=True, null=True, db_index=True)
     name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, db_index=True)
-    # Indexed to match `JobResult.task_name`. Not a filterset field, so this serves ad hoc lookups of a
-    # Celery task's archived results rather than any UI or API query.
+    # Not indexed, as only live `JobResult` records are looked up by `task_name` during job execution.
     task_name = models.CharField(  # noqa: DJ001  # matches the live column, which is nullable
         max_length=CHARFIELD_MAX_LENGTH,
         null=True,
-        db_index=True,
         help_text="Registered name of the Celery task for this job. Internal use only.",
     )
     date_created = models.DateTimeField(db_index=True)
