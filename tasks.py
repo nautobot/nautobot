@@ -458,7 +458,7 @@ def dump_service_ports_to_disk(context):
     """
     service_ports = {}
 
-    for attempt in range(4):  # pylint: disable=unused-variable
+    for _attempt in range(4):  # pylint: disable=unused-variable
         result = docker_compose(context, "ps --format json", hide=True)
 
         for line in result.stdout.splitlines():
@@ -916,7 +916,7 @@ def task_navigate_to_service_port(context, service: str, internal_port: str, pro
     """Navigate to the default system application for a specified uri."""
     nautobot_raw_uri = docker_compose(context, f"port {service} {internal_port}").stdout.rstrip()
     # nautobot_raw_uri = docker_compose(context, "port nautobot 8080", hide=True).stdout.rstrip()
-    nautobot_url = f"{proto}://{creds}{nautobot_raw_uri}".replace("0.0.0.0", "127.0.0.1")  # noqa: S104
+    nautobot_url = f"{proto}://{creds}{nautobot_raw_uri}".replace("0.0.0.0", "127.0.0.1")  # ruff: ignore[hardcoded-bind-all-interfaces]
 
     if platform.system().lower() == "darwin":
         open_cmd = "open"
@@ -1045,8 +1045,8 @@ def compress_images(context, path=None, fix=False):
     """Check whether included images are well-optimized, and optionally compress them if desirable."""
     try:
         from PIL import Image
-    except ImportError:
-        raise Exit("Pillow (PIL) must be installed, perhaps you need to use 'poetry run invoke'?")
+    except ImportError as err:
+        raise Exit("Pillow (PIL) must be installed, perhaps you need to use 'poetry run invoke'?") from err
 
     if not path:
         path = ["nautobot", "examples"]

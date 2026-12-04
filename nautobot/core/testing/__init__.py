@@ -158,10 +158,10 @@ def get_job_class_and_model(module, name, source="local"):
     job_class = get_job(f"{module}.{name}")
     try:
         job_model = Job.objects.get(module_name=module, job_class_name=name)
-    except Job.DoesNotExist:
+    except Job.DoesNotExist as err:
         raise RuntimeError(
             f"Job database record for {module}.{name} not found. Known jobs are: {list(Job.objects.all())}"
-        )
+        ) from err
     job_model.enabled = True
     job_model.validated_save()
     return JobClassInfo(job_class, job_model)

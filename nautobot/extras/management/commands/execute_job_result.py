@@ -71,8 +71,8 @@ class Command(BaseCommand):
         job_result_id = options["job_result"]
         try:
             job_result = JobResult.objects.get(pk=job_result_id)
-        except JobResult.DoesNotExist:
-            raise CommandError(f"Job result with pk {job_result_id} not found.")
+        except JobResult.DoesNotExist as err:
+            raise CommandError(f"Job result with pk {job_result_id} not found.") from err
         job_user = job_result.user
         job_model = job_result.job_model
         job_class_path = job_model.class_path

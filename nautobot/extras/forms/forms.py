@@ -1954,7 +1954,7 @@ class JobScheduleForm(BootstrapMixin, forms.Form):
                 try:
                     ScheduledJob.get_crontab(cleaned_data.get("_recurrence_custom_time"))
                 except Exception as e:
-                    raise ValidationError({"_recurrence_custom_time": e})
+                    raise ValidationError({"_recurrence_custom_time": e}) from e
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

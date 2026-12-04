@@ -230,12 +230,12 @@ class ComputedField(
         try:
             validate_jinja2(self.template)
         except TemplateSyntaxError as exc:
-            raise ValidationError({"template": f"Template syntax error on line {exc.lineno}: {exc.message}"})
+            raise ValidationError({"template": f"Template syntax error on line {exc.lineno}: {exc.message}"}) from exc
         except TemplateError as exc:
-            raise ValidationError({"template": f"Template error: {exc}"})
+            raise ValidationError({"template": f"Template error: {exc}"}) from exc
         except Exception as exc:
             # System-level exceptions (very rare) - memory, recursion, encoding issues
-            raise ValidationError(f"Template validation failed: {exc}")
+            raise ValidationError(f"Template validation failed: {exc}") from exc
 
 
 class CustomFieldModel(models.Model):
@@ -361,7 +361,7 @@ class CustomFieldModel(models.Model):
                     value,
                 )
             except ValidationError as e:
-                raise ValidationError(f"Invalid value for custom field '{field_key}': {e.message}")
+                raise ValidationError(f"Invalid value for custom field '{field_key}': {e.message}") from e
 
         # Check for missing values, erroring on required ones and populating non-required ones automatically
         for cf in custom_fields.values():
@@ -805,7 +805,7 @@ class CustomField(
             try:
                 self.default = self.validate(self.default)
             except ValidationError as err:
-                raise ValidationError({"default": f'Invalid default value "{self.default}": {err.message}'})
+                raise ValidationError({"default": f'Invalid default value "{self.default}": {err.message}'}) from err
 
         # Minimum/maximum values can be set only for fields that support them
         if self.validation_minimum is not None and self.type not in CustomFieldTypeChoices.MIN_MAX_TYPES:
@@ -1013,8 +1013,8 @@ class CustomField(
             elif self.type == CustomFieldTypeChoices.TYPE_INTEGER:
                 try:
                     value = int(value)
-                except ValueError:
-                    raise ValidationError("Value must be an integer.")
+                except ValueError as err:
+                    raise ValidationError("Value must be an integer.") from err
                 if self.validation_minimum is not None and value < self.validation_minimum:
                     raise ValidationError(f"Value must be at least {self.validation_minimum}")
                 if self.validation_maximum is not None and value > self.validation_maximum:
@@ -1032,16 +1032,16 @@ class CustomField(
                 if not isinstance(value, date):
                     try:
                         datetime.strptime(value, "%Y-%m-%d")
-                    except ValueError:
-                        raise ValidationError("Date values must be in the format YYYY-MM-DD.")
+                    except ValueError as err:
+                        raise ValidationError("Date values must be in the format YYYY-MM-DD.") from err
 
             # Validate datetime
             elif self.type == CustomFieldTypeChoices.TYPE_DATETIME:
                 if not isinstance(value, datetime):
                     try:
                         value = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-                    except ValueError:
-                        raise ValidationError("DateTime values must be in ISO 8601 format.")
+                    except ValueError as err:
+                        raise ValidationError("DateTime values must be in ISO 8601 format.") from err
                 if value.tzinfo:
                     value = value.astimezone(datetime_timezone.utc)
                 else:

@@ -452,7 +452,10 @@ extend-exclude = [
 ]
 
 [tool.ruff.lint]
+preview = true
+explicit-preview-rules = true
 select = [
+    "B",  # flake8-bugbear
     "DJ",  # flake8-django
     "E",  # pycodestyle
     "F",  # pyflakes
@@ -462,19 +465,28 @@ select = [
     "RUF",  # ruff itself
     "S",  # flake8-bandit
     "W",  # pycodestyle
+    # Preview rules
+    "noqa-comments",
+    "rule-codes-in-selectors",
+    "rule-codes-in-suppression-comments",
 ]
 ignore = [
-    "E501",  # pycodestyle: line-too-long
-    "PIE808",  # unnecessary-range-start
-    "RUF003",  # ambiguous-unicode-character-comment - see https://github.com/astral-sh/ruff/issues/23886
-    "RUF012",  # mutable-class-default - see https://github.com/astral-sh/ruff/issues/5243
+    "line-too-long",
+    "unnecessary-range-start",
+    "ambiguous-unicode-character-comment",  # see https://github.com/astral-sh/ruff/issues/23886
+    "mutable-class-default",  # see https://github.com/astral-sh/ruff/issues/5243
 ]
 
 [tool.ruff.lint.per-file-ignores]
 # Playwright tests and fixtures run under pytest, where bare `assert` is the
 # assertion idiom (there is no self.assertEqual outside unittest test cases).
-"nautobot/playwright/**" = ["S101"]
-"nautobot/*/tests/integration/**" = ["S101"]
+"nautobot/playwright/**" = ["assert"]
+"nautobot/*/tests/integration/**" = ["assert"]
+"nautobot/*/tests/**" = [
+    "hardcoded-password-func-arg",
+    "hardcoded-password-string",
+    "suspicious-non-cryptographic-random-usage",
+]
 
 [tool.ruff.lint.isort]
 combine-as-imports = true
