@@ -496,7 +496,7 @@ class PrefixFilterForm(
         to_field_name="name",
         required=False,
         null_option="None",
-        query_params={"content_type": VLAN._meta.label_lower},
+        query_params={"content_type": Prefix._meta.label_lower},
     )
     type = forms.MultipleChoiceField(
         required=False,
