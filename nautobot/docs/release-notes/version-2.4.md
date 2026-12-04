@@ -281,6 +281,21 @@ As Python 3.8 has reached end-of-life, Nautobot 2.4 requires a minimum of Python
 <!-- pyml disable-num-lines 2 blanks-around-headers -->
 <!-- towncrier release notes start -->
 
+## v2.4.48 (2026-12-02)
+
+### Security in v2.4.48
+
+- [#9881](https://github.com/nautobot/nautobot/issues/9881) - Updated dependency `netutils` to `^1.19.3` to mitigate GHSA-pmc7-66pj-9r9q.
+
+### Changed in v2.4.48
+
+- [#9891](https://github.com/nautobot/nautobot/issues/9891) - Updated marketplace manifest to the latest version used in the 3.2 train, including upcoming and released apps: Ansible Automation, Device Discovery, Reports, Tools, Lifecycle Planner, Custom Dashboards, Automated Topology, SSoT Enterprise, Agentic Governance, NautobotAI.
+- [#9891](https://github.com/nautobot/nautobot/issues/9891) - Updated marketplace template to show NTC License message for Professional/Enterprise apps.
+
+### Fixed in v2.4.48
+
+- [#9848](https://github.com/nautobot/nautobot/issues/9848) - Fixed `run_job_for_testing()` and `create_job_result_and_run_job()` failing to run a job when a test passes a queryset for a `MultiObjectVar` or a model instance for an `ObjectVar`.
+
 ## v2.4.47 (2026-11-23)
 
 ### Security in v2.4.47
