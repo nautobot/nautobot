@@ -45,7 +45,7 @@ Continous UI improvements include:
 
 #### Change Log and Job Result Archiving
 
-The new "Archive Old Records" system Job finds change records and Job results that are older than a given number of days. It moves them, together with the Job results' log and console entries, out of the main tables and into separate archive tables, which are designed so they can later be moved to a separate database. Archiving keeps the main tables small and fast while preserving the full history for audits. Archived records have their own views, APIs, and permissions.
+The new "Archive Old Records" system Job finds change records and Job results that are older than a given number of days. It moves them, together with the Job results' log and console entries, out of the main tables and into separate archive tables, which are designed so they can later be moved to a separate database. [Archiving](../user-guide/platform-functionality/log-archival.md) keeps the main tables small and fast while preserving the full history for audits. Archived records have their own views, APIs, and permissions.
 
 #### REST API Rate Limiting
 
