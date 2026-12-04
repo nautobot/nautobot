@@ -76,8 +76,8 @@ class DeviceBulkEditNullifyTestCase:
     def test_set_null_hides_dropdown_field(self, device_bulk_edit_form):
         """Checking a dropdown field's Set null box hides its Select2 widget."""
         # Platform is a nullable dropdown, shown as a Select2 widget.
-        device_bulk_edit_form.expect_bulk_edit_dropdown("platform")
+        device_bulk_edit_form.expect_select2_field("platform")
 
         device_bulk_edit_form.set_null("platform")
 
-        device_bulk_edit_form.expect_no_bulk_edit_dropdown("platform")
+        device_bulk_edit_form.expect_no_select2_field("platform")

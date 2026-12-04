@@ -1,8 +1,8 @@
 """Shared page object for the bulk delete confirmation page.
 
 Delete Selected and Delete All open this page from any list view, at the list's path
-plus `delete/`. The page has no URL of its own to open directly, because it needs the
-selection that the list posts to it.
+plus `delete/`. The page shows the selection that the list posts to it, so a test opens
+it from the list and not by URL.
 """
 
 from playwright.sync_api import expect

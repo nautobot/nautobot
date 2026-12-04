@@ -172,6 +172,18 @@ class BasePage:
         option.wait_for(state="visible", timeout=10_000)
         option.click()
 
+    def _select2_field(self, field_name):
+        """Return the Select2 widget that a form renders for the dropdown field *field_name*."""
+        return self.page.locator(f"select#id_{field_name} + span.select2-container")
+
+    def expect_select2_field(self, field_name):
+        """Assert (auto-retrying) that the Select2 widget for the dropdown field *field_name* is shown."""
+        expect(self._select2_field(field_name)).to_be_visible()
+
+    def expect_no_select2_field(self, field_name):
+        """Assert (auto-retrying) that the Select2 widget for the dropdown field *field_name* is hidden."""
+        expect(self._select2_field(field_name)).to_be_hidden()
+
     # -------------------------------------------------------------------------
     # Favorites
     # -------------------------------------------------------------------------

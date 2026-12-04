@@ -21,7 +21,7 @@ A page object extends one of the base classes in `nautobot.playwright`:
 
 | Base class | Use it for | Set in the subclass |
 |---|---|---|
-| `ListPage` (`nautobot.playwright.list_page`) | a list view: rows, columns, the filter drawer, table configuration, bulk selection and bulk edit | `LIST_PATH` |
+| `ListPage` (`nautobot.playwright.list_page`) | a list view: rows, columns, the filter drawer, table configuration, bulk selection, and the buttons that open `BulkEditPage` and `BulkDeletePage` | `LIST_PATH` |
 | `DetailPage` (`nautobot.playwright.detail_page`) | an object detail view: the heading, the Edit button, tabs and panels | `DETAIL_PATH`, `VERBOSE_NAME` |
 | `ObjectFormPage` (`nautobot.playwright.object_form_page`) | an add or edit form: text fields, related-object pickers, submit and field errors | `ADD_PATH` |
 | `BasePage` (`nautobot.playwright.base_page`) | any other page | nothing |

@@ -79,12 +79,13 @@ class BulkOperationsTestCase:
         return self.list_page_class.LIST_PATH
 
     @pytest.fixture(autouse=True)
-    def _setup(self, auth_page, base_url, create_object, status_for, api_count):
+    def _setup(self, auth_page, base_url, create_object, status_for, api_count, wait_for_job_result):
         """Create this test's records, check their counts, and open the list view searched for them."""
         self.prefix = unique_name()
         self.endpoint = self.list_path.lstrip("/")
         self.filter_by = {field: value.format(prefix=self.prefix) for field, value in self.model_filter_by.items()}
         self.api_count = api_count
+        self.wait_for_job_result = wait_for_job_result
 
         self.setup_items(create_object, status_for, self.prefix)
         self.expected_counts = dict(self.model_expected_counts)
@@ -120,16 +121,20 @@ class BulkOperationsTestCase:
         self.list_page.apply_filters()
 
     def edit_and_apply(self):
-        """Fill in model_edit_data on the bulk edit form, submit it, and wait for the job to complete."""
+        """Fill in model_edit_data on the bulk edit form, submit it, and wait for the job to finish."""
         for field_name, field_value in self.model_edit_data.items():
             self.bulk_edit_page.fill_input(field_name, field_value)
-        self.bulk_edit_page.apply_bulk_edit()
+        job_result = self.wait_for_job_result(self.bulk_edit_page.apply_bulk_edit())
+        status = job_result["status"]["value"]
+        assert status == "SUCCESS", f"The bulk edit job ended as {status}"
         self.job_result_page.expect_job_description("Bulk edit objects.")
         self.job_result_page.expect_status("Completed")
 
     def confirm_delete(self):
-        """Confirm the bulk delete and wait for the job to complete."""
-        self.bulk_delete_page.confirm_bulk_delete()
+        """Confirm the bulk delete and wait for the job to finish."""
+        job_result = self.wait_for_job_result(self.bulk_delete_page.confirm_bulk_delete())
+        status = job_result["status"]["value"]
+        assert status == "SUCCESS", f"The bulk delete job ended as {status}"
         self.job_result_page.expect_job_description("Bulk delete objects.")
         self.job_result_page.expect_status("Completed")
 
