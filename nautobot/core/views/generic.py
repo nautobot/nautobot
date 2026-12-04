@@ -45,6 +45,7 @@ from nautobot.core.utils.config import get_settings_or_config
 from nautobot.core.utils.lookup import get_route_for_model
 from nautobot.core.utils.permissions import get_permission_for_model
 from nautobot.core.utils.requests import (
+    convert_dict_to_querydict,
     convert_querydict_to_dict,
     convert_querydict_to_factory_formset_acceptable_querydict,
     get_filterable_params_from_filter_params,
@@ -71,7 +72,7 @@ from nautobot.core.views.utils import (
     prepare_cloned_fields,
     view_changes_not_saved,
 )
-from nautobot.extras.models import ExportTemplate, SavedView, UserSavedViewAssociation
+from nautobot.extras.models import SavedView, UserSavedViewAssociation
 from nautobot.extras.utils import FeatureQuery, get_saved_view_filter_params, get_saved_view_or_none
 
 
@@ -312,25 +313,10 @@ class ObjectListView(UIComponentsMixin, ObjectPermissionRequiredMixin, View):
                 dynamic_filter_form = DynamicFilterFormSet(filterset=filterset)
 
             if self.filterset_form is not None:
-                filter_form = self.filterset_form(filter_params, label_suffix="")
-
-        # Check for export template rendering
-        if request.GET.get("export"):  # 3.0 TODO: remove, irrelevant after #4746
-            et = get_object_or_404(
-                ExportTemplate,
-                content_type=content_type,
-                name=request.GET.get("export"),
-            )
-            try:
-                return et.render_to_response(self.queryset)
-            except Exception as e:
-                messages.error(
-                    request,
-                    f"There was an error rendering the selected export template ({et.name}): {e}",
-                )
+                filter_form = self.filterset_form(convert_dict_to_querydict(filter_params), label_suffix="")
 
         # Check for YAML export support
-        elif "export" in request.GET and hasattr(model, "to_yaml"):  # 3.0 TODO: remove, irrelevant after #4746
+        if request.GET.get("export") == "" and hasattr(model, "to_yaml"):  # 3.0 TODO: remove, irrelevant after #4746
             response = HttpResponse(self.queryset_to_yaml(), content_type="text/yaml")
             filename = f"{settings.BRANDING_PREPENDED_FILENAME}{self.queryset.model._meta.verbose_name_plural}.yaml"
             response["Content-Disposition"] = f'attachment; filename="{filename}"'
@@ -1353,9 +1339,11 @@ class BulkDeleteView(
                 logger.debug("Form validation failed")
 
         else:
+            # The form validates `pk` against the queryset restricted to objects the user can delete. Leave the other
+            # selected objects out of the hidden `pk` inputs so that submitting the confirmation does not fail validation.
             form = form_cls(
                 initial={
-                    "pk": pk_list,
+                    "pk": pk_list if delete_all else [str(pk) for pk in queryset.values_list("pk", flat=True)],
                     "return_url": self.get_return_url(request),
                 }
             )
