@@ -236,8 +236,8 @@ class ArchivedJobResult(ArchivedLogModel, CustomFieldModel):
         help_text="Registered name of the Celery task for this job. Internal use only.",
     )
     date_created = models.DateTimeField(db_index=True)
-    # Not indexed, unlike the equivalent `JobResult` field: archived results are filtered by `date_created`
-    # or `date_done` far more often than by when a job began running.
+    # Not indexed, unlike `JobResult.date_started`. Archived results are filtered by `date_created` or
+    # `date_done` far more often than by the time when a job started running.
     date_started = models.DateTimeField(null=True, blank=True)
     # Indexed like `JobResult.date_done`, for selecting archived results by when they finished.
     date_done = models.DateTimeField(null=True, blank=True, db_index=True)
@@ -246,8 +246,8 @@ class ArchivedJobResult(ArchivedLogModel, CustomFieldModel):
     # `JobResult` has no `user_name` field; it reads the username through its `user` foreign key. With only the
     # user's id archived, the username would be unrecoverable once the User is deleted, so rotation records it
     # here, as `ObjectChange.user_name` already does.
-    # Indexed for the exact `user_name` filter. The `q` search predicate matches it with `icontains`, which a
-    # btree index cannot serve, so that path does not benefit.
+    # Indexed for the exact-match `user_name` filter. The `q` search filter matches `user_name` with `icontains`,
+    # and a btree index cannot speed up an `icontains` match, so `q` searches do not use this index.
     user_name = models.CharField(max_length=150, blank=True, default="", db_index=True)
     # Not indexed on its own, unlike the live field: it leads `extras_ajr_statrcreate_idx`.
     status = models.CharField(
@@ -391,8 +391,8 @@ class ArchivedJobLogEntry(ArchivedLogModel):
         to="extras.ArchivedJobResult", on_delete=models.CASCADE, related_name="job_log_entries"
     )
     # `log_level` is not indexed on its own, as entries are only retrieved within the context of a specific
-    # job result, which the index `extras_ajoblog_jr_created_idx` covers. `created` is indexed separately,
-    # for sweeps that select entries by age across all job results.
+    # job result, which the index `extras_ajoblog_jr_created_idx` covers. `created` also has its own index,
+    # so that a query can select entries by age across all job results.
     log_level = models.CharField(max_length=32, choices=LogLevelChoices, default=LogLevelChoices.LOG_INFO)
     grouping = models.CharField(max_length=JOB_LOG_MAX_GROUPING_LENGTH, default="main")
     message = models.TextField(blank=True)
