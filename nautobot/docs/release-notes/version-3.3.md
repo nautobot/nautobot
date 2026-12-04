@@ -14,6 +14,12 @@ Saving an object without changing any of its field values no longer creates a ch
 
 `Webhook.check_for_conflicts()`, `JobHook.check_for_conflicts()`, and `SeleniumTestCase.assertNoAccessibilityViolations()` have been removed, and static files under `drf_spectacular_sidecar/` are no longer available. Models can opt out of the import and export Jobs by setting `is_importable_model` or `is_exportable_model` to `False`.
 
+#### Configure `REST_API_MAX_DEPTH` If Needed
+
+You may wish to audit your logs of existing REST API `GET` requests to see what values of the `depth` query parameter are being used, as the default maximum value of this parameter has been decreased ([see below](#rest-api-maximum-depth-default)).
+
+If the new default maximum of 5 is too restrictive for your clients' usage, you can configure [`REST_API_MAX_DEPTH`](../user-guide/administration/configuration/settings.md#rest_api_max_depth) to a higher value. Conversely, you may wish to configure a lower maximum value to limit clients' abilities to perform highly expensive REST queries.
+
 ## Release Overview
 
 ### Added
@@ -67,6 +73,10 @@ A save that changes none of an object's field values no longer creates a change 
 #### IP Address Assignments Can No Longer Be Edited
 
 The IP address and interface of an existing IP Address Assignment can no longer be changed, including through the REST API. Delete the assignment and create a new one instead.
+
+#### REST API Maximum `depth` Default
+
+The default maximum value of a REST API `GET` query `depth` parameter has been decreased from 10 to 5, as higher values tend to be extremely expensive to evaluate and are rarely used in practice. If your deployment needs a higher maximum (up to the previous limit of 10) or a lower maximum (to limit the usage of highly expensive REST queries, down to a minimum of 0), an administrator can configure the new [`REST_API_MAX_DEPTH`](../user-guide/administration/configuration/settings.md#rest_api_max_depth) as needed.
 
 ### Dependencies
 
