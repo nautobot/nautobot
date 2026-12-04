@@ -50,7 +50,13 @@ class NautobotAutoSchema(AutoSchema):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self._max_depth = get_settings_or_config("REST_API_MAX_DEPTH", fallback=REST_API_MAX_DEPTH_DEFAULT)
+        self.__max_depth = None
+
+    @property
+    def _max_depth(self):
+        if self.__max_depth is None:
+            self.__max_depth = get_settings_or_config("REST_API_MAX_DEPTH", fallback=REST_API_MAX_DEPTH_DEFAULT)
+        return self.__max_depth
 
     @property
     def is_bulk_action(self):
