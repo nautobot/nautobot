@@ -1,8 +1,18 @@
+import copy
+from decimal import Decimal
+import hashlib
+from unittest.mock import patch
+
+from constance.test import override_config
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
 from django.test import override_settings
+from django.urls import reverse
+from django_redis import get_redis_connection
+from drf_spectacular.renderers import OpenApiJsonRenderer
 
+from nautobot.core.api.views import NautobotSpectacularAPIView
 from nautobot.core.testing import TestCase
 from nautobot.core.utils.cache import construct_cache_key
 from nautobot.data_validation.models import MinMaxValidationRule
@@ -334,6 +344,290 @@ class PersistentCacheTest(TestCase):
             cache.set(schema_cache_key, "stale schema")
 
         self.assertIsNone(cache.get(schema_cache_key))
+
+    # The cached OpenAPI schema and its ETag
+
+    def _get_openapi_schema(self, accept="application/json", if_none_match=None):
+        headers = {"HTTP_ACCEPT": accept}
+        if if_none_match is not None:
+            headers["HTTP_IF_NONE_MATCH"] = if_none_match
+        return self.client.get(reverse("schema"), **headers)
+
+    def _invalidate_openapi_schema(self):
+        """Save a custom field, which makes the OpenAPI invalidation signal delete the cached schema."""
+        with self.captureOnCommitCallbacks(execute=True):
+            self._create_custom_field()
+
+    @patch.object(NautobotSpectacularAPIView.generator_class, "get_schema")
+    def test_openapi_etag_is_the_digest_of_the_served_document(self, get_schema):
+        """The ETag is the SHA-256 of the response body, so it does not depend on the process that answers."""
+        get_schema.return_value = {"info": {"title": "Original schema"}}
+
+        for accept, schema_format in (("application/json", "json"), ("application/yaml", "yaml")):
+            with self.subTest(format=schema_format):
+                response = self._get_openapi_schema(accept)
+                self.assertEqual(response.status_code, 200)
+                digest = hashlib.sha256(response.content).hexdigest()
+                self.assertEqual(response["ETag"], f'W/"{digest}-{schema_format}"')
+
+        # The schema was generated once and served in both formats.
+        get_schema.assert_called_once()
+
+    @patch.object(NautobotSpectacularAPIView.generator_class, "get_schema")
+    def test_openapi_matching_etag_gets_304_without_reading_the_schema(self, get_schema):
+        """
+        A request with a matching ETag gets 304.
+
+        The view answers it from the small cache entries, without reading the schema, and it reads them from the
+        Redis primary.
+        """
+        schema = {"info": {"title": "Original schema"}}
+        get_schema.return_value = schema
+        initial = self._get_openapi_schema()
+        self.assertEqual(initial.status_code, 200)
+        schema_key = next(key for key in cache.keys("openapi_schema_cache_*") if cache.get(key) == schema)
+
+        with patch.object(cache, "get", wraps=cache.get) as get_cached_value:
+            revalidated = self._get_openapi_schema(if_none_match=initial["ETag"])
+
+        self.assertEqual(revalidated.status_code, 304)
+        self.assertEqual(revalidated.content, b"")
+        self.assertEqual(revalidated["ETag"], initial["ETag"])
+        schema_reads = [
+            call for call in get_cached_value.call_args_list if call.args[0].startswith("openapi_schema_cache_")
+        ]
+        self.assertTrue(schema_reads)
+        self.assertNotIn(schema_key, [call.args[0] for call in schema_reads])
+        redis_primary = get_redis_connection(write=True)
+        for call in schema_reads:
+            self.assertIs(call.kwargs["client"], redis_primary)
+        get_schema.assert_called_once()
+
+    @patch.object(NautobotSpectacularAPIView.generator_class, "get_schema")
+    def test_openapi_if_none_match_is_compared_weakly(self, get_schema):
+        """`If-None-Match` matches the ETag with or without the `W/` prefix, inside a list, and as `*`."""
+        get_schema.return_value = {"info": {"title": "Original schema"}}
+        etag = self._get_openapi_schema()["ETag"]
+
+        matching = {
+            "weak": etag,
+            "strong": etag.removeprefix("W/"),
+            "list": f'"unrelated", {etag}',
+            "any": "*",
+        }
+        for name, if_none_match in matching.items():
+            with self.subTest(name):
+                response = self._get_openapi_schema(if_none_match=if_none_match)
+                self.assertEqual(response.status_code, 304)
+                self.assertEqual(response["ETag"], etag)
+
+        other = self._get_openapi_schema(if_none_match='"unrelated"')
+        self.assertEqual(other.status_code, 200)
+        self.assertEqual(other["ETag"], etag)
+
+    @patch.object(NautobotSpectacularAPIView.generator_class, "get_schema")
+    def test_openapi_etag_of_one_format_does_not_match_another(self, get_schema):
+        """The ETag of the JSON document does not match the YAML document, which has its own ETag."""
+        get_schema.return_value = {"info": {"title": "Original schema"}}
+        json_etag = self._get_openapi_schema("application/json")["ETag"]
+
+        yaml_response = self._get_openapi_schema("application/yaml", if_none_match=json_etag)
+
+        self.assertEqual(yaml_response.status_code, 200)
+        self.assertNotEqual(yaml_response["ETag"], json_etag)
+        get_schema.assert_called_once()
+
+    @patch.object(NautobotSpectacularAPIView.generator_class, "get_schema")
+    def test_openapi_etag_follows_the_yaml_document_when_the_json_document_is_identical(self, get_schema):
+        """
+        The ETag of a YAML response is computed from the YAML document.
+
+        Two schemas that are equal in JSON and differ in YAML therefore get different YAML ETags.
+        """
+        schemas = [{"default": Decimal("9007199254740992")}, {"default": Decimal("9007199254740993")}]
+        # These two numbers are written the same way in JSON and differently in YAML.
+        json_renderer = OpenApiJsonRenderer()
+        self.assertEqual(json_renderer.render(schemas[0]), json_renderer.render(schemas[1]))
+        get_schema.side_effect = schemas
+        initial = self._get_openapi_schema("application/yaml")
+        self.assertEqual(initial.status_code, 200)
+        self._invalidate_openapi_schema()
+
+        refreshed = self._get_openapi_schema("application/yaml", if_none_match=initial["ETag"])
+
+        self.assertEqual(refreshed.status_code, 200)
+        self.assertNotEqual(refreshed.content, initial.content)
+        self.assertNotEqual(refreshed["ETag"], initial["ETag"])
+
+    @patch.object(NautobotSpectacularAPIView.generator_class, "get_schema")
+    def test_openapi_etag_of_a_replaced_schema_gets_the_new_document(self, get_schema):
+        """After the schema changes and is invalidated, the old ETag gets 200 with the new document and a new ETag."""
+        original_schema = {"info": {"title": "Original schema"}}
+        updated_schema = {"info": {"title": "Updated schema"}}
+        get_schema.side_effect = [original_schema, updated_schema]
+        initial = self._get_openapi_schema()
+        self.assertEqual(initial.json(), original_schema)
+        self._invalidate_openapi_schema()
+
+        refreshed = self._get_openapi_schema(if_none_match=initial["ETag"])
+
+        self.assertEqual(refreshed.status_code, 200, "A stale ETag must not be answered with 304.")
+        self.assertEqual(refreshed.json(), updated_schema)
+        self.assertNotEqual(refreshed["ETag"], initial["ETag"])
+
+    @patch.object(NautobotSpectacularAPIView.generator_class, "get_schema")
+    def test_openapi_etag_survives_an_invalidation_that_leaves_the_schema_unchanged(self, get_schema):
+        """A schema that is generated again with the same content keeps its ETag, so clients keep their copy."""
+        schema = {"info": {"title": "Original schema"}}
+        # The second generation returns an equal schema in a new object.
+        get_schema.side_effect = [schema, copy.deepcopy(schema)]
+        initial = self._get_openapi_schema()
+        self._invalidate_openapi_schema()
+
+        revalidated = self._get_openapi_schema(if_none_match=initial["ETag"])
+
+        self.assertEqual(get_schema.call_count, 2, "The invalidation should have caused a regeneration.")
+        self.assertEqual(revalidated.status_code, 304)
+        self.assertEqual(revalidated["ETag"], initial["ETag"])
+
+    @patch.object(NautobotSpectacularAPIView.generator_class, "get_schema")
+    def test_openapi_schema_stays_cached_until_the_cache_is_cleared(self, get_schema):
+        """
+        The cached schema is served until it is deleted, even when a new generation would return a different one.
+
+        Changing a setting or installing an App does not replace the cached schema. The new schema is served only
+        after the cache is cleared: `nautobot-server clear_cache` does that, and `post_upgrade` runs it. The exceptions
+        are a new Nautobot version and a new value of `REST_API_MAX_DEPTH`, which each select a separate cached schema.
+        """
+        original_schema = {"info": {"title": "Original schema"}}
+        updated_schema = {"info": {"title": "Updated schema"}}
+        get_schema.side_effect = [original_schema, updated_schema]
+        initial = self._get_openapi_schema()
+
+        reused = self._get_openapi_schema()
+        self.assertEqual(reused.json(), original_schema)
+        self.assertEqual(reused["ETag"], initial["ETag"])
+        self.assertEqual(self._get_openapi_schema(if_none_match=initial["ETag"]).status_code, 304)
+        get_schema.assert_called_once()
+
+        cache.clear()  # What `nautobot-server clear_cache` does.
+        refreshed = self._get_openapi_schema(if_none_match=initial["ETag"])
+
+        self.assertEqual(refreshed.status_code, 200)
+        self.assertEqual(refreshed.json(), updated_schema)
+        self.assertNotEqual(refreshed["ETag"], initial["ETag"])
+
+    @patch.object(NautobotSpectacularAPIView.generator_class, "get_schema")
+    def test_openapi_schema_is_cached_for_each_rest_api_max_depth(self, get_schema):
+        """
+        `REST_API_MAX_DEPTH` appears in the schema, so each value of it has its own cached schema.
+
+        After the value changes, the schema is generated again and the old ETag no longer matches.
+        """
+        original_schema = {"info": {"title": "Original schema"}}
+        updated_schema = {"info": {"title": "Updated schema"}}
+        get_schema.side_effect = [original_schema, updated_schema]
+        with override_config(REST_API_MAX_DEPTH=2):
+            initial = self._get_openapi_schema()
+        self.assertEqual(initial.json(), original_schema)
+
+        with override_config(REST_API_MAX_DEPTH=3):
+            refreshed = self._get_openapi_schema(if_none_match=initial["ETag"])
+
+        self.assertEqual(refreshed.status_code, 200)
+        self.assertEqual(refreshed.json(), updated_schema)
+        self.assertNotEqual(refreshed["ETag"], initial["ETag"])
+
+        # The schema for the first value is still cached. With that value back, the first ETag matches again.
+        with override_config(REST_API_MAX_DEPTH=2):
+            restored = self._get_openapi_schema(if_none_match=initial["ETag"])
+
+        self.assertEqual(restored.status_code, 304)
+        self.assertEqual(get_schema.call_count, 2)
+
+    @patch.object(NautobotSpectacularAPIView.generator_class, "get_schema")
+    def test_openapi_rebuild_started_before_invalidation_cannot_restore_the_old_schema(self, get_schema):
+        """
+        A request that is still generating the schema when an invalidation happens returns that schema once.
+
+        The schema does not become the cached one: the next request gets a newly generated schema.
+        """
+        original_schema = {"info": {"title": "Original schema"}}
+        updated_schema = {"info": {"title": "Updated schema"}}
+
+        def invalidate_during_rebuild(**kwargs):
+            # The schema is invalidated while this request is still generating the old one.
+            self._invalidate_openapi_schema()
+            get_schema.side_effect = None
+            get_schema.return_value = updated_schema
+            return original_schema
+
+        get_schema.side_effect = invalidate_during_rebuild
+        initial = self._get_openapi_schema()
+        self.assertEqual(initial.status_code, 200)
+        self.assertEqual(initial.json(), original_schema)
+
+        refreshed = self._get_openapi_schema(if_none_match=initial["ETag"])
+
+        self.assertEqual(refreshed.status_code, 200)
+        self.assertEqual(refreshed.json(), updated_schema)
+        self.assertNotEqual(refreshed["ETag"], initial["ETag"])
+
+    @patch.object(NautobotSpectacularAPIView.generator_class, "get_schema")
+    def test_openapi_request_that_loses_the_generation_race_uses_the_winning_generation(self, get_schema):
+        """
+        Two requests can find no generation at the same time, and only one of them can create it.
+
+        The request whose `cache.add` fails uses the generation that the other request created.
+        """
+        get_schema.return_value = {"info": {"title": "Original schema"}}
+        generation_key = "openapi_schema_cache_generation"
+        add_to_cache = cache.add
+
+        def lose_the_race(key, value, **kwargs):
+            if key != generation_key:
+                return add_to_cache(key, value, **kwargs)
+            # Another request creates the generation after this request looked for it and before its `add`.
+            cache.set(generation_key, "generation of the other request", timeout=None)
+            return False
+
+        with patch.object(cache, "add", side_effect=lose_the_race):
+            initial = self._get_openapi_schema()
+
+        self.assertEqual(initial.status_code, 200)
+        self.assertEqual(cache.get(generation_key), "generation of the other request")
+        # The schema was cached under that generation, so the next request is answered from it.
+        revalidated = self._get_openapi_schema(if_none_match=initial["ETag"])
+        self.assertEqual(revalidated.status_code, 304)
+        get_schema.assert_called_once()
+
+    @patch.object(NautobotSpectacularAPIView.generator_class, "get_schema")
+    def test_openapi_request_that_finds_the_winning_generation_invalidated_is_served_uncached(self, get_schema):
+        """
+        A request whose `cache.add` fails can find that an invalidation has already deleted the new generation.
+
+        It then returns a schema without an ETag and caches nothing.
+        """
+        schema = {"info": {"title": "Original schema"}}
+        get_schema.return_value = schema
+        generation_key = "openapi_schema_cache_generation"
+        add_to_cache = cache.add
+
+        def lose_the_race_to_an_invalidated_generation(key, value, **kwargs):
+            # The `add` fails, and the generation is gone when this request reads it again.
+            return False if key == generation_key else add_to_cache(key, value, **kwargs)
+
+        with patch.object(cache, "add", side_effect=lose_the_race_to_an_invalidated_generation):
+            response = self._get_openapi_schema()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), schema)
+        self.assertFalse(response.has_header("ETag"))
+        self.assertEqual(cache.keys("openapi_schema_cache_*"), [])
+        # The next request creates a generation and caches the schema as usual.
+        cached = self._get_openapi_schema()
+        self.assertTrue(cached.has_header("ETag"))
+        self.assertEqual(get_schema.call_count, 2)
 
     def test_expiry_follows_persistent_cache_timeout(self):
         for case in self.get_cases():
