@@ -1,1 +1,0 @@
-Updated REST API serialization for ArchivedObjectChange and ArchivedJobResult to be more similar to the ObjectChange and JobResult serialization.
