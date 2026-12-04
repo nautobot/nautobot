@@ -2,7 +2,7 @@
 
 +++ 3.3.0
 
-Nautobot writes a change record every time an object is created, updated or deleted, and a Job result every time a Job runs. The tables that store those records become the largest tables in most installations. Archiving copies old records into a separate set of archive tables and deletes the originals. The archived records stay readable, through their own views, REST API endpoints and permissions, while the tables Nautobot reads on every page stay small.
+Nautobot writes a [change record](change-logging.md) every time an object is created, updated or deleted, and a [Job result](jobs/models.md#job-results) every time a Job runs. The tables that store those records become the largest tables in most installations. Archiving copies old records into a separate set of archive tables and deletes the originals. The archived records stay readable, through their own views, REST API endpoints and permissions, while the tables Nautobot reads on every page stay small.
 
 The "Archive Old Records" system Job does the archiving. Nautobot archives records each time that Job runs, so schedule the Job to keep archiving on an ongoing basis.
 
@@ -38,6 +38,8 @@ The Job has four options:
 
 **Dry run** is on by default. A dry run reports how many records the Job would archive for each selected model, and in how many batches, without moving anything. Do a dry run first on a production database, because the first real run is the largest one you will ever do.
 
+If you have years of history, work down to your target threshold over several one-off runs instead of archiving all of it in the first run. Start high, run the Job, lower the threshold, and repeat until you reach the threshold you want to schedule.
+
 Raise the Job's time limits on the Job record if a large run does not finish within them. See [Overriding Job metadata](jobs/managing-jobs.md#overriding-job-metadata).
 
 Schedule the Job like any other. See [Job Scheduling and Approvals](jobs/job-scheduling-and-approvals.md).
@@ -67,13 +69,13 @@ Archived records have their own list and detail views:
 | `/api/extras/archived-job-results/` | `ArchivedJobResult` |
 | `/api/extras/archived-job-logs/` | `ArchivedJobLogEntry` |
 
-All three endpoints are read only and accept the same filters as their live counterparts, other than fields that are different.
+All three endpoints are read only and accept the same filters as their live counterparts, other than fields that are different, as described [below](#references-to-other-objects).
 
 `ArchivedJobConsoleEntry` has no REST API endpoint. To read an archived Job result's console output, use the Export Console Logs button on its detail view, or query the `extras_archivedjobconsoleentry` table directly.
 
 ## References to Other Objects
 
-An archived record has no foreign keys to the live models. On the archive models, a reference to another object is a plain id column, sometimes with a name column next to it. PostgreSQL can therefore read an archive table without joining it to any other table, which is also what makes [keeping the archive in a separate database](#keeping-the-archive-in-a-separate-database) possible.
+An archived record has no foreign keys to the live models. On the archive models, a reference to another object is a plain id column, sometimes with a name column next to it. The database can therefore read an archive table without joining it to any other table, which is also what makes [keeping the archive in a separate database](#keeping-the-archive-in-a-separate-database) possible.
 
 The archived copy keeps the live record's primary key, and every field below that the table does not name keeps its own name and type.
 
@@ -111,16 +113,16 @@ Deleting a user, a Job or a changed object therefore never changes or removes an
 
 ## Records the Job Skips
 
-The Job archives a record by copying it into the archive table and then deleting the live row. The Job skips a record when PostgreSQL would refuse that delete, when the delete would also delete other records, or when the user running the Job may not make one of those changes. The Job reports every record it skips in the run log.
+The Job archives a record by copying it into the archive table and then deleting the live row. The Job skips a record when the database would refuse that delete, when the delete would also delete other records, or when the user running the Job may not make one of those changes. The Job reports every record it skips in the run log.
 
 The Job skips a record when:
 
-* Another record references it through a `PROTECT`, `RESTRICT` or `DO_NOTHING` relationship, so PostgreSQL refuses the delete.
+* Another record references it through a `PROTECT`, `RESTRICT` or `DO_NOTHING` relationship, so the database refuses the delete.
 * Deleting it would also delete a referencing record that has no archive table. A Job result with an attached file is the common case, because deleting the Job result also deletes the `FileProxy` record that stores the file.
 * The user running the Job may not delete one of the records that the delete would also delete.
 * The user running the Job may not add the archived copy, because an object permission constrains the archive model.
 
-For each group of skipped records, the run log prints the count, the model and the relationship, so the log says which records the Job skipped and why. The Job never archives a record partly: it writes the copy and deletes the live row in one transaction.
+For each group of skipped records, the run log prints the count, the model and the relationship, so the log says which records the Job skipped and why.
 
 ### Force Cascade Delete
 
@@ -155,19 +157,19 @@ The "Logs Cleanup" Job lists only "Job results" (`extras.JobResult`) and "Change
 The archive tables therefore grow for as long as you keep running the Job. Plan for that growth, and delete archived records with a database query or a custom Job when you need to.
 
 !!! note "Archiving does not immediately reduce the database size on disk"
-    PostgreSQL does not return the space a deleted row occupied to the filesystem, so the live tables do not shrink on disk. Only `VACUUM FULL` returns that space, and it locks each table against every read and write while it runs, so do it in a maintenance window.
+    The databases do not return the space a deleted row occupied to the filesystem, so the live tables do not shrink on disk. Only `VACUUM FULL` on PostgreSQL or `OPTIMIZE TABLE` on MySQL returns that space. Both are disruptive, so run either one in a maintenance window.
 
 ## Effect on Performance
 
-Archiving makes the live tables smaller. Queries that scan or sort a large part of `extras_objectchange` or `extras_jobresult` then read fewer rows, each index on those tables is smaller, so more of it stays in PostgreSQL's cache, and autovacuum and `ANALYZE` finish faster.
+Archiving makes the live tables smaller. Queries that scan or sort a large part of `extras_objectchange` or `extras_jobresult` then read fewer rows, each index on those tables is smaller, so more of it fits in the database's buffer cache, and the database's own maintenance work on those tables finishes faster.
 
 A single indexed lookup, such as opening one change record by id, does not change much. The gain is in the queries that scan or sort a large part of a table, and it grows with the number of rows archiving removes.
 
 Keeping the archive tables in the same database leaves three things unchanged:
 
 * The database's total size on disk does not go down.
-* `pg_dump` output, backup time and restore time do not go down, because the dump includes the archive tables.
-* The archive tables compete with the live tables for PostgreSQL's shared buffers, its disk I/O and its autovacuum workers.
+* Backup size, backup time and restore time do not go down, because a dump of the database includes the archive tables.
+* The archive tables compete with the live tables for the database's buffer cache, its disk I/O and its background maintenance workers.
 
 [Keeping the Archive in a Separate Database](#keeping-the-archive-in-a-separate-database) addresses all three, with the limitations described there.
 
@@ -177,5 +179,7 @@ The archive models do not have foreign keys to the live models. Nautobot stores 
 
 The archive models are defined that way so that a deployment can keep the archive tables in a separate database, using a [Django database router](https://docs.djangoproject.com/en/stable/topics/db/multi-db/#automatic-database-routing) that you write and name in `DATABASE_ROUTERS`. Nautobot does not provide a router or a setting for a second database. The router is ordinary Django configuration, and it will be specific to your environment.
 
-!!! warning "The Archive Old Records Job opens its transactions on the default database"
-    The Job copies a batch into the archive table and deletes the live rows in one transaction on the `default` database. If a router sends the archive models to a second database, the Job writes the copy outside that transaction, and two guarantees are lost.
+!!! info "The Archive Old Records Job opens its transactions on the default database"
+    The Job copies a batch into the archive table and deletes the live rows in one transaction on the `default` database. If a router sends the archive models to a second database, the Job writes the copy outside that transaction. This could temporarily leave records in both databases, but simply re-run the job to address.
+
+    Object permission constraints on the archive models do not work on archived models.
