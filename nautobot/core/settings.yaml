@@ -2299,7 +2299,7 @@ properties:
     type: "boolean"
     version_added: "3.3.0"
   REST_API_MAX_DEPTH:
-    default: 2
+    default: 5
     description: >-
       Maximum permitted value of the `depth` REST API query parameter (0-10).
     details: |-

@@ -471,7 +471,7 @@ http://nautobot/api/ipam/ip-addresses/bd307eca-de34-4bda-9195-d69ca52206d6/ | jq
 +++ 2.0.0
 
 A `?depth` query parameter is introduced in Nautobot 2.0 to replace the `?brief` parameter. It enables [nested serialization](https://www.django-rest-framework.org/api-guide/serializers/#specifying-nested-serialization) functionality and offers a more dynamic and comprehensive browsable API. It is available for both retrieving a single object and a list of objects.
-This parameter is an integer value from 0 to a maximum of 10 (but see below). In most use cases, you will only need a maximum `depth` of 2 to get all the information you need.
+This parameter is an integer value from 0 to a maximum of 10 (but may be limited to a lower maximum in individual deployments, see below). In most use cases, you will only need a maximum `depth` of 2 to get all the information you need.
 
 !!! note
     The `?brief` query parameter is removed for Nautobot v2.x. Use `?depth=0` instead.
