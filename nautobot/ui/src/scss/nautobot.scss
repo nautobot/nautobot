@@ -711,6 +711,15 @@ $s2bs5-clear-hover-bg:  transparent escape-svg($s2bs5-clear-icon) center / $s2bs
       // Do not add additional `6px` to padding as above - multi-select badges already have it as their own margin.
       padding-inline-end: $select2-clear-width-lg;
     }
+
+    .select2-search--inline {
+      .select2-search__field {
+        // Select2 sets an inline `width` on this input after every selection change and every keystroke.
+        // Without a placeholder, that width is 0.75em per typed character, so a long search term makes the
+        // input wider than the field. Limit the input to the field's width.
+        max-width: 100%;
+      }
+    }
   }
 
   .select2-selection--single,
@@ -786,6 +795,14 @@ $nautobot-chevron-svg: "<svg viewBox='0 0 17 20' fill='none' xmlns='http://www.w
   }
 }
 
+/* Structured data rendered by render_json and render_yaml, including inside auto-layout tables. */
+code.language-json,
+code.language-yaml {
+  white-space: pre-wrap;
+  /* Override Bootstrap's code word-wrap so long tokens also reduce the table's minimum content width. */
+  overflow-wrap: anywhere;
+}
+
 /* Links */
 a,
 button {
@@ -857,6 +874,17 @@ $nb-form-sticky-footer-scroll-containers: ".nb-drawer, .modal-body, .overflow-au
 
 :is(#{$nb-form-sticky-footer-scroll-containers}):has( .nb-form-sticky-footer) {
   scroll-padding-block-end: 4rem;
+}
+
+/*
+ * Focus Not Obscured (WCAG 2.4.11, AA). A sticky table header covers a focused element that the browser scrolls to
+ * the top of the page, so this rule reserves scroll padding equal to the height of the header row. The rule sets the
+ * padding on the root element rather than on a scroll container, because only list views use sticky headers, and
+ * list views always scroll the entire page. The value is calculated from the same variables as the table header, so
+ * the padding stays equal to the header height when those variables change.
+ */
+:root:has(.nb-table-sticky-headers) {
+  scroll-padding-block-start: calc($table-cell-padding-y * 2 + $line-height-base * $font-size-base + $table-border-width); /* 37.125px */
 }
 
 /*
@@ -1040,6 +1068,27 @@ $table-variants: (
       }
     }
   }
+}
+
+.nb-table-sticky-headers > thead:not(caption) > tr > th {
+  /*
+   * Under `border-collapse: collapse` cell borders belong to a higher-level table border grid, so they stay behind
+   * when a sticky header scrolls away from its original placement. To compensate, the bottom border is removed and
+   * redrawn as an inset box shadow (added on top of Bootstrap's default table cell box shadow). The bottom padding
+   * is enlarged by the same width to give back the space the border originally occupied.
+   */
+  border-block-end-width: 0;
+  box-shadow:
+    inset 0 calc(#{$table-border-width} * -1) 0 0 var(--#{$prefix}table-border-color),
+    inset 0 0 0 9999px var(--#{$prefix}table-bg-state, var(--#{$prefix}table-bg-type, var(--#{$prefix}table-accent-bg)));
+  inset-block-start: 0;
+  padding-block-end: calc($table-cell-padding-y + $table-border-width);
+  position: sticky;
+  z-index: 1;
+}
+
+.table-responsive:has(.nb-table-sticky-headers) {
+  overflow-y: clip; /* Pairs with Bootstrap's `overflow-x: auto` to remove the vertical scroll and enable table sticky headers. */
 }
 
 .nb-table-headings th {
@@ -1578,7 +1627,7 @@ textarea {
 
 /* Cards */
 .card {
-  overflow: hidden; /* Fix border-radii for card content. */
+  overflow: clip; /* Fix border-radii for card content. Must be `clip`, as `hidden` would break table sticky headers. */
   margin-bottom: map.get($spacers, 16);  /* Default to mb-16 equivalent */
 
   /* When card content is collapsed prevent card bottom border duplication by entirely removing `border-bottom` from card header. */
@@ -1820,6 +1869,54 @@ $nb-toast-variants: (
         }
       }
     }
+  }
+}
+
+.nb-tag-link {
+  $nb-tag-link-min-size: 1.5rem; /* 24px, required to comply with WCAG 2.2 SC 2.5.8 Target Size (Minimum) */
+  $nb-tag-link-padding-block: ($nb-tag-link-min-size - $badge-font-size - $badge-padding-y * 2) * 0.5; /* 3px */
+
+  display: inline-flex;
+  justify-content: center;
+  min-inline-size: $nb-tag-link-min-size;
+  padding-block: $nb-tag-link-padding-block;
+
+  .badge {
+    @include transition($btn-transition);
+  }
+
+  &:focus-visible {
+    box-shadow: none; /* Reset the default focus ring on the tag link click target box, it looks off given the additional padding. */
+
+    .badge {
+      box-shadow: 0 0 0 $nb-tag-link-padding-block color-mix(in srgb, var(--nb-tag-bg, var(--#{$prefix}focus-ring-color)) 40%, transparent);
+    }
+  }
+
+  &:focus-visible,
+  &:hover {
+    text-decoration: underline;
+    text-decoration-color: var(--nb-tag-color, var(--#{$prefix}body-color));
+  }
+
+  /*
+   * `.nb-tag-link` is `24px` tall, which is more than the default line height. To compensate, decrease the vertical
+   * padding of its containers so an element with a single line of tags keeps its height and neighboring content stays
+   * aligned. The padding correction works only for the edges, so each wrapped line still adds extra height.
+   */
+  @mixin nb-tag-link-container-padding-y($original-padding-y) {
+    $line-height: $line-height-base * $font-size-base;
+    padding-block: $original-padding-y - ($nb-tag-link-min-size - $line-height) * 0.5;
+  }
+  /* The cell rule uses a descendant instead of a child selector because `ipaddress_merge.html` nests its tags in a `<label>`. */
+  td:has(&) {
+    @include nb-tag-link-container-padding-y($table-cell-padding-y);
+  }
+  .table-sm td:has(&) {
+    @include nb-tag-link-container-padding-y($table-cell-padding-y-sm);
+  }
+  .card-body:has(> &) {
+    @include nb-tag-link-container-padding-y($card-spacer-y);
   }
 }
 
@@ -3057,6 +3154,10 @@ pre.version, pre.version-stamp {
   .table {
     tbody > tr {
       cursor: pointer;
+
+      &.disabled {
+        cursor: not-allowed;
+      }
     }
 
     /*

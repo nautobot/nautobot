@@ -16,7 +16,7 @@ from nautobot.core.utils.filtering import get_filterset_field
 NON_FILTER_PARAMS = (
     "all_filters_removed",  # indicator for if all filters have been removed from the saved view
     "clear_view",  # indicator for if the clear view button is clicked or not
-    "export",  # trigger for CSV/export-template/YAML export # 3.0 TODO: remove, irrelevant after #4746
+    "export",  # legacy trigger for devicetype-library YAML export
     "page",  # used by django-tables2.RequestConfig
     "per_page",  # used by get_paginate_count
     "saved_view",  # saved_view indicator pk or composite keys
@@ -226,6 +226,36 @@ def resolve_filter_params(query_params, non_filter_params, filterset, get_saved_
     if get_saved_view_filter_params is None:
         return filter_params
     return get_saved_view_filter_params()
+
+
+def convert_dict_to_querydict(data):
+    """
+    Convert a dictionary of single values and/or lists of values into an immutable `QueryDict`.
+
+    This is the inverse of `normalize_querydict` and `convert_querydict_to_dict`. Use it when binding a Django form
+    to data from one of those dicts, such as list view `filter_params`. A form bound to a plain dict passes a list
+    value directly to a single-value field such as `DateTimeField`, which fails to clean it. With a `QueryDict`,
+    single-value widgets call `.get()` (last value) and multi-value widgets call `.getlist()` (all values), as they
+    would for request data.
+
+    Args:
+        data (dict): Dictionary to convert, with each value either a single value or a list of values.
+
+    Returns:
+        (QueryDict): Immutable QueryDict containing the same keys and values.
+
+    Examples:
+        >>> convert_dict_to_querydict({"foo": "1", "bar": ["2", "3"]})
+        >>> <QueryDict: {'foo': ['1'], 'bar': ['2', '3']}>
+    """
+    querydict = QueryDict(mutable=True)
+    for key, value in (data or {}).items():
+        if isinstance(value, (list, tuple)):
+            querydict.setlist(key, list(value))
+        else:
+            querydict[key] = value
+    querydict._mutable = False
+    return querydict
 
 
 def normalize_querydict(querydict, form_class=None, filterset=None):

@@ -429,7 +429,6 @@ class DeviceViewSet(ConfigContextQuerySetMixin, NautobotModelViewSet):
     queryset = Device.objects.select_related(
         "device_type__manufacturer",
         "virtual_chassis__master",
-        "parent_bay",
     ).prefetch_related("primary_ip4__nat_outside_list", "primary_ip6__nat_outside_list")
     serializer_class = serializers.DeviceSerializer
     filterset_class = filters.DeviceFilterSet
@@ -636,7 +635,8 @@ class InterfaceViewSet(PathEndpointMixin, NautobotModelViewSet):
 
 class FrontPortViewSet(PassThroughPortMixin, NautobotModelViewSet):
     queryset = FrontPort.objects.select_related("device__device_type__manufacturer").prefetch_related(
-        *FrontPort.connection_prefetch_related_fields()
+        *FrontPort.connection_prefetch_related_fields(),
+        *FrontPort.cable_peer_prefetch_related_fields(),
     )
     serializer_class = serializers.FrontPortSerializer
     filterset_class = filters.FrontPortFilterSet
@@ -644,7 +644,8 @@ class FrontPortViewSet(PassThroughPortMixin, NautobotModelViewSet):
 
 class RearPortViewSet(PassThroughPortMixin, NautobotModelViewSet):
     queryset = RearPort.objects.select_related("device__device_type__manufacturer").prefetch_related(
-        *RearPort.connection_prefetch_related_fields()
+        *RearPort.connection_prefetch_related_fields(),
+        *RearPort.cable_peer_prefetch_related_fields(),
     )
     serializer_class = serializers.RearPortSerializer
     filterset_class = filters.RearPortFilterSet
@@ -867,6 +868,9 @@ class ConnectedDeviceViewSet(ViewSet):
 
     * `peer_device`: The name of the peer device
     * `peer_interface`: The name of the peer interface
+
+    If the requesting user does not have permission to view the connected device, it is returned in its brief
+    `{id, object_type, url, display}` representation instead of in full.
     """
 
     permission_classes = [IsAuthenticated]
@@ -910,7 +914,7 @@ class ConnectedDeviceViewSet(ViewSet):
         if local_interface is None:
             return Response()
 
-        return Response(serializers.DeviceSerializer(local_interface.device, context={"request": request}).data)
+        return Response(serialize_object_for_user(local_interface.device, request, serializers.DeviceSerializer))
 
 
 #

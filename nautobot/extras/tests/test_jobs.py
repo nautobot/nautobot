@@ -25,6 +25,7 @@ from django.utils import timezone
 import kubernetes.client
 from kubernetes.client.exceptions import ApiException
 
+from nautobot.core.forms import restrict_form_fields
 from nautobot.core.testing import (
     CelerySubprocessTestCase,
     create_job_result_and_run_job,
@@ -63,7 +64,8 @@ from nautobot.extras.jobs_cancel import (
 )
 from nautobot.extras.models import Job, JobQueue, JobResult
 from nautobot.extras.models.jobs import JOB_LOGS, JobLogEntry
-from nautobot.users.models import ObjectPermission
+from nautobot.tenancy.models import Tenant
+from nautobot.users.models import ObjectPermission, User
 
 
 class ValidateDataBooleanDefaultTest(TestCase):
@@ -662,12 +664,10 @@ class JobTransactionTest(TransactionTestCase):
         )
         self.assertJobResultStatus(job_result)
         self.assertEqual(Job.objects.filter(description=job_description).count(), queryset.count())
-        self.assertFalse(
-            JobLogEntry.objects.filter(job_result=job_result, log_level=LogLevelChoices.LOG_WARNING).exists()
+        warnings_errors = JobLogEntry.objects.filter(
+            job_result=job_result, log_level__in=[LogLevelChoices.LOG_WARNING, LogLevelChoices.LOG_ERROR]
         )
-        self.assertFalse(
-            JobLogEntry.objects.filter(job_result=job_result, log_level=LogLevelChoices.LOG_ERROR).exists()
-        )
+        self.assertFalse(warnings_errors.exists(), warnings_errors.values_list("message", flat=True))
         instance = Job.objects.get(job_class_name=job_class_to_test)
         self.assertEqual(instance.description, job_description)
         self.assertEqual(instance.default_job_queue, default_job_queue)
@@ -706,12 +706,10 @@ class JobTransactionTest(TransactionTestCase):
         )
         self.assertJobResultStatus(job_result)
         self.assertEqual(Job.objects.filter(description=job_description).count(), queryset.count())
-        self.assertFalse(
-            JobLogEntry.objects.filter(job_result=job_result, log_level=LogLevelChoices.LOG_WARNING).exists()
+        warnings_errors = JobLogEntry.objects.filter(
+            job_result=job_result, log_level__in=[LogLevelChoices.LOG_WARNING, LogLevelChoices.LOG_ERROR]
         )
-        self.assertFalse(
-            JobLogEntry.objects.filter(job_result=job_result, log_level=LogLevelChoices.LOG_ERROR).exists()
-        )
+        self.assertFalse(warnings_errors.exists(), warnings_errors.values_list("message", flat=True))
 
         instance = Job.objects.get(job_class_name=job_class_to_test)
         self.assertEqual(instance.description, job_description)
@@ -874,7 +872,7 @@ class JobTransactionTest(TransactionTestCase):
         self.assertTrue(models.Status.objects.filter(name="Test database atomic rollback 1").exists())
         # Ensure the correct job log messages were saved
         job_logs = models.JobLogEntry.objects.filter(job_result=job_result).values_list("message", flat=True)
-        self.assertEqual(len(job_logs), 3)
+        self.assertEqual(len(job_logs), 3, job_logs)
         self.assertIn("Running job (source version: unknown)", job_logs)
         self.assertIn("Job succeeded.", job_logs)
         self.assertIn("Job completed", job_logs)
@@ -892,7 +890,7 @@ class JobTransactionTest(TransactionTestCase):
         self.assertTrue(models.Status.objects.filter(name="Test database atomic rollback 1").exists())
         # Ensure the correct job console text were saved
         job_console_logs = models.JobConsoleEntry.objects.filter(job_result=job_result).values_list("text", flat=True)
-        self.assertEqual(len(job_console_logs), 3)
+        self.assertEqual(len(job_console_logs), 3, job_console_logs)
         self.assertIn("Running job (source version: unknown)", job_console_logs)
         self.assertIn("Job succeeded.", job_console_logs)
         self.assertIn("Job completed", job_console_logs)
@@ -910,7 +908,7 @@ class JobTransactionTest(TransactionTestCase):
         self.assertTrue(models.Status.objects.filter(name="Test database atomic rollback 2").exists())
         # Ensure the correct job log messages were saved
         job_logs = models.JobLogEntry.objects.filter(job_result=job_result).values_list("message", flat=True)
-        self.assertEqual(len(job_logs), 3)
+        self.assertEqual(len(job_logs), 3, job_logs)
         self.assertIn("Running job (source version: unknown)", job_logs)
         self.assertIn("Job succeeded.", job_logs)
         self.assertIn("Job completed", job_logs)
@@ -928,7 +926,7 @@ class JobTransactionTest(TransactionTestCase):
         self.assertTrue(models.Status.objects.filter(name="Test database atomic rollback 2").exists())
         # Ensure the correct job console text were saved
         job_console_logs = models.JobConsoleEntry.objects.filter(job_result=job_result).values_list("text", flat=True)
-        self.assertEqual(len(job_console_logs), 3)
+        self.assertEqual(len(job_console_logs), 3, job_console_logs)
         self.assertIn("Running job (source version: unknown)", job_console_logs)
         self.assertIn("Job succeeded.", job_console_logs)
         self.assertIn("Job completed", job_console_logs)
@@ -946,7 +944,7 @@ class JobTransactionTest(TransactionTestCase):
         self.assertFalse(models.Status.objects.filter(name="Test database atomic rollback 1").exists())
         # Ensure the correct job log messages were saved
         job_logs = models.JobLogEntry.objects.filter(job_result=job_result).values_list("message", flat=True)
-        self.assertEqual(len(job_logs), 2)
+        self.assertEqual(len(job_logs), 2, job_logs)
         self.assertIn("Running job (source version: unknown)", job_logs)
         self.assertIn("Job failed, all database changes have been rolled back.", job_logs)
         self.assertNotIn("Job succeeded.", job_logs)
@@ -963,7 +961,7 @@ class JobTransactionTest(TransactionTestCase):
         self.assertFalse(models.Status.objects.filter(name="Test database atomic rollback 1").exists())
         # Ensure the correct job console text were saved
         job_console_logs = models.JobConsoleEntry.objects.filter(job_result=job_result).values_list("text", flat=True)
-        self.assertEqual(len(job_console_logs), 2)
+        self.assertEqual(len(job_console_logs), 2, job_console_logs)
         self.assertIn("Running job (source version: unknown)", job_console_logs)
         self.assertIn("Job failed, all database changes have been rolled back.", job_console_logs)
         self.assertNotIn("Job succeeded.", job_console_logs)
@@ -980,7 +978,7 @@ class JobTransactionTest(TransactionTestCase):
         self.assertFalse(models.Status.objects.filter(name="Test database atomic rollback 2").exists())
         # Ensure the correct job log messages were saved
         job_logs = models.JobLogEntry.objects.filter(job_result=job_result).values_list("message", flat=True)
-        self.assertEqual(len(job_logs), 2)
+        self.assertEqual(len(job_logs), 2, job_logs)
         self.assertIn("Running job (source version: unknown)", job_logs)
         self.assertIn("Job failed, all database changes have been rolled back.", job_logs)
         self.assertNotIn("Job succeeded.", job_logs)
@@ -997,7 +995,7 @@ class JobTransactionTest(TransactionTestCase):
         self.assertFalse(models.Status.objects.filter(name="Test database atomic rollback 2").exists())
         # Ensure the correct job console text were saved
         job_console_logs = models.JobConsoleEntry.objects.filter(job_result=job_result).values_list("text", flat=True)
-        self.assertEqual(len(job_console_logs), 2)
+        self.assertEqual(len(job_console_logs), 2, job_console_logs)
         self.assertIn("Running job (source version: unknown)", job_console_logs)
         self.assertIn("Job failed, all database changes have been rolled back.", job_console_logs)
         self.assertNotIn("Job succeeded.", job_console_logs)
@@ -1133,6 +1131,26 @@ class JobTransactionTest(TransactionTestCase):
         # Assert stuff
         self.assertJobResultStatus(job_result)
         self.assertEqual(info_log.log_object, "")
+        self.assertEqual(info_log.message, f"Role: {role.name}")
+        self.assertEqual(job_result.result, "Nice Roles!")
+
+    def test_object_vars_with_model_instances(self):
+        """Test that a job runs with a model instance for its ObjectVar and a queryset for its MultiObjectVar."""
+        module = "object_vars"
+        name = "TestObjectVars"
+
+        device_ct = ContentType.objects.get_for_model(Device)
+        role = models.Role.objects.create(name="Device Role")
+        role.content_types.add(device_ct)
+        job_result = create_job_result_and_run_job(
+            module, name, role=role, roles=models.Role.objects.filter(pk=role.pk)
+        )
+
+        info_log = models.JobLogEntry.objects.filter(
+            job_result=job_result, log_level=LogLevelChoices.LOG_INFO, grouping="run"
+        ).first()
+
+        self.assertJobResultStatus(job_result)
         self.assertEqual(info_log.message, f"Role: {role.name}")
         self.assertEqual(job_result.result, "Nice Roles!")
 
@@ -1344,33 +1362,31 @@ class JobFileOutputTest(TransactionTestCase):
 
     databases = ("default", "job_logs")
 
-    @override_settings(
-        MEDIA_ROOT=tempfile.gettempdir(),
-    )
     def test_output_file_to_database(self):
         module = "file_output"
         name = "FileOutputJob"
         data = {"lines": 3}
-        job_result = create_job_result_and_run_job(module, name, **data)
+        with tempfile.TemporaryDirectory(dir=settings.MEDIA_ROOT) as tempdir, override_settings(MEDIA_ROOT=tempdir):
+            job_result = create_job_result_and_run_job(module, name, **data)
 
-        self.assertJobResultStatus(job_result)
-        # JobResult should have one attached file
-        self.assertEqual(1, job_result.files.count())
-        self.assertEqual(job_result.files.first().name, "output.txt")
-        self.assertEqual(job_result.files.first().file.read().decode("utf-8"), "Hello World!\n" * 3)
-        # File shouldn't exist on filesystem
-        self.assertFalse(Path(settings.MEDIA_ROOT, "files", "output.txt").exists())
-        self.assertFalse(Path(settings.MEDIA_ROOT, "files", f"{job_result.files.first().pk}-output.txt").exists())
-        # File should exist in DB
-        # `filename` value is weird, see https://github.com/victor-o-silva/db_file_storage/issues/22
-        models.FileAttachment.objects.get(filename="extras.FileAttachment/bytes/filename/mimetype/output.txt")
-
-        # Make sure cleanup is successful
-        job_result.delete()
-        with self.assertRaises(models.FileProxy.DoesNotExist):
-            models.FileProxy.objects.get(name="output.txt")
-        with self.assertRaises(models.FileAttachment.DoesNotExist):
+            self.assertJobResultStatus(job_result)
+            # JobResult should have one attached file
+            self.assertEqual(1, job_result.files.count())
+            self.assertEqual(job_result.files.first().name, "output.txt")
+            self.assertEqual(job_result.files.first().file.read().decode("utf-8"), "Hello World!\n" * 3)
+            # File shouldn't exist on filesystem
+            self.assertFalse(Path(settings.MEDIA_ROOT, "files", "output.txt").exists())
+            self.assertFalse(Path(settings.MEDIA_ROOT, "files", f"{job_result.files.first().pk}-output.txt").exists())
+            # File should exist in DB
+            # `filename` value is weird, see https://github.com/victor-o-silva/db_file_storage/issues/22
             models.FileAttachment.objects.get(filename="extras.FileAttachment/bytes/filename/mimetype/output.txt")
+
+            # Make sure cleanup is successful
+            job_result.delete()
+            with self.assertRaises(models.FileProxy.DoesNotExist):
+                models.FileProxy.objects.get(name="output.txt")
+            with self.assertRaises(models.FileAttachment.DoesNotExist):
+                models.FileAttachment.objects.get(filename="extras.FileAttachment/bytes/filename/mimetype/output.txt")
 
     def test_output_file_from_file_object(self):
         """`create_file()` accepts a file object, read from its start, and enforces the size limit on it."""
@@ -1583,6 +1599,96 @@ class JobButtonReceiverTest(TestCase):
             self.assertTrue(job_model.is_job_button_receiver)
 
 
+class JobObjectVarPermissionTest(TestCase):
+    """Object variables accept only objects that the user submitting the job may view."""
+
+    def setUp(self):
+        super().setUp()
+        self.job_class, _ = get_job_class_and_model("object_vars", "TestObjectVars")
+        self.visible_role = models.Role.objects.create(name="Visible Role")
+        self.hidden_role = models.Role.objects.create(name="Hidden Role")
+        self.add_permissions("extras.view_role", constraints={"name": "Visible Role"})
+        self.user = User.objects.get(pk=self.user.pk)  # Discard the permission cache
+
+    def test_viewable_objects_are_accepted(self):
+        for role in (self.visible_role.pk, {"name": "Visible Role"}):
+            with self.subTest(role=role):
+                data = self.job_class.validate_data({"role": role, "roles": [self.visible_role.pk]}, user=self.user)
+                self.assertEqual(data["role"], self.visible_role)
+                self.assertQuerySetEqual(data["roles"], [self.visible_role])
+
+    def test_unviewable_object_is_reported_as_nonexistent(self):
+        def error_for(role_pk):
+            with self.assertRaises(ValidationError) as context:
+                self.job_class.validate_data({"role": role_pk, "roles": [self.visible_role.pk]}, user=self.user)
+            return str(context.exception).replace(str(role_pk), "X")
+
+        self.assertEqual(error_for(self.hidden_role.pk), error_for(uuid.uuid4()))
+        with self.assertRaises(ValidationError):
+            self.job_class.validate_data(
+                {"role": {"name": "Hidden Role"}, "roles": [self.visible_role.pk]}, user=self.user
+            )
+
+    def test_unviewable_objects_are_refused(self):
+        with self.assertRaises(ValidationError):
+            self.job_class.validate_data(
+                {"role": self.visible_role.pk, "roles": [self.visible_role.pk, self.hidden_role.pk]}, user=self.user
+            )
+
+    def test_form_offers_only_viewable_objects(self):
+        """As the Job form is restricted by the views that render it."""
+        form = self.job_class.as_form()
+        restrict_form_fields(form, self.user)
+        test_roles = [self.visible_role.pk, self.hidden_role.pk]
+        for field_name in ("role", "roles"):
+            with self.subTest(field_name=field_name):
+                queryset = form.fields[field_name].queryset.filter(pk__in=test_roles)
+                self.assertQuerySetEqual(queryset, [self.visible_role])
+
+    def test_no_user_is_unrestricted(self):
+        """Without a user, as when a queued job runs, objects are resolved as they were validated on submission."""
+        data = self.job_class.deserialize_data({"role": self.hidden_role.pk, "roles": [self.hidden_role.pk]})
+        self.assertEqual(data["role"], self.hidden_role)
+
+    def test_unviewable_objects_are_reported_as_nonexistent(self):
+        def error_for(role_pk):
+            with self.assertRaises(ValidationError) as context:
+                self.job_class.deserialize_data(
+                    {"role": self.visible_role.pk, "roles": [self.visible_role.pk, role_pk]}, user=self.user
+                )
+            return str(context.exception).replace(str(role_pk), "X")
+
+        self.assertEqual(error_for(self.hidden_role.pk), error_for(uuid.uuid4()))
+
+    def test_repeated_and_differently_typed_pks(self):
+        """The same object, given more than once or as both a string and a UUID, is still only one object."""
+        data = self.job_class.deserialize_data(
+            {"role": self.visible_role.pk, "roles": [self.visible_role.pk, str(self.visible_role.pk)]}, user=self.user
+        )
+        self.assertQuerySetEqual(data["roles"], [self.visible_role])
+
+    def test_lookup_through_unviewable_related_object(self):
+        """An object given by its attributes may only be matched through related objects that the user may view."""
+        job_class, _ = get_job_class_and_model("object_var_required", "TestRequiredObjectVar")
+        location_type = LocationType.objects.create(name="Object Var Location Type")
+        tenant = Tenant.objects.create(name="Hidden Tenant", description="Hidden description")
+        location = Location.objects.create(
+            name="Object Var Location",
+            location_type=location_type,
+            status=models.Status.objects.get_for_model(Location).first(),
+            tenant=tenant,
+        )
+        self.add_permissions("dcim.view_location")
+        user = User.objects.get(pk=self.user.pk)  # Discard the permission cache
+        lookup = {"location": {"name": location.name, "tenant__description": "Hidden description"}}
+        with self.assertRaises(ValidationError):
+            job_class.deserialize_data(lookup, user=user)
+
+        self.add_permissions("tenancy.view_tenant")
+        user = User.objects.get(pk=self.user.pk)  # Discard the permission cache
+        self.assertEqual(job_class.deserialize_data(lookup, user=user)["location"], location)
+
+
 class JobButtonReceiverTransactionTest(TransactionTestCase):
     """
     Test job button receiver features that require a transaction test case.
@@ -1607,11 +1713,69 @@ class JobButtonReceiverTransactionTest(TransactionTestCase):
             "object_model_name": f"{content_type.app_label}.{content_type.model}",
         }
 
+    def add_job_button(self, name, model, enabled=True):
+        """Add a button for the job button receiver `name` to objects of `model`."""
+        _job_class, job_model = get_job_class_and_model("job_button_receiver", name)
+        job_button = models.JobButton.objects.create(name=f"{name} Button", text="Run", job=job_model, enabled=enabled)
+        job_button.content_types.add(ContentType.objects.get_for_model(model))
+
     def test_missing_receive_job_button_method(self):
         module = "job_button_receiver"
         name = "TestJobButtonReceiverFail"
+        self.add_job_button(name, Location)
         job_result = create_job_result_and_run_job(module, name, **self.data)
         self.assertJobResultStatus(job_result, JobResultStatusChoices.STATUS_FAILURE)
+
+    def test_receive_job_button(self):
+        self.add_job_button("TestJobButtonReceiverSimple", Location)
+        job_result = create_job_result_and_run_job("job_button_receiver", "TestJobButtonReceiverSimple", **self.data)
+        self.assertJobResultStatus(job_result)
+
+    def test_object_of_a_type_no_button_applies_to(self):
+        """The object must be of a type that one of the job's buttons applies to, as its inputs may be crafted."""
+        self.add_job_button("TestJobButtonReceiverSimple", Device)
+        job_result = create_job_result_and_run_job("job_button_receiver", "TestJobButtonReceiverSimple", **self.data)
+        self.assertJobResultStatus(job_result, JobResultStatusChoices.STATUS_FAILURE)
+        self.assertTrue(
+            JobLogEntry.objects.filter(
+                job_result=job_result,
+                log_level=LogLevelChoices.LOG_ERROR,
+                message="No enabled job button for this job applies to dcim.location objects",
+            ).exists()
+        )
+
+    def test_disabled_button_does_not_apply(self):
+        """A disabled button isn't offered in the UI, so it doesn't permit the job to act on objects of its type."""
+        self.add_job_button("TestJobButtonReceiverSimple", Location, enabled=False)
+        job_result = create_job_result_and_run_job("job_button_receiver", "TestJobButtonReceiverSimple", **self.data)
+        self.assertJobResultStatus(job_result, JobResultStatusChoices.STATUS_FAILURE)
+        self.assertTrue(
+            JobLogEntry.objects.filter(
+                job_result=job_result,
+                log_level=LogLevelChoices.LOG_ERROR,
+                message="No enabled job button for this job applies to dcim.location objects",
+            ).exists()
+        )
+
+    def test_unviewable_object_is_reported_as_nonexistent(self):
+        """The object must be one the user running the job may view, and is otherwise reported as not found."""
+        self.add_job_button("TestJobButtonReceiverSimple", Location)
+        user = User.objects.create(username="job-button-user")
+
+        def error_for(object_pk):
+            job_result = create_job_result_and_run_job(
+                "job_button_receiver",
+                "TestJobButtonReceiverSimple",
+                username=user.username,
+                **{**self.data, "object_pk": object_pk},
+            )
+            self.assertJobResultStatus(job_result, JobResultStatusChoices.STATUS_FAILURE)
+            error_log = JobLogEntry.objects.get(job_result=job_result, log_level=LogLevelChoices.LOG_ERROR)
+            return error_log.message.replace(str(object_pk), "X")
+
+        nonexistent_error = error_for(uuid.uuid4())
+        self.assertEqual(error_for(self.location.pk), nonexistent_error)
+        self.assertEqual(error_for("not-a-uuid"), nonexistent_error)
 
 
 class JobHookReceiverTest(TestCase):
@@ -3053,6 +3217,9 @@ class K8sStrategyTestCase(_JobCancelTestBase):
 
         self.assertTrue(self.strategy._delete_k8s_job(job_result))
         mock_batch_api.delete_namespaced_job.assert_called_once()
+        self.assertEqual(
+            mock_batch_api.delete_namespaced_job.call_args.kwargs["_headers"], {"Content-Type": "application/json"}
+        )
 
     @mock.patch("nautobot.extras.jobs_cancel.kubernetes.client.BatchV1Api")
     @mock.patch("nautobot.extras.jobs_cancel.build_kubernetes_api_client")

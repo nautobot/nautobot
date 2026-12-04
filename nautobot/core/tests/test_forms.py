@@ -4,13 +4,16 @@ from unittest import mock
 
 from django import forms as django_forms
 from django.apps import apps as django_apps
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.contrib.contenttypes.models import ContentType
 from django.http import QueryDict
-from django.test import tag
+from django.test import override_settings, tag
 from django.urls import reverse
 from django_filters.filterset import FilterSet
 from netaddr import IPNetwork
 
+from nautobot.circuits import models as circuits_models
 from nautobot.core import filters, forms, testing
 from nautobot.core.utils import requests
 from nautobot.core.utils.filtering import get_filterset_parameter_form_field
@@ -18,6 +21,7 @@ from nautobot.dcim import filters as dcim_filters, forms as dcim_forms, models a
 from nautobot.dcim.tests import test_views
 from nautobot.extras import filters as extras_filters, models as extras_models
 from nautobot.ipam import forms as ipam_forms, models as ipam_models
+from nautobot.tenancy import models as tenancy_models
 
 
 class ExpandIPAddress(testing.TestCase):
@@ -370,6 +374,36 @@ class AddFieldToFormClassTest(testing.TestCase):
             )
 
 
+class RestrictFormFieldsTest(testing.TestCase):
+    """`restrict_form_fields()` limits every field's choices to the objects the user may view."""
+
+    class TestForm(django_forms.Form):
+        status = django_forms.ModelChoiceField(queryset=extras_models.Status.objects.all())
+        user = django_forms.ModelChoiceField(queryset=get_user_model().objects.all())
+        group = django_forms.ModelChoiceField(queryset=Group.objects.all())
+        content_type = django_forms.ModelChoiceField(queryset=ContentType.objects.all())
+
+    def setUp(self):
+        super().setUp()
+        self.visible_group = Group.objects.create(name="Visible Group")
+        self.hidden_group = Group.objects.create(name="Hidden Group")
+        self.other_user = get_user_model().objects.create(username="other-user")
+        self.add_permissions("auth.view_group", constraints={"name": "Visible Group"})
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+    def test_restrict_form_fields(self):
+        form = self.TestForm()
+        forms.restrict_form_fields(form, self.user)
+        self.assertFalse(form.fields["status"].queryset.exists())  # No permission to view statuses at all
+        self.assertQuerySetEqual(form.fields["user"].queryset, [self.user])  # A user may always view themselves
+        self.assertQuerySetEqual(
+            form.fields["group"].queryset.filter(pk__in=[self.visible_group.pk, self.hidden_group.pk]),
+            [self.visible_group],
+        )
+        # Any user may view content types
+        self.assertEqual(form.fields["content_type"].queryset.count(), ContentType.objects.count())
+
+
 class DynamicModelChoiceFieldTest(testing.TestCase):
     """Tests for DynamicModelChoiceField."""
 
@@ -404,6 +438,41 @@ class DynamicModelChoiceFieldTest(testing.TestCase):
         address = ipam_models.IPAddress.objects.create(address="10.1.1.1/24", namespace=namespace, status=ipaddr_status)
         self.assertEqual(self.field.prepare_value(address), address.pk)
         self.assertEqual(self.field_with_to_field_name.prepare_value(address), address.address)
+
+    def test_dropdown_sorted_by_name_by_default(self):
+        """Models whose default ordering groups by a parent object are sorted by name in dropdowns."""
+        for model in (
+            tenancy_models.Tenant,
+            dcim_models.PowerPanel,
+            circuits_models.ProviderNetwork,
+            extras_models.Job,
+            extras_models.DynamicGroup,
+        ):
+            for field_class in (forms.DynamicModelChoiceField, forms.DynamicModelMultipleChoiceField):
+                with self.subTest(model=model.__name__, field_class=field_class.__name__):
+                    field = field_class(queryset=model.objects.all())
+                    self.assertEqual(field.widget.attrs.get("data-query-param-sort"), '["name"]')
+
+    def test_dropdown_keeps_model_ordering(self):
+        """Models without a name, already ordered by name, or with deliberate ordering keep their own ordering."""
+        for model in (
+            ipam_models.IPAddress,  # no name field
+            extras_models.Status,  # already ordered by name
+            extras_models.Role,  # ordered by user-defined weight
+            dcim_models.Location,  # tree model
+            dcim_models.Device,  # natural ordering on name
+            dcim_models.Interface,  # natural ordering on name
+        ):
+            with self.subTest(model=model.__name__):
+                field = forms.DynamicModelChoiceField(queryset=model.objects.all())
+                self.assertNotIn("data-query-param-sort", field.widget.attrs)
+
+    def test_dropdown_explicit_sort_overrides_default(self):
+        """An explicit sort in query_params takes precedence over the default name sort."""
+        field = forms.DynamicModelChoiceField(
+            queryset=tenancy_models.Tenant.objects.all(), query_params={"sort": "-name"}
+        )
+        self.assertEqual(field.widget.attrs.get("data-query-param-sort"), '["-name"]')
 
 
 class DynamicModelMultipleChoiceFieldTest(testing.TestCase):
@@ -624,6 +693,40 @@ class MultiMatchModelMultipleChoiceFieldTest(testing.TestCase):
         for value in invalid_values:
             with self.assertRaises(django_forms.ValidationError):
                 field.clean(value)
+
+
+class MultipleContentTypeFieldTest(testing.TestCase):
+    def test_clean_choices_as_strings_returns_content_types(self):
+        field = forms.MultipleContentTypeField(choices_as_strings=True, required=False)
+        device_ct = ContentType.objects.get_for_model(dcim_models.Device)
+        rack_ct = ContentType.objects.get_for_model(dcim_models.Rack)
+
+        for value, expected in (
+            (["dcim.device"], [device_ct]),
+            (["dcim.device", "dcim.rack"], [device_ct, rack_ct]),
+            ([device_ct], [device_ct]),
+            ([], []),
+            (None, []),
+        ):
+            with self.subTest(value=value):
+                self.assertQuerySetEqual(field.clean(value), expected, ordered=False)
+
+        for value in (["dcim.nonexistent"], ["dcim.device", "not-a-content-type"], "dcim.device"):
+            with self.subTest(value=value), self.assertRaises(django_forms.ValidationError):
+                field.clean(value)
+
+    def test_clean_choices_as_strings_required(self):
+        field = forms.MultipleContentTypeField(choices_as_strings=True, required=True)
+
+        with self.assertRaises(django_forms.ValidationError):
+            field.clean([])
+
+    def test_prepare_value_choices_as_strings_renders_app_label_model(self):
+        field = forms.MultipleContentTypeField(choices_as_strings=True, required=False)
+        device_ct = ContentType.objects.get_for_model(dcim_models.Device)
+
+        self.assertEqual(field.prepare_value([device_ct]), ["dcim.device"])
+        self.assertEqual(field.prepare_value(["dcim.device"]), ["dcim.device"])
 
 
 class WidgetsTest(testing.TestCase):

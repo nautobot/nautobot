@@ -8,6 +8,7 @@ from rest_framework.response import Response
 from nautobot.core.choices import ButtonActionColorChoices
 from nautobot.core.templatetags.helpers import HTML_NONE
 from nautobot.core.ui import object_detail
+from nautobot.core.ui.bulk_buttons import BulkDeleteButton, BulkEditButton, BulkRenameButton
 from nautobot.core.ui.choices import SectionChoices
 from nautobot.core.views import generic
 from nautobot.core.views.utils import common_detail_view_context
@@ -16,6 +17,7 @@ from nautobot.dcim.tables import DeviceTable
 from nautobot.dcim.utils import render_software_version_and_image_files
 from nautobot.dcim.views import ComponentCreateViewMixin
 from nautobot.extras.models import ConfigContext
+from nautobot.ipam.models import VLAN
 from nautobot.ipam.tables import InterfaceIPAddressTable, InterfaceVLANTable, ServiceTable, VRFDeviceAssignmentTable
 from nautobot.ipam.utils import render_ip_with_nat
 from nautobot.virtualization.api import serializers
@@ -237,6 +239,13 @@ class VirtualMachineUIViewSet(NautobotUIViewSet):
                 table_title="Interfaces",
                 table_class=tables.VirtualMachineVMInterfaceTable,
                 table_filter="virtual_machine",
+                enable_bulk_actions=True,
+                form_id="vminterfaces-form",
+                footer_buttons=[
+                    BulkRenameButton(form_id="vminterfaces-form", model=VMInterface),
+                    BulkEditButton(form_id="vminterfaces-form", model=VMInterface),
+                    BulkDeleteButton(form_id="vminterfaces-form", model=VMInterface),
+                ],
                 header_extra_content_template_path="virtualization/inc/virtualmachine_vminterface_filter.html",
             ),
         ),
@@ -319,9 +328,13 @@ class VMInterfaceUIViewSet(ComponentCreateViewMixin, NautobotUIViewSet):
         context = super().get_extra_context(request, instance)
         if self.action == "retrieve" and instance is not None:
             vlans = []
-            if instance.untagged_vlan is not None:
-                vlans.append(instance.untagged_vlan)
-                vlans[0].tagged = False
+            # Restrict `untagged_vlan` (a single FK) the same way `tagged_vlans` is restricted below,
+            # so a user without view permission on that VLAN doesn't see it in the table.
+            if instance.untagged_vlan_id is not None:
+                untagged_vlan = VLAN.objects.restrict(request.user, "view").filter(pk=instance.untagged_vlan_id).first()
+                if untagged_vlan is not None:
+                    untagged_vlan.tagged = False
+                    vlans.append(untagged_vlan)
             for vlan in instance.tagged_vlans.restrict(request.user).select_related("vlan_group", "tenant", "role"):
                 vlan.tagged = True
                 vlans.append(vlan)

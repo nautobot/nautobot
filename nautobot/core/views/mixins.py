@@ -62,9 +62,10 @@ from nautobot.core.views.utils import (
     import_csv_helper,
     prepare_cloned_fields,
 )
+from nautobot.data_validation.tables import DataComplianceTableTab
 from nautobot.extras.context_managers import deferred_change_logging_for_bulk_operation
 from nautobot.extras.forms import NoteForm
-from nautobot.extras.models import ExportTemplate, Job, JobResult, SavedView, ScheduledJob, UserSavedViewAssociation
+from nautobot.extras.models import Job, JobResult, SavedView, ScheduledJob, UserSavedViewAssociation
 from nautobot.extras.tables import NoteTable, ObjectChangeTable
 from nautobot.extras.utils import (
     bulk_delete_with_bulk_change_logging,
@@ -405,6 +406,8 @@ class NautobotViewSetMixin(GenericViewSet, UIComponentsMixin, AccessMixin, GetRe
     # custom view attributes used for permission checks and handling
     custom_view_base_action = None
     custom_view_additional_permissions = None
+    # Does this action only serve partial HTML fragments via HTMX, and reject non-HTMX requests?
+    htmx_only = False
 
     @staticmethod
     def instantiate_if_needed(attr, default_cls):
@@ -501,6 +504,8 @@ class NautobotViewSetMixin(GenericViewSet, UIComponentsMixin, AccessMixin, GetRe
             return NoteTable
         elif self.action == "changelog":
             return ObjectChangeTable
+        elif self.action == "data_compliance":
+            return DataComplianceTableTab
 
         if self.table_class is None:
             raise NotImplementedError(
@@ -879,24 +884,9 @@ class ObjectListViewMixin(NautobotViewSetMixin, mixins.ListModelMixin):
 
     # 3.0 TODO: remove, irrelevant after #4746
     def check_for_export(self, request, model, content_type):
-        # Check for export template rendering
-        queryset = self.filter_queryset(self.get_queryset())
-        if request.GET.get("export"):
-            et = get_object_or_404(
-                ExportTemplate,
-                content_type=content_type,
-                name=request.GET.get("export"),
-            )
-            try:
-                return et.render_to_response(queryset)
-            except Exception as e:
-                messages.error(
-                    request,
-                    f"There was an error rendering the selected export template ({et.name}): {e}",
-                )
-
         # Check for YAML export support
-        elif "export" in request.GET and hasattr(model, "to_yaml"):
+        queryset = self.filter_queryset(self.get_queryset())
+        if request.GET.get("export") == "" and hasattr(model, "to_yaml"):
             response = HttpResponse(self.queryset_to_yaml(), content_type="text/yaml")
             filename = f"nautobot_{queryset.model._meta.verbose_name_plural}.yaml"
             response["Content-Disposition"] = f'attachment; filename="{filename}"'
@@ -1319,6 +1309,9 @@ class ObjectBulkDestroyViewMixin(NautobotViewSetMixin, BulkDestroyModelMixin, Bu
             # Hide actions column in the table for bulk destroy view
             if "actions" in table.columns:
                 table.columns.hide("actions")
+            # The confirmation form validates `pk` against the restricted queryset. Leave the selected objects that
+            # the user cannot delete out of self.pk_list, which the renderer turns into the form's hidden `pk` inputs.
+            self.pk_list = [str(pk) for pk in queryset.values_list("pk", flat=True)]
 
         data.update(
             {
@@ -1593,11 +1586,22 @@ class ObjectNotesViewMixin(NautobotViewSetMixin):
 class ObjectDataComplianceViewMixin(NautobotViewSetMixin):
     """
     UI Mixin for a DataCompliance to show up for a given object.
+
+    base_template: Specify to explicitly identify the base object detail template to render.
+        If not provided, "<app>/<model>.html", "<app>/<model>_retrieve.html", or "generic/object_retrieve.html"
+        will be used, as per `get_base_template()`.
     """
+
+    base_template: Optional[str] = None
 
     @drf_action(detail=True, url_path="data-compliance")
     def data_compliance(self, request, *args, **kwargs):
-        return Response({})
+        model = self.get_queryset().model
+        data = {
+            "base_template": get_base_template(self.base_template, model),
+            "active_tab": "data_compliance",
+        }
+        return Response(data)
 
 
 class ObjectOverviewViewMixin(NautobotViewSetMixin):
@@ -1617,7 +1621,7 @@ class ObjectOverviewViewMixin(NautobotViewSetMixin):
     overview_html = None
     overview_template_name = None
 
-    @drf_action(detail=True, custom_view_base_action="view")
+    @drf_action(detail=True, custom_view_base_action="view", htmx_only=True)
     def overview(self, request, *args, **kwargs):
         if request.headers.get("HX-Request", False):
             # Number of columns to skip and span, as sent by the toggle's `hx-vals`, defaulted when unusable
@@ -1701,7 +1705,12 @@ class ObjectBulkRenameViewMixin(NautobotViewSetMixin):
 
         action = "_preview" if "_preview" in request.POST else "_apply" if "_apply" in request.POST else None
 
-        form = self.form_class(request.POST if action else None, initial={"pk": query_pks})
+        # The form validates `pk` against the queryset restricted to objects the user can change. Leave the other
+        # selected objects out of the hidden `pk` inputs so that submitting the form does not fail validation.
+        form = self.form_class(
+            request.POST if action else None,
+            initial={"pk": [str(pk) for pk in selected_objects.values_list("pk", flat=True)]},
+        )
 
         if not form.is_valid():
             return self._render_form_response(request, form, selected_objects)
@@ -1724,6 +1733,9 @@ class ObjectBulkRenameViewMixin(NautobotViewSetMixin):
                         for obj in selected_objects:
                             obj.new_name = pattern.sub(replace, obj.name, timeout=timeout)
                             renamed_pks.append(obj.pk)
+                    except regex.error as e:
+                        form.add_error("replace", f"Invalid regex: {e}")
+                        return self._render_form_response(request, form, selected_objects)
                     except TimeoutError:
                         form.add_error(
                             "find",

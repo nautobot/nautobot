@@ -26,7 +26,7 @@ from django.utils.encoding import iri_to_uri
 from django.utils.formats import date_format
 from django.utils.html import format_html, format_html_join
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.utils.timezone import get_current_timezone, now
+from django.utils.timezone import get_current_timezone, localtime, now
 from django.views.generic import View
 from django_tables2 import RequestConfig
 from jsonschema import SchemaError
@@ -58,6 +58,7 @@ from nautobot.core.ui.breadcrumbs import (
 from nautobot.core.ui.choices import SectionChoices
 from nautobot.core.ui.titles import Titles
 from nautobot.core.utils.config import get_settings_or_config
+from nautobot.core.utils.data import coerce_paginate_count
 from nautobot.core.utils.deprecation import warn_deprecated_at_caller
 from nautobot.core.utils.lookup import (
     get_filterset_for_model,
@@ -144,6 +145,9 @@ from .models import (
     ApprovalWorkflowStage,
     ApprovalWorkflowStageDefinition,
     ApprovalWorkflowStageResponse,
+    ArchivedJobConsoleEntry,
+    ArchivedJobResult,
+    ArchivedObjectChange,
     ComputedField,
     ConfigContext,
     ConfigContextSchema,
@@ -185,6 +189,82 @@ from .models import (
 from .registry import registry
 
 logger = logging.getLogger(__name__)
+
+
+def render_jobresult_status(status):
+    """
+    Render a Bootstrap-style label for a JobResult (or ArchivedJobResult) status.
+
+    Args:
+        status (str): The job result status (e.g., "FAILURE", "PENDING", etc.).
+
+    Returns:
+        str: Safe HTML string for a styled label with a fixed ID so tests work.
+    """
+    mapping = {
+        "FAILURE": ("bg-danger", "Failed"),
+        "REVOKED": ("bg-danger", "Revoked"),
+        "IGNORED": ("bg-danger", "Ignored"),
+        "REJECTED": ("bg-danger", "Rejected"),
+        "PENDING": ("bg-body-secondary border", "Pending"),
+        "STARTED": ("bg-warning", "Running"),
+        "SUCCESS": ("bg-success", "Completed"),
+        "RECEIVED": ("bg-warning", "Received"),
+        "RETRY": ("bg-warning", "Retry"),
+    }
+
+    css_class, text = mapping.get(status, ("bg-body-secondary border", f"{status} (unrecognized)"))
+    return format_html(
+        '<span id="pending-result-label"><span class="badge {}">{}</span></span>',
+        css_class,
+        text,
+    )
+
+
+def render_jobresult_cancel_type(cancel_type):
+    """
+    Render a Bootstrap-style label for a JobCancelType.
+
+    Args:
+        cancel_type (str): The job result cancel type (e.g., "terminated", "reaped", etc.).
+
+    Returns:
+        str: Safe HTML string for a styled label with a fixed ID so tests work.
+    """
+    mapping = {
+        "terminated": ("bg-danger", "Terminated"),
+        "reaped": ("bg-warning", "Reaped"),
+        "abandoned": ("bg-body-secondary border", "Abandoned"),
+    }
+
+    css_class, text = mapping.get(cancel_type, ("bg-body-secondary border", f"{cancel_type} (unrecognized)"))
+    return format_html(
+        '<span id="cancel-type-label"><span class="badge {}">{}</span></span>',
+        css_class,
+        text,
+    )
+
+
+class JobResultButton(object_detail.Button):
+    """Custom Button that supports callable link_name and hides invalid buttons."""
+
+    def get_link(self, context):
+        """Resolve the link for this button."""
+        if callable(self.link_name):
+            return self.link_name(context)  # pylint: disable=not-callable
+        return None
+
+    def render(self, context):
+        """Render only if a valid link exists."""
+        if not self.get_link(context):
+            return ""  # Hide button if no link is resolvable
+        return super().render(context)
+
+
+class JobResultCancelPanel(object_detail.ObjectFieldsPanel):
+    def should_render(self, context):
+        return context["object"].status == JobResultStatusChoices.STATUS_REVOKED
+
 
 #
 # Approval Workflows
@@ -828,13 +908,17 @@ class ObjectApprovalWorkflowView(generic.GenericView):
             obj = get_object_or_404(model, **kwargs)
 
         # Gather all changes for this object (and its related objects)
-        approval_workflow = ApprovalWorkflow.objects.get(object_under_review_object_id=obj.pk)
+        approval_workflow = get_object_or_404(
+            ApprovalWorkflow.objects.restrict(request.user, "view"), object_under_review_object_id=obj.pk
+        )
         stage_table = tables.RelatedApprovalWorkflowStageTable(
-            ApprovalWorkflowStage.objects.filter(approval_workflow=approval_workflow),
+            ApprovalWorkflowStage.objects.restrict(request.user, "view").filter(approval_workflow=approval_workflow),
         )
         stage_table.columns.hide("approval_workflow")
         response_table = tables.RelatedApprovalWorkflowStageResponseTable(
-            ApprovalWorkflowStageResponse.objects.filter(approval_workflow_stage__approval_workflow=approval_workflow)
+            ApprovalWorkflowStageResponse.objects.restrict(request.user, "view").filter(
+                approval_workflow_stage__approval_workflow=approval_workflow
+            )
         )
 
         base_template = get_base_template(self.base_template, model)
@@ -859,6 +943,383 @@ class ObjectApprovalWorkflowView(generic.GenericView):
                 **common_detail_view_context(request, obj),
             },
         )
+
+
+#
+# Archived log models
+#
+
+
+class ArchivedJobConsoleEntriesTab(object_detail.DistinctViewTab):
+    def should_render(self, context):
+        if not super().should_render(context):
+            return False
+
+        if context.get("console_log_from_run", False):
+            return True
+
+        return ArchivedJobConsoleEntry.objects.filter(job_result_id=get_obj_from_context(context).id).exists()
+
+
+class ArchivedJobResultUIViewSet(ObjectDetailViewMixin, ObjectListViewMixin):
+    filterset_class = filters.ArchivedJobResultFilterSet
+    filterset_form_class = forms.ArchivedJobResultFilterForm
+    queryset = ArchivedJobResult.objects.all()
+    serializer_class = serializers.ArchivedJobResultSerializer
+    table_class = tables.ArchivedJobResultTable
+    action_buttons = ()
+
+    object_detail_content = object_detail.ObjectDetailContent(
+        panels=(
+            object_detail.ObjectFieldsPanel(
+                label="Summary of Results",
+                weight=100,
+                fields=[
+                    "name",
+                    "status",
+                    "date_created",
+                    "date_started",
+                    "user_name",
+                    "result",
+                ],
+                value_transforms={"status": [render_jobresult_status]},
+            ),
+            object_detail.Panel(
+                weight=200,
+                section=object_detail.SectionChoices.FULL_WIDTH,
+                body_content_template_path="extras/inc/archivedjoblogentry_table_filter.html",
+                body_wrapper_template_path="components/panel/body_wrapper_table.html",
+            ),
+        ),
+        extra_buttons=[
+            JobResultButton(
+                weight=120,
+                label="Export Logs",
+                color=ButtonActionColorChoices.EXPORT,
+                icon="mdi-database-export",
+                required_permissions=["extras.view_archivedjoblogentry"],
+                link_name=lambda ctx: (
+                    reverse("extras-api:archivedjoblogentry-list") + f"?job_result={ctx['object'].pk}&format=csv"
+                ),
+            ),
+            JobResultButton(
+                weight=130,
+                label="Export Console Logs",
+                color=ButtonActionColorChoices.EXPORT,
+                icon="mdi-database-export",
+                required_permissions=["extras.view_archivedjobconsoleentry"],
+                render_on_tab_id=["job_console_entries"],
+                link_name=lambda ctx: reverse(
+                    "extras:archivedjobresult_export_job_console_entries", kwargs={"pk": ctx["object"].pk}
+                ),
+            ),
+        ],
+        extra_tabs=[
+            ArchivedJobConsoleEntriesTab(
+                weight=object_detail.Tab.WEIGHT_ADVANCED_TAB + 50,
+                url_name="extras:archivedjobresult_job_console_entries",
+                tab_id="job_console_entries",
+                label="Console Log",
+                layout=object_detail.LayoutChoices.ONE_OVER_TWO,
+                panels=[],
+                required_permissions=["extras.view_archivedjobconsoleentry"],
+            )
+        ],
+    )
+
+    # Attach new panel directly to the Advanced tab
+    advanced_tab = next(tab for tab in object_detail_content.tabs if tab.label == "Advanced")
+    advanced_tab.panels = (
+        *advanced_tab.panels,
+        object_detail.ObjectTextPanel(
+            label="Job Keyword Arguments",
+            section=SectionChoices.LEFT_HALF,
+            weight=300,
+            object_field="task_kwargs",
+            render_as=object_detail.ObjectTextPanel.RenderOptions.JSON,
+        ),
+        object_detail.ObjectTextPanel(
+            label="Job Positional Arguments",
+            section=SectionChoices.LEFT_HALF,
+            weight=400,
+            object_field="task_args",
+            render_as=object_detail.ObjectTextPanel.RenderOptions.JSON,
+        ),
+        object_detail.ObjectTextPanel(
+            label="Job Celery Keyword Arguments",
+            section=SectionChoices.LEFT_HALF,
+            weight=500,
+            object_field="celery_kwargs",
+            render_as=object_detail.ObjectTextPanel.RenderOptions.JSON,
+        ),
+        JobResultCancelPanel(
+            label="Cancel Details",
+            section=SectionChoices.RIGHT_HALF,
+            weight=100,
+            fields=[
+                "date_canceled",
+                "canceled_by_user_name",
+                "cancel_type",
+            ],
+            value_transforms={
+                "cancel_type": [render_jobresult_cancel_type],
+            },
+        ),
+        object_detail.ObjectFieldsPanel(
+            label="Worker",
+            section=SectionChoices.RIGHT_HALF,
+            weight=200,
+            fields=[
+                "worker",
+                "task_name",
+                "meta",
+            ],
+        ),
+        object_detail.ObjectTextPanel(
+            label="Traceback",
+            section=SectionChoices.RIGHT_HALF,
+            weight=300,
+            object_field="traceback",
+            render_as=object_detail.ObjectTextPanel.RenderOptions.CODE,
+        ),
+    )
+
+    def get_extra_context(self, request, instance):
+        context = super().get_extra_context(request, instance)
+        if self.action in ["retrieve", "job_console_entries"]:
+            context.update(
+                {
+                    "result": instance,
+                    "console_log_from_run": instance.celery_kwargs.get("nautobot_job_console_log", False),
+                }
+            )
+
+        return context
+
+    @action(
+        detail=True,
+        url_path="log-table",
+        url_name="log-table",  # "log_table" would be more correct, but we're matching JobResultUIViewSet.log_table.
+        custom_view_base_action="view",
+    )
+    def log_table(self, request, pk=None):
+        """Return a rendered ArchivedJobLogEntry table for an ArchivedJobResult."""
+        instance = get_object_or_404(self.queryset.restrict(request.user, "view"), pk=pk)
+
+        filter_q = request.GET.get("q")
+        if filter_q:
+            queryset = instance.job_log_entries.restrict(request.user, "view").filter(
+                Q(message__icontains=filter_q) | Q(log_level__icontains=filter_q)
+            )
+        else:
+            queryset = instance.job_log_entries.restrict(request.user, "view")
+
+        log_table = tables.ArchivedJobLogEntryTable(data=queryset, user=request.user)
+        paginate = {
+            "paginator_class": EnhancedPaginator,
+            "per_page": get_paginate_count(request),
+        }
+        RequestConfig(request, paginate).configure(log_table)
+
+        if request.headers.get("HX-Request"):
+            job_is_pending = instance.status in JobResultStatusChoices.UNREADY_STATES
+
+            context = {
+                "job_result": instance,
+                "job_is_pending": job_is_pending,
+                "has_logs": queryset.exists(),
+                "table_html": log_table.as_html(request),
+                "log_table_url": request.get_full_path(),
+            }
+            response = render(request, "extras/inc/archivedjobresult_log_table_partial.html", context)
+            patch_vary_headers(response, ["HX-Request"])
+            return response
+
+        response = HttpResponse(log_table.as_html(request))
+        patch_vary_headers(response, ["HX-Request"])
+        return response
+
+    @action(
+        detail=True,
+        url_path="job-console-entries",
+        url_name="job_console_entries",
+        custom_view_base_action="view",
+        custom_view_additional_permissions=["extras.view_archivedjobconsoleentry"],
+    )
+    def job_console_entries(self, request, pk=None):
+        """
+        Display the ArchivedJobConsoleEntry records for a given ArchivedJobResult.
+
+        Unlike JobResultUIViewSet.job_console_entries this doesn't support real-time streaming,
+        since an ArchivedJobResult is already completed, by definition.
+        """
+        job_result = self.get_object()
+
+        # Handle HTMX polling for new log entries
+        entries = ArchivedJobConsoleEntry.objects.restrict(user=request.user).filter(job_result=job_result)
+
+        context = self.get_extra_context(request, job_result)
+        context.update(
+            {
+                "object": job_result,
+                "verbose_name": helpers.bettertitle(job_result._meta.verbose_name),
+                "verbose_name_plural": job_result._meta.verbose_name_plural,
+                "list_url": "extras:archivedjobresult_list",
+                "entries": entries,
+                "breadcrumbs": self.get_breadcrumbs(),
+                "view_action": "detail",
+            }
+        )
+        response = render(request, "extras/archivedjobresult_retrieve_console_log.html", context)
+
+        return response
+
+    @action(
+        detail=True,
+        url_path="export-job-console-entries",
+        url_name="export_job_console_entries",
+        custom_view_base_action="view",
+        custom_view_additional_permissions=["extras.view_archivedjobconsoleentry"],
+    )
+    def export_job_console_entries(self, request, pk=None):
+        """Export all console entries for an ArchivedJobResult as a plain-text file."""
+        job_result = self.get_object()
+
+        entries = ArchivedJobConsoleEntry.objects.restrict(user=request.user).filter(job_result=job_result)
+
+        lines = []
+        for entry in entries:
+            # Format: [14:30:45.123] text
+            ts = localtime(entry.timestamp).strftime("%H:%M:%S.%f")[:12]  # trim to ms
+            lines.append(f"[{ts}] {entry.text.strip()}")
+
+        content = "\n".join(lines)
+
+        filename = f"{settings.BRANDING_PREPENDED_FILENAME}job_console_entries_{job_result.pk}.txt"
+        response = HttpResponse(content, content_type="text/plain; charset=utf-8")
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+
+
+class ObjectChangeDetailViewMixin(ObjectDetailViewMixin):
+    """
+    Shared base mixin for ArchivedObjectChange and ObjectChange detail views.
+    """
+
+    class ChangeObjectFieldsPanel(object_detail.ObjectFieldsPanel):
+        """Render `object_repr` as the `changed_object` if no `changed_object` is identifiable."""
+
+        def render_value(self, key, value, context):
+            if key == "changed_object":
+                if value and getattr(value, "get_absolute_url", None):
+                    return helpers.hyperlinked_object(value)
+                else:
+                    obj = get_obj_from_context(context, self.context_object_key)
+                    return helpers.placeholder(obj.object_repr)
+            return super().render_value(key, value, context)
+
+    class SnapshotPanel(object_detail.ObjectTextPanel):
+        """Don't show snapshot panel if null, as `object_data` or `object_data_v2` can be"""
+
+        def should_render(self, context):
+            return (
+                super().should_render(context) and getattr(get_obj_from_context(context), self.object_field) is not None
+            )
+
+    object_detail_content = object_detail.ObjectDetailContent(
+        panels=(
+            ChangeObjectFieldsPanel(
+                label="Change",
+                section=SectionChoices.LEFT_HALF,
+                weight=100,
+                fields=(
+                    "time",
+                    "user_name",
+                    "action",
+                    "changed_object_type",
+                    "changed_object",
+                    "request_id",
+                    "change_context",
+                    "change_context_detail",
+                ),
+            ),
+            SnapshotPanel(
+                label="Object Data",
+                section=SectionChoices.LEFT_HALF,
+                weight=200,
+                object_field="object_data",
+                render_as=object_detail.ObjectTextPanel.RenderOptions.JSON,
+                collapsed=True,
+            ),
+            SnapshotPanel(
+                label="Object Data v2",
+                section=SectionChoices.LEFT_HALF,
+                weight=250,
+                object_field="object_data_v2",
+                render_as=object_detail.ObjectTextPanel.RenderOptions.JSON,
+                collapsed=True,
+            ),
+            object_detail.TextPanel(
+                label="Difference",
+                section=SectionChoices.RIGHT_HALF,
+                weight=100,
+                render_placeholder=False,
+                body_content_template_path="extras/inc/objectchange_diff_panel.html",
+                header_extra_content_template_path="extras/inc/objectchange_diff_header.html",
+            ),
+            object_detail.ObjectsTablePanel(
+                table_title="Related Changes",
+                section=SectionChoices.FULL_WIDTH,
+                weight=300,
+                context_table_key="related_changes_table",
+                header_extra_content_template_path="extras/inc/related_changes_header.html",
+                footer_content_template_path=None,
+            ),
+        )
+    )
+
+    def get_extra_context(self, request, instance):
+        """
+        Add the snapshot diff, previous/next change links, and Related Changes table to the detail view context.
+        """
+        context = super().get_extra_context(request, instance)
+
+        if self.action == "retrieve":
+            # `related_changes` here is NOT `instance.get_related_changes()`, despite the similar names.
+            # `related_changes` == others with the same `request_id`, regardless of `changed_object`.
+            # `instance.get_related_changes()` == others with the same `changed_object`, regardless of `request_id`.
+            related_changes = (
+                self.queryset.restrict(request.user, "view")
+                .filter(request_id=instance.request_id)
+                .exclude(pk=instance.pk)
+            )
+            related_changes_table = self.table_class(data=related_changes, orderable=False)  # pylint: disable=not-callable
+            paginate = {"paginator_class": EnhancedPaginator, "per_page": get_paginate_count(request)}
+            RequestConfig(request, paginate).configure(related_changes_table)
+
+            snapshots = instance.get_snapshots()
+
+            context.update(
+                {
+                    "diff_added": snapshots["differences"]["added"],
+                    "diff_removed": snapshots["differences"]["removed"],
+                    "next_change": instance.get_next_change(request.user),
+                    "prev_change": instance.get_prev_change(request.user),
+                    "related_changes_table": related_changes_table,
+                    "related_changes_count": related_changes.count(),
+                }
+            )
+
+        return context
+
+
+class ArchivedObjectChangeUIViewSet(ObjectChangeDetailViewMixin, ObjectListViewMixin):
+    filterset_class = filters.ArchivedObjectChangeFilterSet
+    filterset_form_class = forms.ArchivedObjectChangeFilterForm
+    queryset = ArchivedObjectChange.objects.all()
+    serializer_class = serializers.ArchivedObjectChangeSerializer
+    table_class = tables.ArchivedObjectChangeTable
+    action_buttons = ("export",)
 
 
 #
@@ -1750,7 +2211,7 @@ class DynamicGroupUIViewSet(NautobotUIViewSet):
 
         elif self.action == "members":
             # Members tab
-            context["base_template"] = get_base_template(self.base_template, instance.model)
+            context["base_template"] = get_base_template(self.base_template, instance.model)  # pylint: disable=no-member
             model = instance.model
             table_class = get_table_for_model(model)
             members = instance.members
@@ -2511,15 +2972,16 @@ class JobUIViewSet(NautobotUIViewSet):
                 label="Run/Schedule",
                 icon="mdi-play",
                 color=ButtonActionColorChoices.RUN,
-                required_permissions=["extras.job_run"],
+                required_permissions=["extras.run_job"],
             ),
         ],
     )
 
     def get_object(self):
-        # Reload the job class to ensure we have the latest version
         obj = super().get_object()
-        if self.action == "update":
+        # Edits always reload to pick up the latest Job code. The detail view reloads only when this process has
+        # not imported the Job yet, since JOBS_ROOT and Git repository Jobs are not loaded at startup.
+        if self.action == "update" or (self.action == "retrieve" and obj.installed and obj.job_class is None):
             get_job(obj.class_path, reload=True)
         return obj
 
@@ -2821,6 +3283,7 @@ class JobUIViewSet(NautobotUIViewSet):
                     )
 
             job_form = job_class.as_form(initial=initial)
+            restrict_form_fields(job_form, request.user)
             job_execution_form = job_class.as_execution_form(initial=initial)
 
         except RuntimeError as err:
@@ -2836,6 +3299,9 @@ class JobUIViewSet(NautobotUIViewSet):
 
         job_class = get_job(job_model.class_path, reload=True)
         job_form = job_class.as_form(request.POST, request.FILES) if job_class is not None else None
+        if job_form is not None:
+            # Object variables only accept objects that the user may view
+            restrict_form_fields(job_form, request.user)
         job_form_is_valid = job_form is not None and job_form.is_valid()
         job_execution_form = job_class.as_execution_form(request.POST) if job_class is not None else None
 
@@ -2843,6 +3309,7 @@ class JobUIViewSet(NautobotUIViewSet):
         if self.request.headers.get("HX-Request", False) and request.POST.get("render_job_form"):
             initial_form_data = normalize_querydict(request.POST, form_class=job_class.as_form_class())
             job_form = job_class.as_form(initial=initial_form_data)
+            restrict_form_fields(job_form, request.user)
             job_execution_form = job_class.as_execution_form(initial=initial_form_data)
             if self._resolve_enable_scheduling(request, job_model):
                 schedule_form = forms.JobScheduleForm(initial=initial_form_data)
@@ -2901,34 +3368,57 @@ class JobUIViewSet(NautobotUIViewSet):
             ignore_singleton_lock = job_execution_form.cleaned_data.get("_ignore_singleton_lock", False)
             schedule_type = schedule_form.cleaned_data["_schedule_type"]
 
-            with transaction.atomic():
-                scheduled_job = ScheduledJob.create_schedule(
-                    job_model,
-                    request.user,
-                    name=schedule_form.cleaned_data.get("_schedule_name"),
-                    start_time=schedule_form.cleaned_data.get("_schedule_start_time"),
-                    interval=schedule_type,
-                    crontab=schedule_form.cleaned_data.get("_recurrence_custom_time"),
-                    job_queue=job_queue,
-                    profile=profile,
-                    console_log=console_log,
-                    ignore_singleton_lock=ignore_singleton_lock,
-                    job_kwargs=job_class.serialize_data(job_form.cleaned_data),
-                )
-                scheduled_job_has_approval_workflow = scheduled_job.has_approval_workflow_definition()
-                is_scheduled = schedule_type in JobExecutionType.SCHEDULE_CHOICES
-                if job_model.has_sensitive_variables and scheduled_job_has_approval_workflow:
-                    messages.error(
-                        request,
-                        "Unable to run or schedule job: "
-                        "This job is flagged as possibly having sensitive variables but also has an applicable approval workflow definition."
-                        "Modify or remove the approval workflow definition or modify the job to set `has_sensitive_variables` to False.",
+            try:
+                with transaction.atomic():
+                    scheduled_job = ScheduledJob.create_schedule(
+                        job_model,
+                        request.user,
+                        name=schedule_form.cleaned_data.get("_schedule_name"),
+                        start_time=schedule_form.cleaned_data.get("_schedule_start_time"),
+                        interval=schedule_type,
+                        crontab=schedule_form.cleaned_data.get("_recurrence_custom_time"),
+                        job_queue=job_queue,
+                        profile=profile,
+                        console_log=console_log,
+                        ignore_singleton_lock=ignore_singleton_lock,
+                        job_kwargs=job_class.serialize_data(job_form.cleaned_data),
                     )
-                    scheduled_job.delete()
-                    del scheduled_job
-                else:
-                    if dryrun and not is_scheduled:
-                        # Enqueue job for immediate execution when dryrun and (no schedule, no has_sensitive_variables)
+                    scheduled_job_has_approval_workflow = scheduled_job.has_approval_workflow_definition()
+                    is_scheduled = schedule_type in JobExecutionType.SCHEDULE_CHOICES
+                    if job_model.has_sensitive_variables and scheduled_job_has_approval_workflow:
+                        messages.error(
+                            request,
+                            "Unable to run or schedule job: "
+                            "This job is flagged as possibly having sensitive variables but also has an applicable approval workflow definition."
+                            "Modify or remove the approval workflow definition or modify the job to set `has_sensitive_variables` to False.",
+                        )
+                        scheduled_job.delete()
+                        del scheduled_job
+                    else:
+                        if dryrun and not is_scheduled:
+                            # Enqueue job for immediate execution when dryrun and (no schedule, no has_sensitive_variables)
+                            scheduled_job.delete()
+                            del scheduled_job
+                            return self._handle_immediate_execution(
+                                request,
+                                job_model,
+                                job_class,
+                                job_form,
+                                profile,
+                                ignore_singleton_lock,
+                                job_queue,
+                                console_log,
+                                return_url,
+                            )
+                        # Step 1: Check if approval is required
+                        if scheduled_job_has_approval_workflow:
+                            return self._handle_approval_workflow_response(request, scheduled_job, return_url)
+
+                        # Step 3: If approval is not required
+                        if is_scheduled:
+                            return self._handle_scheduled_job_response(request, scheduled_job, return_url)
+
+                        # Step 4: Immediate execution (no schedule, no approval)
                         scheduled_job.delete()
                         del scheduled_job
                         return self._handle_immediate_execution(
@@ -2942,28 +3432,8 @@ class JobUIViewSet(NautobotUIViewSet):
                             console_log,
                             return_url,
                         )
-                    # Step 1: Check if approval is required
-                    if scheduled_job_has_approval_workflow:
-                        return self._handle_approval_workflow_response(request, scheduled_job, return_url)
-
-                    # Step 3: If approval is not required
-                    if is_scheduled:
-                        return self._handle_scheduled_job_response(request, scheduled_job, return_url)
-
-                    # Step 4: Immediate execution (no schedule, no approval)
-                    scheduled_job.delete()
-                    del scheduled_job
-                    return self._handle_immediate_execution(
-                        request,
-                        job_model,
-                        job_class,
-                        job_form,
-                        profile,
-                        ignore_singleton_lock,
-                        job_queue,
-                        console_log,
-                        return_url,
-                    )
+            except ValidationError as e:
+                messages.error(request, f"Unable to run or schedule job: {'; '.join(e.messages)}")
 
         if return_url:
             return redirect(return_url)
@@ -3259,10 +3729,12 @@ class SavedViewUIViewSet(
                 return redirect(reverse(view_name))
         pagination_count = param_dict.get("per_page", None)
         if not pagination_count:
-            if derived_instance and derived_instance.config.get("pagination_count", None):
-                pagination_count = derived_instance.config["pagination_count"]
-            else:
-                pagination_count = get_settings_or_config("PAGINATE_COUNT", fallback=PAGINATE_COUNT_DEFAULT)
+            derived_count = None
+            if derived_instance and isinstance(derived_instance.config, dict):
+                derived_count = coerce_paginate_count(derived_instance.config.get("pagination_count", None))
+            pagination_count = derived_count or get_settings_or_config(
+                "PAGINATE_COUNT", fallback=PAGINATE_COUNT_DEFAULT
+            )
         sv.config["pagination_count"] = int(pagination_count)
         sort_order = param_dict.get("sort", [])
         if not sort_order:
@@ -3717,60 +4189,6 @@ def render_jobresult_files(files_manager):
     return format_html("<ul>{}</ul>", format_html_join("", "{}", ((link,) for link in links)))
 
 
-def render_jobresult_status(status):
-    """
-    Render a Bootstrap-style label for a JobResult status.
-
-    Args:
-        status (str): The job result status (e.g., "FAILURE", "PENDING", etc.).
-
-    Returns:
-        str: Safe HTML string for a styled label with a fixed ID so tests work.
-    """
-    mapping = {
-        "FAILURE": ("bg-danger", "Failed"),
-        "REVOKED": ("bg-danger", "Revoked"),
-        "IGNORED": ("bg-danger", "Ignored"),
-        "REJECTED": ("bg-danger", "Rejected"),
-        "PENDING": ("bg-body-secondary border", "Pending"),
-        "STARTED": ("bg-warning", "Running"),
-        "SUCCESS": ("bg-success", "Completed"),
-        "RECEIVED": ("bg-warning", "Received"),
-        "RETRY": ("bg-warning", "Retry"),
-    }
-
-    css_class, text = mapping.get(status, ("bg-body-secondary border", f"{status} (unrecognized)"))
-    return format_html(
-        '<span id="pending-result-label"><span class="badge {}">{}</span></span>',
-        css_class,
-        text,
-    )
-
-
-def render_jobresult_cancel_type(cancel_type):
-    """
-    Render a Bootstrap-style label for a JobCancelType.
-
-    Args:
-        cancel_type (str): The job result cancel type (e.g., "terminated", "reaped", etc.).
-
-    Returns:
-        str: Safe HTML string for a styled label with a fixed ID so tests work.
-    """
-    mapping = {
-        "terminated": ("bg-danger", "Terminated"),
-        "reaped": ("bg-warning", "Reaped"),
-        "abandoned": ("bg-body-secondary border", "Abandoned"),
-    }
-
-    css_class, text = mapping.get(cancel_type, ("bg-body-secondary border", f"{cancel_type} (unrecognized)"))
-    return format_html(
-        '<span id="cancel-type-label"><span class="badge {}">{}</span></span>',
-        css_class,
-        text,
-    )
-
-
 class JobResultSummaryPanel(object_detail.ObjectFieldsPanel):
     def render_value(self, key, value, context):
         """Render a placeholder for certain fields if the job hasn't yet completed."""
@@ -3781,22 +4199,6 @@ class JobResultSummaryPanel(object_detail.ObjectFieldsPanel):
         if key == "result" and value is None:
             return helpers.placeholder(value)  # instead of an explicitly rendered `null`
         return super().render_value(key, value, context)
-
-
-class JobResultButton(object_detail.Button):
-    """Custom Button that supports callable link_name and hides invalid buttons."""
-
-    def get_link(self, context):
-        """Resolve the link for this button."""
-        if callable(self.link_name):
-            return self.link_name(context)  # pylint: disable=not-callable
-        return None
-
-    def render(self, context):
-        """Render only if a valid link exists."""
-        if not self.get_link(context):
-            return ""  # Hide button if no link is resolvable
-        return super().render(context)
 
 
 class JobRunButton(JobResultButton):
@@ -3836,11 +4238,6 @@ class JobResultJobConsoleEntriesTab(object_detail.DistinctViewTab):
             return True
 
         return False
-
-
-class JobResultCancelPanel(object_detail.ObjectFieldsPanel):
-    def should_render(self, context):
-        return context["object"].status == JobResultStatusChoices.STATUS_REVOKED
 
 
 class JobResultUIViewSet(
@@ -4195,7 +4592,7 @@ class JobResultUIViewSet(
         lines = []
         for entry in entries:
             # Format: [14:30:45.123] text
-            ts = entry.timestamp.strftime("%H:%M:%S.%f")[:12]  # trim to ms
+            ts = localtime(entry.timestamp).strftime("%H:%M:%S.%f")[:12]  # trim to ms
             lines.append(f"[{ts}] {entry.text.strip()}")
 
         content = "\n".join(lines)
@@ -4334,75 +4731,13 @@ class JobButtonUIViewSet(NautobotUIViewSet):
 #
 # Change logging
 #
-class ObjectChangeUIViewSet(ObjectDetailViewMixin, ObjectListViewMixin):
+class ObjectChangeUIViewSet(ObjectChangeDetailViewMixin, ObjectListViewMixin):
     filterset_class = filters.ObjectChangeFilterSet
     filterset_form_class = forms.ObjectChangeFilterForm
     queryset = ObjectChange.objects.all()
     serializer_class = serializers.ObjectChangeSerializer
     table_class = tables.ObjectChangeTable
     action_buttons = ("export",)
-
-    class ChangeObjectFieldsPanel(object_detail.ObjectFieldsPanel):
-        def render_value(self, key, value, context):
-            if key == "changed_object":
-                if value and getattr(value, "get_absolute_url", None):
-                    return helpers.hyperlinked_object(value)
-                else:
-                    obj = get_obj_from_context(context, self.context_object_key)
-                    return helpers.placeholder(obj.object_repr)
-            return super().render_value(key, value, context)
-
-    object_detail_content = object_detail.ObjectDetailContent(
-        panels=(
-            ChangeObjectFieldsPanel(
-                label="Change",
-                section=SectionChoices.LEFT_HALF,
-                weight=100,
-                fields=(
-                    "time",
-                    "user_name",
-                    "action",
-                    "changed_object_type",
-                    "changed_object",
-                    "request_id",
-                    "change_context",
-                    "change_context_detail",
-                ),
-            ),
-            object_detail.ObjectTextPanel(
-                label="Object Data",
-                section=SectionChoices.LEFT_HALF,
-                weight=200,
-                object_field="object_data",
-                render_as=object_detail.ObjectTextPanel.RenderOptions.JSON,
-                collapsed=True,
-            ),
-            object_detail.ObjectTextPanel(
-                label="Object Data v2",
-                section=SectionChoices.LEFT_HALF,
-                weight=250,
-                object_field="object_data_v2",
-                render_as=object_detail.ObjectTextPanel.RenderOptions.JSON,
-                collapsed=True,
-            ),
-            object_detail.TextPanel(
-                label="Difference",
-                section=SectionChoices.RIGHT_HALF,
-                weight=100,
-                render_placeholder=False,
-                body_content_template_path="extras/inc/objectchange_diff_panel.html",
-                header_extra_content_template_path="extras/inc/objectchange_diff_header.html",
-            ),
-            object_detail.ObjectsTablePanel(
-                table_title="Related Changes",
-                section=SectionChoices.FULL_WIDTH,
-                weight=300,
-                context_table_key="related_changes_table",
-                header_extra_content_template_path="extras/inc/related_changes_header.html",
-                footer_content_template_path=None,
-            ),
-        )
-    )
 
     # 2.0 TODO: Remove this remapping and solve it at the `BaseFilterSet` as it is addressing a breaking change.
     def get(self, request, *args, **kwargs):
@@ -4422,38 +4757,6 @@ class ObjectChangeUIViewSet(ObjectDetailViewMixin, ObjectListViewMixin):
             request.GET._mutable = False
 
         return super().get(request=request, *args, **kwargs)
-
-    def get_extra_context(self, request, instance):
-        """
-        Adds snapshot diff and related changes table for the object change detail view.
-        """
-        context = super().get_extra_context(request, instance)
-
-        if self.action == "retrieve":
-            related_changes = instance.get_related_changes(user=request.user).filter(request_id=instance.request_id)
-            related_changes_table = tables.ObjectChangeTable(
-                data=related_changes,
-                orderable=False,
-            )
-            paginate = {
-                "paginator_class": EnhancedPaginator,
-                "per_page": get_paginate_count(request),
-            }
-            RequestConfig(request, paginate).configure(related_changes_table)
-            snapshots = instance.get_snapshots()
-
-            context.update(
-                {
-                    "diff_added": snapshots["differences"]["added"],
-                    "diff_removed": snapshots["differences"]["removed"],
-                    "next_change": instance.get_next_change(request.user),
-                    "prev_change": instance.get_prev_change(request.user),
-                    "related_changes_table": related_changes_table,
-                    "related_changes_count": related_changes.count(),
-                }
-            )
-
-        return context
 
 
 class ObjectChangeLogView(generic.GenericView):
