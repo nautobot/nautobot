@@ -229,23 +229,28 @@ class ArchivedJobResult(ArchivedLogModel, CustomFieldModel):
     # Indexed like the `JobResult.job_model_id`, for listing a job's archived results.
     job_model_id = models.UUIDField(blank=True, null=True, db_index=True)
     name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, db_index=True)
-    # Not indexed, as only live `JobResult` records are looked up by `task_name` during job execution.
+    # Indexed to match `JobResult.task_name`. Not a filterset field, so this serves ad hoc lookups of a
+    # Celery task's archived results rather than any UI or API query.
     task_name = models.CharField(  # noqa: DJ001  # matches the live column, which is nullable
         max_length=CHARFIELD_MAX_LENGTH,
         null=True,
+        db_index=True,
         help_text="Registered name of the Celery task for this job. Internal use only.",
     )
     date_created = models.DateTimeField(db_index=True)
-    # `date_started` and `date_done` are not indexed, unlike the equivalent `JobResult` fields, as
-    # `ArchivedJobResult` is almost always filtered or ordered by its `date_created` alone.
+    # Not indexed, unlike the equivalent `JobResult` field: archived results are filtered by `date_created`
+    # or `date_done` far more often than by when a job began running.
     date_started = models.DateTimeField(null=True, blank=True)
-    date_done = models.DateTimeField(null=True, blank=True)
+    # Indexed like `JobResult.date_done`, for selecting archived results by when they finished.
+    date_done = models.DateTimeField(null=True, blank=True, db_index=True)
     # Not indexed. Unlike the `JobResult.user` foreign key, `user` cannot be followed from an `ArchivedJobResult`
     user_id = models.UUIDField(blank=True, null=True)
     # `JobResult` has no `user_name` field; it reads the username through its `user` foreign key. With only the
     # user's id archived, the username would be unrecoverable once the User is deleted, so rotation records it
     # here, as `ObjectChange.user_name` already does.
-    user_name = models.CharField(max_length=150, blank=True, default="")
+    # Indexed for the exact `user_name` filter. The `q` search predicate matches it with `icontains`, which a
+    # btree index cannot serve, so that path does not benefit.
+    user_name = models.CharField(max_length=150, blank=True, default="", db_index=True)
     # Not indexed on its own, unlike the live field: it leads `extras_ajr_statrcreate_idx`.
     status = models.CharField(
         max_length=30,
@@ -387,12 +392,13 @@ class ArchivedJobLogEntry(ArchivedLogModel):
     job_result = models.ForeignKey(
         to="extras.ArchivedJobResult", on_delete=models.CASCADE, related_name="job_log_entries"
     )
-    # `log_level` and `created` are not indexed on their own, as entries are only retrieved within the
-    # context of a specific job result, which the index `extras_ajoblog_jr_created_idx` covers.
+    # `log_level` is not indexed on its own, as entries are only retrieved within the context of a specific
+    # job result, which the index `extras_ajoblog_jr_created_idx` covers. `created` is indexed separately,
+    # for sweeps that select entries by age across all job results.
     log_level = models.CharField(max_length=32, choices=LogLevelChoices, default=LogLevelChoices.LOG_INFO)
     grouping = models.CharField(max_length=JOB_LOG_MAX_GROUPING_LENGTH, default="main")
     message = models.TextField(blank=True)
-    created = models.DateTimeField()
+    created = models.DateTimeField(db_index=True)
     log_object = models.CharField(max_length=JOB_LOG_MAX_LOG_OBJECT_LENGTH, blank=True, default="")
     absolute_url = models.CharField(max_length=JOB_LOG_MAX_ABSOLUTE_URL_LENGTH, blank=True, default="")
 
@@ -444,7 +450,9 @@ class ArchivedJobConsoleEntry(ArchivedLogModel):
     job_result = models.ForeignKey(
         to="extras.ArchivedJobResult", on_delete=models.CASCADE, related_name="job_console_entries"
     )
-    timestamp = models.DateTimeField(help_text="Timestamp when this output has been produced / received")
+    # Indexed on its own as well as in `extras_ajobconsole_jr_ts_idx`, for sweeps that select entries by age
+    # across all job results.
+    timestamp = models.DateTimeField(db_index=True, help_text="Timestamp when this output has been produced / received")
     output_type = models.CharField(
         max_length=10,
         choices=JobConsoleEntryOutputTypeChoices,

@@ -1305,7 +1305,7 @@ class JobConsoleEntry(BaseModel):
 
     job_result = models.ForeignKey(to="extras.JobResult", on_delete=models.CASCADE, related_name="job_console_entries")
     timestamp = models.DateTimeField(
-        auto_now_add=True, help_text="Timestamp when this output has been produced / received"
+        auto_now_add=True, db_index=True, help_text="Timestamp when this output has been produced / received"
     )
     output_type = models.CharField(
         max_length=10,
