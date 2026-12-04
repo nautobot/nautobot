@@ -181,5 +181,3 @@ The archive models are defined that way so that a deployment can keep the archiv
 
 !!! info "The Archive Old Records Job opens its transactions on the default database"
     The Job copies a batch into the archive table and deletes the live rows in one transaction on the `default` database. If a router sends the archive models to a second database, the Job writes the copy outside that transaction. This could temporarily leave records in both databases, but simply re-run the job to address.
-
-    Object permission constraints on the archive models do not work on archived models.
