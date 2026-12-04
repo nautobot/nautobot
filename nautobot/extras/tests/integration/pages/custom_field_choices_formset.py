@@ -17,11 +17,12 @@ class CustomFieldChoicesFormset:
     _ADD_ROW = "#custom-field-choices a.add-row"
     _DELETE_ROW = "a.delete-row"
     _FIELD = "[name='" + _PREFIX + "-{index}-{name}']"
+    _TOTAL_FORMS = f"#id_{_PREFIX}-TOTAL_FORMS"
     # The form template lists each field's errors as list items in the field's cell.
     _ROW_ERRORS = "li.text-danger"
 
     def __init__(self, page):
-        """Bind the component to a Playwright *page* that shows the custom field form."""
+        """Store the Playwright *page*, which shows the custom field add or edit form."""
         self.page = page
 
     def _field(self, index, name):
@@ -49,22 +50,22 @@ class CustomFieldChoicesFormset:
     def add_row(self):
         """Click "Add another Custom Field Choice", wait for the new row, and return its index.
 
-        The index numbering includes every row in the DOM, including hidden ones, so the new row's index
-        is the number of rows that existed before the click.
+        `jquery.formset.js` gives the new row the index that `TOTAL_FORMS` has before the click.
         """
-        index = self.page.locator(self._ROWS).count()
+        index = int(self.page.locator(self._TOTAL_FORMS).input_value())
         self.page.locator(self._ADD_ROW).click()
         expect(self._field(index, "value")).to_be_visible()
         return index
 
     def delete_row(self, index):
-        """Click the delete link of the row at *index* and wait until the row is no longer shown.
+        """Click the delete link of the row at *index* and wait until one fewer row is shown.
 
-        A row for a saved choice is hidden and marked for deletion. A new row is removed.
+        A row for a saved choice is hidden and marked for deletion. A new row is removed, and the rows
+        after it are numbered again.
         """
-        row = self._row(index)
-        row.locator(self._DELETE_ROW).click()
-        expect(row).to_be_hidden()
+        shown = self._visible_rows().count()
+        self._row(index).locator(self._DELETE_ROW).click()
+        expect(self._visible_rows()).to_have_count(shown - 1)
 
     # -------------------------------------------------------------------------
     # Assertions

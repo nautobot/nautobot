@@ -10,7 +10,7 @@ class CustomFieldFormPage(ObjectFormPage):
     """Page object for the Custom Field add form, and for the edit form that `click_edit` opens."""
 
     # customfield_form.js shows only the cards and fields that apply to the selected type, and disables the
-    # inputs it hides, so the browser does not submit their values. The `choices` component handles the choice rows.
+    # inputs it hides, so the browser does not submit their values.
     ADD_PATH = "/extras/custom-fields/add/"
 
     _TYPE = "#id_type"
@@ -19,11 +19,11 @@ class CustomFieldFormPage(ObjectFormPage):
     _VALIDATION_FIELD = "#nb-validation-{name}-field"
     _VALIDATION_HELP_TEXT = "#nb-validation-{name}-field .form-text"
     # Picking a content type makes HTMX replace the Scope filter card with a card that contains the filter tabs. The
-    # form's submit handler reads that card's Advanced tab, so wait for it before submitting.
+    # form's submit handler reads that card's Advanced tab, so `pick_content_type` waits until the tabs are in the page.
     _SCOPE_FILTER_TABS = "#nb-scope-filter-form-container #filter-tabs"
 
     def __init__(self, page, base_url):
-        """Bind the page object, and the choice rows component, to *page*."""
+        """Store *page* and *base_url*, and create the `choices` component for the choice rows on *page*."""
         super().__init__(page, base_url)
         self.choices = CustomFieldChoicesFormset(page)
 
@@ -59,7 +59,7 @@ class CustomFieldFormPage(ObjectFormPage):
     # Type-dependent cards and fields
     # -------------------------------------------------------------------------
 
-    # The Custom Field Choices card has its own pair, `choices.expect_visible()` and `choices.expect_hidden()`.
+    # To check whether the Custom Field Choices card is shown, call `choices.expect_visible()` or `choices.expect_hidden()`.
 
     def expect_validation_rules_card_visible(self):
         """Assert (auto-retrying) that the Validation Rules card is shown."""

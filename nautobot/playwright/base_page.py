@@ -156,6 +156,10 @@ class BasePage:
         option.wait_for(state="visible", timeout=10_000)
         option.click()
 
+    def pick_choice(self, field_name, text):
+        """Pick the option labelled *text* in the Select2 field *field_name*, whose options are fixed choices."""
+        self.select2_filter_pick(field_name, search=text, pick_text=text)
+
     # -------------------------------------------------------------------------
     # Favorites
     # -------------------------------------------------------------------------
@@ -270,3 +274,11 @@ class BasePage:
         key_cell = self.page.locator("td:first-child").filter(has_text=re.compile(rf"^\s*{re.escape(key)}\s*$"))
         row = self.panel(title).locator("tr").filter(has=key_cell)
         expect(row.locator("td").nth(1)).to_contain_text(value)
+
+    def expect_panel_cell(self, title, text):
+        """Assert (auto-retrying) that the panel titled *title* has a table cell whose text is exactly *text*."""
+        expect(self.panel(title).get_by_role("cell", name=text, exact=True)).to_be_visible()
+
+    def expect_no_panel_cell(self, title, text):
+        """Assert (auto-retrying) that the panel titled *title* has no table cell whose text is exactly *text*."""
+        expect(self.panel(title).get_by_role("cell", name=text, exact=True)).to_have_count(0)

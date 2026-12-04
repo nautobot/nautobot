@@ -1,1 +1,1 @@
-Ported the custom field Selenium tests to Playwright.
+Replaced the Selenium custom field tests with their Playwright equivalents.

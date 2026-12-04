@@ -86,17 +86,9 @@ def webhook_name(api):
 
 @pytest.fixture
 def create_device_custom_field(create_object):
-    """Return a function that creates a Device custom field and deletes it after the test.
+    """Return a function that creates a Device custom field of *field_type*, with one choice for each value in *choices*, and deletes it after the test."""
 
-    The function creates one choice for each value in *choices*, in the order given, and sends
-    other keyword arguments as fields of the custom field, e.g. `advanced_ui=True`.
-
-    Returns:
-        A function that takes *field_type*, *choices* and keyword arguments, and returns the
-        custom field's API record.
-    """
-
-    def _create(field_type, choices=(), **fields):
+    def _create(field_type, choices=()):
         unique = unique_name()
         custom_field = create_object(
             "extras/custom-fields/",
@@ -105,7 +97,6 @@ def create_device_custom_field(create_object):
             key=unique.replace("-", "_").lower(),
             type=field_type,
             content_types=["dcim.device"],
-            **fields,
         )
         for value in choices:
             create_object("extras/custom-field-choices/", custom_field=custom_field["id"], value=value)

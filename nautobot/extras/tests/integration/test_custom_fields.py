@@ -8,6 +8,7 @@ from nautobot.extras.tests.integration.pages.custom_field_detail_page import Cus
 from nautobot.extras.tests.integration.pages.custom_field_form_page import CustomFieldFormPage
 from nautobot.extras.tests.integration.pages.custom_fields_page import CustomFieldsPage
 from nautobot.playwright.helpers import unique_name
+from nautobot.playwright.object_delete_page import ObjectDeletePage
 
 DEVICE_CONTENT_TYPE = "DCIM | device"
 # The add form shows this many blank choice rows. The edit form shows them after the saved choices.
@@ -203,7 +204,8 @@ class CustomFieldTestCase:
     # TODO(#9829): remove this marker when the bug is fixed. Deleting a saved choice's row hides the row but
     # sets TOTAL_FORMS to the number of rows still shown (jquery.formset.js). The hidden row keeps its index,
     # so the last row, the one added here, falls outside TOTAL_FORMS and its choice is not saved.
-    # `raises=AssertionError` keeps a click timeout from counting as the expected failure.
+    # With `raises=AssertionError`, pytest reports a click timeout (a `TimeoutError`) as a failure, not as the
+    # expected failure.
     @pytest.mark.xfail(
         strict=True,
         raises=AssertionError,
@@ -235,7 +237,7 @@ class CustomFieldTestCase:
     def test_update_type_select_delete_saved_choice_and_fill_blank_row(
         self, auth_page, base_url, api, create_device_custom_field
     ):
-        """Deleting the saved choice's row and filling one of the edit form's blank rows in one edit replaces the choice."""
+        """Adding a row, deleting the saved choice's row and filling the last blank row in one edit replaces the choice."""
         custom_field = create_device_custom_field("select", choices=["delete_me"])
         label = custom_field["label"]
         detail = CustomFieldDetailPage(auth_page, base_url)
@@ -244,9 +246,10 @@ class CustomFieldTestCase:
         detail.click_edit()
         form = CustomFieldFormPage(auth_page, base_url)
 
+        form.choices.add_row()
         form.choices.delete_row(0)
-        # Row 0 is the saved choice, and rows 1 to 5 are the edit form's blank rows.
-        form.choices.fill(1, "new_choice")
+        # Row 0 is the saved choice. Rows 1 to 5 are the edit form's blank rows, and row 6 is the added row.
+        form.choices.fill(5, "new_choice")
         form.submit()
 
         detail.expect_url_contains(detail_url)
@@ -275,7 +278,7 @@ class CustomFieldTestCase:
 
         detail = DeviceDetailPage(auth_page, base_url)
         detail.navigate(device["id"])
-        # Check the main tab first: opening the Advanced tab hides the main tab's text.
+        # Check the main tab first, because opening the Advanced tab hides the main tab's text.
         for text in (custom_field["label"], value):
             detail.expect_tab_to_contain("main", text)
         detail.open_tab("advanced")
@@ -329,9 +332,9 @@ class CustomFieldTestCase:
     ):
         """A device that has a value for a deleted custom field can still be saved.
 
-        Deleting a custom field removes its key from every cached list of custom fields (see
-        `invalidate_models_cache`), so the edit form no longer displays the field and saving it
-        does not fail validation on the leftover value.
+        Deleting a custom field deletes the cached lists of custom fields (see `invalidate_models_cache`),
+        and the lists are built again without the deleted field. So the device's edit form no longer
+        displays the field, and saving the device does not fail validation on the leftover value.
         """
         choice = "SelectionChoice"
         device = created_device["device"]
@@ -347,14 +350,15 @@ class CustomFieldTestCase:
 
         custom_field_detail = CustomFieldDetailPage(auth_page, base_url)
         custom_field_detail.navigate(custom_field["id"])
-        custom_field_detail.click_delete_and_confirm()
+        custom_field_detail.click_delete()
+        ObjectDeletePage(auth_page, base_url).confirm_delete()
         custom_field_detail.expect_flash_message(f"Deleted custom field {custom_field['label']}")
 
         form = open_device_edit_form(auth_page, base_url, device)
         form.submit()
 
         # The detail view and the API show only custom fields that still exist, so checking for the deleted
-        # field's value there would pass whatever is stored. The flash message and heading show the save worked.
+        # field's value there would pass whatever is stored. The flash message and heading show that the save worked.
         detail.expect_flash_message("Modified device")
         detail.expect_heading(device["name"])
 
