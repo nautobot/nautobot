@@ -14,6 +14,7 @@ from nautobot.core.forms import (
     TableConfigForm,
 )
 from nautobot.core.forms.forms import DynamicFilterFormSet
+from nautobot.core.tables import BaseTable
 from nautobot.core.templatetags.helpers import validated_viewname
 from nautobot.core.utils.config import get_settings_or_config
 from nautobot.core.utils.permissions import get_permission_for_model
@@ -31,7 +32,7 @@ from nautobot.core.views.utils import (
     view_changes_not_saved,
 )
 from nautobot.extras.models.change_logging import ObjectChange
-from nautobot.extras.utils import get_saved_view_or_none
+from nautobot.extras.utils import FeatureQuery, get_saved_view_or_none
 
 
 class NautobotHTMLRenderer(renderers.BrowsableAPIRenderer):
@@ -100,6 +101,8 @@ class NautobotHTMLRenderer(renderers.BrowsableAPIRenderer):
                     user=request.user,
                     hide_hierarchy_ui=view.hide_hierarchy_ui,
                     configurable=True,
+                    sticky_headers=True,
+                    row_overviews_visibility=BaseTable.RowOverviewsVisibility.TABLE_DEFAULT,
                     is_object_embedded_search_results=is_object_embedded_search_request,
                 )
                 if "pk" in table.base_columns and (permissions["change"] or permissions["delete"]):
@@ -157,6 +160,8 @@ class NautobotHTMLRenderer(renderers.BrowsableAPIRenderer):
         if view.action_buttons is None:
             view.action_buttons = []
         for action in view.action_buttons:
+            if action in ("import", "export") and not FeatureQuery(action).includes(queryset.model):
+                continue
             if action in always_valid_actions or validated_viewname(queryset.model, action) is not None:
                 valid_actions.append(action)
             else:

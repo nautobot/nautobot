@@ -88,6 +88,9 @@ NAUTOBOT_BOOL_ITERATOR_DEFAULT_PROBABILITY = 50
 
 CSV_NULL_TYPE = "NULL"
 CSV_NO_OBJECT = "NoObject"
+# The leaf values a *CSV* import treats as "no value here", i.e. None. CSV has no null type, so both
+# markers appear in CSV files; JSON/YAML documents carry real nulls and never need these.
+CSV_NULL_SENTINELS = (CSV_NO_OBJECT, CSV_NULL_TYPE)
 # VarbinaryIPField Represents b'NoObject' as `::4e6f:4f62:6a65:6374`
 VARBINARY_IP_FIELD_REPR_OF_CSV_NO_OBJECT = "::4e6f:4f62:6a65:6374"
 
@@ -120,6 +123,8 @@ REGEX_TIMEOUT_DEFAULT = 1.0
 MAX_PAGE_SIZE_DEFAULT = 1000
 PAGINATE_COUNT_DEFAULT = 50
 
+REST_API_MAX_DEPTH_DEFAULT = 5
+
 # Models excluded from the global search list
 GLOBAL_SEARCH_EXCLUDE_LIST = [
     "anotherexamplemodel",
@@ -128,6 +133,11 @@ GLOBAL_SEARCH_EXCLUDE_LIST = [
     "approvalworkflowstage",
     "approvalworkflowstagedefinition",
     "approvalworkflowstageresponse",
+    # Archived log models are excluded, like the models they archive.
+    "archivedjobconsoleentry",
+    "archivedjoblogentry",
+    "archivedjobresult",
+    "archivedobjectchange",
     "cablepath",
     "cabletocabletermination",
     "circuittermination",

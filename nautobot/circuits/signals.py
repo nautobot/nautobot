@@ -44,7 +44,7 @@ def update_circuit(instance, raw=False, **kwargs):
     if instance.term_side in CircuitTerminationSideChoices.values():
         termination_name = f"circuit_termination_{instance.term_side.lower()}"
         setattr(instance.circuit, termination_name, instance)
-        setattr(instance.circuit, "last_updated", timezone.now())
+        instance.circuit.last_updated = timezone.now()
         instance.circuit.save()
 
 

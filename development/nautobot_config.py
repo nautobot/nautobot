@@ -2,9 +2,9 @@
 
 import os
 
-from nautobot.core.settings import *  # noqa: F403  # undefined-local-with-import-star
+from nautobot.core.settings import *  # ruff: ignore[undefined-local-with-import-star]
 
-# The above results in various F405 undefined-local-with-import-star-usage,
+# The above results in various undefined-local-with-import-star-usage,
 # "may be undefined, or defined from star imports",
 # which we suppress on a case-by-case basis below
 from nautobot.core.settings_funcs import is_truthy
@@ -19,13 +19,19 @@ DEBUG = is_truthy(os.getenv("NAUTOBOT_DEBUG", "True"))
 
 # Django Debug Toolbar - enabled only when debugging
 if DEBUG:
-    if "debug_toolbar" not in INSTALLED_APPS:  # noqa: F405
-        INSTALLED_APPS.append("debug_toolbar")  # noqa: F405
-    if "debug_toolbar.middleware.DebugToolbarMiddleware" not in MIDDLEWARE:  # noqa: F405
-        MIDDLEWARE.insert(0, "debug_toolbar.middleware.DebugToolbarMiddleware")  # noqa: F405
-    # By default the toolbar only displays when the request is coming from one of INTERNAL_IPS.
-    # For the Docker dev environment, we don't know in advance what that IP may be, so override to skip that check
-    DEBUG_TOOLBAR_CONFIG = {"SHOW_TOOLBAR_CALLBACK": lambda _request: DEBUG}
+    if "debug_toolbar" not in INSTALLED_APPS:  # ruff: ignore[undefined-local-with-import-star-usage]
+        INSTALLED_APPS.append("debug_toolbar")  # ruff: ignore[undefined-local-with-import-star-usage]
+    if "debug_toolbar.middleware.DebugToolbarMiddleware" not in MIDDLEWARE:  # ruff: ignore[undefined-local-with-import-star-usage]
+        MIDDLEWARE.insert(0, "debug_toolbar.middleware.DebugToolbarMiddleware")  # ruff: ignore[undefined-local-with-import-star-usage]
+    # Skip the INTERNAL_IPS check; the Docker dev IP is not known in advance.
+    # Show the toolbar unless the request carries X-Disable-Debug-Toolbar (nautobot.playwright sends it)
+    # or NAUTOBOT_SHOW_DJDT_TOOLBAR is falsy. Parsed once so a bad value fails at startup.
+    _show_djdt_toolbar = is_truthy(os.getenv("NAUTOBOT_SHOW_DJDT_TOOLBAR", "true"))
+    DEBUG_TOOLBAR_CONFIG = {
+        "SHOW_TOOLBAR_CALLBACK": lambda request: (
+            _show_djdt_toolbar and not request.headers.get("X-Disable-Debug-Toolbar")
+        ),
+    }
 
 # Do *not* send anonymized install metrics when post_upgrade or send_installation_metrics management commands are run
 INSTALLATION_METRICS_ENABLED = is_truthy(os.getenv("NAUTOBOT_INSTALLATION_METRICS_ENABLED", "False"))
@@ -35,8 +41,8 @@ INSTALLATION_METRICS_ENABLED = is_truthy(os.getenv("NAUTOBOT_INSTALLATION_METRIC
 #
 
 LOG_LEVEL = "DEBUG" if DEBUG else "INFO"
-LOGGING["loggers"]["nautobot"]["handlers"] = ["verbose_console" if DEBUG else "normal_console"]  # noqa: F405
-LOGGING["loggers"]["nautobot"]["level"] = LOG_LEVEL  # noqa: F405
+LOGGING["loggers"]["nautobot"]["handlers"] = ["verbose_console" if DEBUG else "normal_console"]  # ruff: ignore[undefined-local-with-import-star-usage]
+LOGGING["loggers"]["nautobot"]["level"] = LOG_LEVEL  # ruff: ignore[undefined-local-with-import-star-usage]
 
 # Enable the following to setup structlog logging for Nautobot.
 # Configures defined loggers to use structlog and overwrites all formatters and handlers.
@@ -77,12 +83,12 @@ if is_truthy(os.getenv("ENABLE_OIDC", "False")):
         "nautobot.core.authentication.ObjectPermissionBackend",
     )
     SOCIAL_AUTH_KEYCLOAK_KEY = "nautobot"
-    SOCIAL_AUTH_KEYCLOAK_SECRET = "7b1c3527-8702-4742-af69-2b74ee5742e8"  # noqa: S105  # hardcoded-password-string
+    SOCIAL_AUTH_KEYCLOAK_SECRET = "7b1c3527-8702-4742-af69-2b74ee5742e8"  # ruff: ignore[hardcoded-password-string]
     SOCIAL_AUTH_KEYCLOAK_PUBLIC_KEY = requests.get("http://keycloak:8087/realms/nautobot/", timeout=15).json()[
         "public_key"
     ]
     SOCIAL_AUTH_KEYCLOAK_AUTHORIZATION_URL = "http://localhost:8087/realms/nautobot/protocol/openid-connect/auth"
-    SOCIAL_AUTH_KEYCLOAK_ACCESS_TOKEN_URL = "http://keycloak:8087/realms/nautobot/protocol/openid-connect/token"  # noqa: S105  # hardcoded-password-string
+    SOCIAL_AUTH_KEYCLOAK_ACCESS_TOKEN_URL = "http://keycloak:8087/realms/nautobot/protocol/openid-connect/token"  # ruff: ignore[hardcoded-password-string]
     SOCIAL_AUTH_KEYCLOAK_VERIFY_SSL = False
 
 METRICS_ENABLED = True

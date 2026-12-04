@@ -91,6 +91,11 @@ class BootstrapMixin(forms.BaseForm):
             forms.RadioSelect,
             nautobot_widgets.ClearableFileInput,
             nautobot_widgets.SelectMultipleOrderable,
+            # Listed in its own right because the check below is by exact class rather than by subclass.
+            # TODO: `isinstance` would express the intent better, but would newly exempt Django's
+            #   `ClearableFileInput` -- the default widget of every `FileField`, `FileVar` included -- which
+            #   Bootstrap 5 styles *via* `form-control`. Worth doing, with a look over the file inputs.
+            nautobot_widgets.ExportFieldSelect,
         ]
 
         for field in self.fields.values():
@@ -104,8 +109,6 @@ class BootstrapMixin(forms.BaseForm):
                     field.widget.attrs["class"] = " ".join([css_classes, "form-check-input"]).strip()
             if field.required and not isinstance(field.widget, forms.FileInput):
                 field.widget.attrs["required"] = "required"
-            if "placeholder" not in field.widget.attrs:
-                field.widget.attrs["placeholder"] = field.label
 
 
 class EmbeddedActionsFormMixin(forms.Form):
@@ -234,9 +237,9 @@ class BulkEditForm(forms.Form):
         for key in self.cleaned_data.keys():
             if key.startswith(("add_", "remove_")):
                 if key.startswith("add_"):
-                    field_name = key.lstrip("add_")
+                    field_name = key.removeprefix("add_")
                 else:
-                    field_name = key.lstrip("remove_")
+                    field_name = key.removeprefix("remove_")
                 if field_name in m2m_field_names:
                     continue
                 with contextlib.suppress(FieldDoesNotExist):
@@ -273,8 +276,8 @@ class BulkRenameForm(forms.Form):
         if self.cleaned_data["use_regex"]:
             try:
                 re.compile(self.cleaned_data["find"])
-            except re.error:
-                raise forms.ValidationError({"find": "Invalid regular expression"})
+            except re.error as err:
+                raise forms.ValidationError({"find": "Invalid regular expression"}) from err
 
 
 class CSVModelForm(forms.ModelForm):
@@ -349,7 +352,7 @@ class ImportForm(BootstrapMixin, forms.Form):
                 if not isinstance(self.cleaned_data["data"], dict):
                     raise forms.ValidationError({"data": "Import is limited to one object at a time."})
             except json.decoder.JSONDecodeError as err:
-                raise forms.ValidationError({"data": f"Invalid JSON data: {err}"})
+                raise forms.ValidationError({"data": f"Invalid JSON data: {err}"}) from err
         else:
             # Check for multiple YAML documents
             if "\n---" in data:
@@ -357,7 +360,7 @@ class ImportForm(BootstrapMixin, forms.Form):
             try:
                 self.cleaned_data["data"] = yaml.load(data, Loader=yaml.SafeLoader)
             except yaml.error.YAMLError as err:
-                raise forms.ValidationError({"data": f"Invalid YAML data: {err}"})
+                raise forms.ValidationError({"data": f"Invalid YAML data: {err}"}) from err
 
 
 class TableConfigForm(BootstrapMixin, forms.Form):

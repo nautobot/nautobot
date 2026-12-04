@@ -16,6 +16,7 @@ from rest_framework.exceptions import MethodNotAllowed, PermissionDenied, Valida
 from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.viewsets import ViewSet
 
 from nautobot.core.api.authentication import TokenPermissions
 from nautobot.core.api.parsers import NautobotCSVParser
@@ -38,6 +39,7 @@ from nautobot.extras.choices import (
     JobExecutionType,
     JobQueueTypeChoices,
 )
+from nautobot.extras.conditions.presets import get_condition_presets
 from nautobot.extras.datasources import get_git_repository_for_sync
 from nautobot.extras.filters import RoleFilterSet
 from nautobot.extras.jobs import get_job
@@ -48,6 +50,9 @@ from nautobot.extras.models import (
     ApprovalWorkflowStage,
     ApprovalWorkflowStageDefinition,
     ApprovalWorkflowStageResponse,
+    ArchivedJobLogEntry,
+    ArchivedJobResult,
+    ArchivedObjectChange,
     ComputedField,
     ConfigContext,
     ConfigContextSchema,
@@ -162,6 +167,28 @@ class ComputedFieldViewSet(NotesViewSetMixin, ModelViewSet):
     queryset = ComputedField.objects.all()
     serializer_class = serializers.ComputedFieldSerializer
     filterset_class = filters.ComputedFieldFilterSet
+
+
+#
+# Condition presets
+#
+
+
+class ConditionPresetsViewSet(NautobotAPIVersionMixin, ViewSet):
+    """The condition presets this installation offers."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={"200": serializers.ConditionPresetSerializer(many=True)})
+    def list(self, request):
+        """
+        Get the condition presets available for use in a `conditions` field.
+
+        Apps can register presets, so the catalog is not fixed even within one Nautobot version: a client
+        that builds condition rows reads it from here instead of keeping a copy that falls out of date.
+        """
+        catalog = [preset.as_dict() for preset in get_condition_presets()]
+        return Response(serializers.ConditionPresetSerializer(catalog, many=True).data)
 
 
 #
@@ -863,8 +890,8 @@ class JobViewSetBase(
             ]:
                 if key in instance.field_attrs:
                     entry[key] = instance.field_attrs[key]
-            if "initial" in instance.field_attrs:
-                entry["default"] = instance.field_attrs["initial"]
+            if instance.default is not None:
+                entry["default"] = instance.default
             if "queryset" in instance.field_attrs:
                 content_type = ContentType.objects.get_for_model(instance.field_attrs["queryset"].model)
                 entry["model"] = f"{content_type.app_label}.{content_type.model}"
@@ -1466,6 +1493,29 @@ class ObjectChangeViewSet(ReadOnlyModelViewSet):
     queryset = ObjectChange.objects.all()
     serializer_class = serializers.ObjectChangeSerializer
     filterset_class = filters.ObjectChangeFilterSet
+
+
+#
+# Archived log models
+#
+
+
+class ArchivedObjectChangeViewSet(ReadOnlyModelViewSet):
+    queryset = ArchivedObjectChange.objects.all()
+    serializer_class = serializers.ArchivedObjectChangeSerializer
+    filterset_class = filters.ArchivedObjectChangeFilterSet
+
+
+class ArchivedJobResultViewSet(ReadOnlyModelViewSet):
+    queryset = ArchivedJobResult.objects.all()
+    serializer_class = serializers.ArchivedJobResultSerializer
+    filterset_class = filters.ArchivedJobResultFilterSet
+
+
+class ArchivedJobLogEntryViewSet(ReadOnlyModelViewSet):
+    queryset = ArchivedJobLogEntry.objects.all()
+    serializer_class = serializers.ArchivedJobLogEntrySerializer
+    filterset_class = filters.ArchivedJobLogEntryFilterSet
 
 
 #

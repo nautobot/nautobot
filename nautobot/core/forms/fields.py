@@ -41,6 +41,7 @@ __all__ = (
     "DynamicModelMultipleChoiceField",
     "ExpandableIPAddressField",
     "ExpandableNameField",
+    "ExportFieldsChoiceField",
     "JSONArrayFormField",
     "JSONField",
     "LaxURLField",
@@ -167,8 +168,10 @@ class CSVModelChoiceField(django_forms.ModelChoiceField):
     def to_python(self, value):
         try:
             return super().to_python(value)
-        except MultipleObjectsReturned:
-            raise ValidationError(f'"{value}" is not a unique value for this field; multiple objects were found')
+        except MultipleObjectsReturned as err:
+            raise ValidationError(
+                f'"{value}" is not a unique value for this field; multiple objects were found'
+            ) from err
 
 
 class CSVContentTypeField(CSVModelChoiceField):
@@ -205,12 +208,12 @@ class CSVContentTypeField(CSVModelChoiceField):
         value = self.prepare_value(value)
         try:
             app_label, model = value.split(".")
-        except ValueError:
-            raise ValidationError('Object type must be specified as "<app_label>.<model>"')
+        except ValueError as err:
+            raise ValidationError('Object type must be specified as "<app_label>.<model>"') from err
         try:
             return self.queryset.get(app_label=app_label, model=model)
-        except ObjectDoesNotExist:
-            raise ValidationError("Invalid object type")
+        except ObjectDoesNotExist as err:
+            raise ValidationError("Invalid object type") from err
 
 
 class MultipleContentTypeField(django_forms.ModelMultipleChoiceField):
@@ -353,12 +356,12 @@ class CSVMultipleContentTypeField(MultipleContentTypeField):
             for v in value:
                 try:
                     model = apps.get_model(v)
-                except (ValueError, LookupError):
+                except (ValueError, LookupError) as err:
                     raise ValidationError(
                         self.error_messages["invalid_choice"],
                         code="invalid_choice",
                         params={"value": v},
-                    )
+                    ) from err
                 ct = self.queryset.model.objects.get_for_model(model)
                 pk_list.append(ct.pk)
 
@@ -440,7 +443,7 @@ class CommentField(django_forms.CharField):
         required = kwargs.pop("required", False)
         label = kwargs.pop("label", self.default_label)
         help_text = kwargs.pop("help_text", self.default_helptext)
-        super().__init__(required=required, label=label, help_text=help_text, *args, **kwargs)
+        super().__init__(*args, required=required, label=label, help_text=help_text, **kwargs)
 
 
 class MACAddressField(django_forms.Field):
@@ -455,8 +458,8 @@ class MACAddressField(django_forms.Field):
         # Validate MAC address format
         try:
             value = EUI(value.strip())
-        except AddrFormatError:
-            raise ValidationError(self.error_messages["invalid"], code="invalid")
+        except AddrFormatError as err:
+            raise ValidationError(self.error_messages["invalid"], code="invalid") from err
 
         return value
 
@@ -663,7 +666,7 @@ class DynamicModelChoiceMixin:
         # will be populated on-demand via the APISelect widget.
         data = bound_field.value()
         if data:
-            field_name = getattr(self, "to_field_name") or "pk"
+            field_name = self.to_field_name or "pk"
             filter_ = self.filter(field_name=field_name)
             try:
                 self.data_queryset = filter_.filter(self.queryset, data)
@@ -818,7 +821,7 @@ class JSONArrayFormField(django_forms.JSONField):
             try:
                 items = value.split(self.delimiter)
             except Exception as e:
-                raise ValidationError(e)
+                raise ValidationError(e) from e
         else:
             items = []
 
@@ -902,7 +905,7 @@ class NumericArrayField(SimpleArrayField):
             value = ",".join([str(n) for n in forms.parse_numeric_range(value)])
 
         except (TypeError, ValueError) as error:
-            raise ValidationError(error)
+            raise ValidationError(error) from error
         return super().to_python(value)
 
 
@@ -933,12 +936,12 @@ class MultiMatchModelMultipleChoiceField(DynamicModelChoiceMixin, django_filters
         # requiring the database backend deduplicate efficiently.
         try:
             values = frozenset(values)
-        except TypeError:
+        except TypeError as err:
             # list of lists isn't hashable, for example
             raise ValidationError(
                 self.error_messages["invalid_list"],
                 code="invalid_list",
-            )
+            ) from err
         pk_values = set()
         natural_key_values = set()
         for item in values:
@@ -980,11 +983,170 @@ class TagFilterField(DynamicModelMultipleChoiceField):
         query_params = query_params or {}
         query_params.update({"content_types": model._meta.label_lower})
         super().__init__(
+            *args,
             label="Tags",
             query_params=query_params,
             queryset=queryset,
             required=False,
             to_field_name="name",
-            *args,
             **kwargs,
         )
+
+
+class ExportFieldsChoiceField(django_forms.MultipleChoiceField):
+    """
+    Orderable, nested selection of the fields an export of a given content type may emit.
+
+    Rendered by `ExportFieldSelect`, and used as the form field of the `ExportObjectList` Job's
+    `export_fields` variable, so that every rendering of that Job's form -- the HTMX modal, the full-page
+    Job view, an approval review -- gets the picker without a template of its own.
+
+    Two things make it usable as a Job variable rather than only in a hand-built form:
+
+    * The choices depend on a *sibling* field (`content_type`), whose value is not known when the form
+      class is built. `JobForm` calls `configure_for_form()` once the form exists, which is where the
+      choices are populated; until then the field simply offers nothing.
+    * The value crosses the wire as the comma-separated string the Job's `run()` takes, in both
+      directions: `to_python()` accepts that spelling (as the REST API, a scheduled Job, and
+      `nautobot-server export_objects` all send it) as readily as the list a browser posts, and `clean()`
+      returns it. The widget's own ordering therefore survives, since a browser submits its checkboxes in
+      document order.
+
+    Selection is deliberately *not* restricted to the offered choices: `enumerate_field_paths()` stops one
+    relation shallower than a path may legally traverse, and `validate_field_paths()` is the authority on
+    what a given user may select. A path this field has never heard of is passed through for the Job to
+    accept or reject with a message that explains itself.
+    """
+
+    widget = widgets.ExportFieldSelect
+
+    # The name of the sibling form field naming the content type whose fields are offered.
+    content_type_field_name = "content_type"
+
+    def __init__(self, *args, content_type=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.set_content_type(content_type)
+
+    def set_content_type(self, content_type, selection=None):
+        """Offer the field paths an export of `content_type` may emit, or nothing if there are none.
+
+        `selection` -- the paths already chosen -- is brought to the front, in the order given, since the
+        rows' order is the order the selection is submitted in and so the order the columns come out in.
+        """
+        from nautobot.core.api.exceptions import SerializerNotFound
+        from nautobot.core.api.import_export import enumerate_field_paths
+        from nautobot.core.api.utils import get_serializer_for_model
+
+        self.content_type = content_type
+        # The widget says why it is empty when it is, which differs between no content type chosen and
+        # one an export cannot serialize, so it has to know which of those it is looking at.
+        self.widget.content_type = content_type
+        entries = []
+        model = content_type.model_class() if content_type is not None else None
+        if model is not None:
+            try:
+                entries = enumerate_field_paths(get_serializer_for_model(model))
+            except SerializerNotFound:
+                # An export-template-only content type has no serializer, and so no fields to select.
+                pass
+
+        parent_paths = {entry.path: entry.parent for entry in entries}
+        choices = [(entry.path, entry.label + (" *" if entry.required else "")) for entry in entries]
+        self.widget.parent_paths = parent_paths
+        # Rows with an option submitting their bare path; see `ExportFieldPath.bare_label`.
+        self.widget.bare_options = {
+            entry.path: (entry.bare_label, entry.bare_description, entry.bare_icon, entry.bare_columns)
+            for entry in entries
+            if entry.bare_label
+        }
+        # The rows selecting each related object's natural key: what the first click on its row selects, and what
+        # a selection naming it is shown as.
+        self.widget.natural_keys = {entry.path: entry.natural_key for entry in entries if entry.natural_key}
+        self.widget.substitutions = {
+            path: self.widget.natural_keys[path]
+            for path in self.widget.flatten_paths(selection)
+            if path in self.widget.natural_keys
+        }
+        # A nested related object with no natural-key lookups has neither, so a selection naming it would show as
+        # nothing and be dropped on resubmission. It exports the object's primary key, so show it as its `id` row.
+        groups = {entry.parent for entry in entries}
+        for path in self.widget.flatten_paths(selection):
+            if path in groups and path not in self.widget.bare_options and path not in self.widget.natural_keys:
+                if parent_paths.get(f"{path}__id") == path:
+                    self.widget.substitutions[path] = [f"{path}__id"]
+                else:
+                    # Defensive: every serializer the tree walks offers `id`, so this is not expected to be reached.
+                    self.widget.bare_options[path] = (
+                        "As selected",
+                        "Selected by name, as this export was set up",
+                        None,
+                        None,
+                    )
+        # As the widget will show it, which is what it is ordered by.
+        selection = self.widget.format_value(selection)
+        # A selected path the enumeration does not reach is offered anyway -- one naming a relation deeper
+        # than the tree goes, say -- so that the selection stays visible and can be unselected.
+        offered = set(parent_paths)
+        for path in selection:
+            if path not in offered:
+                choices.append((path, path))
+                parent_paths[path] = None
+                offered.add(path)
+
+        self.choices = self._ordered_by_selection(choices, selection, parent_paths)
+
+    @staticmethod
+    def _ordered_by_selection(choices, selection, parent_paths):
+        """Bring the rows of `selection` to the front, in its order, leaving the rest as enumerated.
+
+        Only top-level rows are orderable in the rendered tree -- a nested path moves with its parent -- so
+        what is ranked is the *root* of each path, by the earliest selected path beneath it. The sort is
+        stable, so within a root everything keeps the order it was enumerated in.
+        """
+        if not selection:
+            return choices
+
+        def root_of(path):
+            while parent_paths.get(path) is not None:
+                path = parent_paths[path]
+            return path
+
+        root_rank = {}
+        for index, selected in enumerate(selection):
+            root_rank.setdefault(root_of(selected), index)
+        unranked = len(selection)
+        return sorted(choices, key=lambda choice: root_rank.get(root_of(choice[0]), unranked))
+
+    def configure_for_form(self, form, name):
+        """Populate the choices from the form's own `content_type` value, and pre-order by its selection.
+
+        Called by `JobForm.__init__()` with this field's name in that form. Values may arrive as posted
+        data (a pk, a comma-separated string) or as initial data (which may hold a `ContentType` and a
+        list), so both spellings are accepted.
+        """
+        content_type = None
+        selection = None
+        if form.is_bound:
+            content_type = form.data.get(form.add_prefix(self.content_type_field_name))
+            # As the widget reads it, which takes every checked box a browser posts rather than only the last.
+            selection = self.widget.value_from_datadict(form.data, form.files, form.add_prefix(name))
+        if not content_type:
+            content_type = form.initial.get(self.content_type_field_name)
+        if not selection:
+            selection = form.initial.get(name) or self.initial
+
+        if not isinstance(content_type, ContentType):
+            content_type = ContentType.objects.filter(pk=content_type).first() if content_type else None
+        self.set_content_type(content_type, selection=self.to_python(selection))
+
+    def to_python(self, value):
+        """The selected paths as a list, however the selection was spelled; see `flatten_paths()`."""
+        return self.widget.flatten_paths(value)
+
+    def valid_value(self, value):
+        """Accept any non-empty path; `validate_field_paths()` is what judges a selection."""
+        return bool(value)
+
+    def clean(self, value):
+        """The selection as the comma-separated string the Job's `export_fields` variable takes."""
+        return ",".join(super().clean(value))

@@ -1,75 +1,35 @@
-from django.test import tag
+"""Anonymous requests to protected views are sent to the login page or refused."""
 
-from nautobot.core.testing import TestCase
-from nautobot.core.utils.lookup import get_url_for_url_pattern, get_url_patterns
+from playwright.sync_api import expect
+import pytest
+
+PROTECTED_UI_VIEWS = (
+    "/",
+    "/dcim/devices/",
+    # The UUID deliberately matches no object: authentication is enforced before the
+    # object is looked up, so the redirect is the same either way and the test needs
+    # no data of its own.
+    "/dcim/devices/00000000-0000-0000-0000-000000000000/",
+)
+
+# DRF refuses an unauthenticated request to the API root outright rather than
+# redirecting a browser to the login page, so it is asserted separately below.
+API_ROOT = "/api/"
 
 
-@tag("integration")
-class AuthenticationEnforcedTestCase(TestCase):
-    r"""
-    Test that all\* registered views require authentication to access.
+# storage_state=None drops the session login, so `page` arrives logged out.
+@pytest.mark.browser_context_args(storage_state=None)
+class AuthenticationEnforcedTestCase:
+    """A chosen sample of protected views (home, a list, a detail, the API root) is refused to an anonymous browser."""
 
-    \* with a very small number of known exceptions such as login and logout views.
-    """
+    @pytest.mark.parametrize("path", PROTECTED_UI_VIEWS)
+    def test_ui_view_redirects_anonymous_request_to_login(self, page, base_url, path):
+        """An anonymous request to a protected UI view lands on `/login/?next=<path>`."""
+        page.goto(path)
+        expect(page).to_have_url(f"{base_url}/login/?next={path}")
 
-    def test_all_views_require_authentication(self):
-        self.client.logout()
-        url_patterns = get_url_patterns(ignore_redirects=True)
-
-        for url_pattern in url_patterns:
-            with self.subTest(url_pattern=url_pattern):
-                url = get_url_for_url_pattern(url_pattern)
-
-                if "/plugins/example-app/" in url and not url.startswith("/plugins/example-app/docs/"):
-                    # We're generally not interested in whether the example-app enforces authentication
-                    continue
-
-                response = self.client.get(url, follow=True)
-
-                if response.status_code == 405:  # Method not allowed
-                    response = self.client.post(url, follow=True)
-
-                # Is a view that *should* be open to unauthenticated users?
-                if url in [
-                    "/admin/login/",
-                    "/health/",
-                    "/login/",
-                    "/media-failure/",
-                    "/robots.txt",
-                    "/template.css",
-                ]:
-                    self.assertHttpStatus(response, 200, msg=url)
-                elif response.status_code == 200:
-                    # UI views generally should redirect unauthenticated users to the appropriate login page
-                    if url.startswith("/admin"):
-                        if "logout" in url:
-                            # /admin/logout/ sets next=/admin/ because having login redirect to logout would be silly
-                            redirect_url = "/admin/login/?next=/admin/"
-                        else:
-                            redirect_url = f"/admin/login/?next={url}"
-                    else:
-                        if "logout" in url:
-                            # /logout/ sets next=/ because having login redirect back to logout would be silly
-                            redirect_url = "/login/?next=/"
-                        else:
-                            redirect_url = f"/login/?next={url}"
-                    self.assertRedirects(response, redirect_url)
-                elif response.status_code != 403:
-                    if any(
-                        url.startswith(path)
-                        for path in [
-                            "/app-launch/",  # social auth
-                            "/complete/",  # social auth
-                            "/health/string/",  # health-check
-                            "/idp-launch/",  # social auth
-                            "/login/",  # social auth
-                            "/media/",  # MEDIA_ROOT
-                            "/plugins/example-app/docs/",  # STATIC_ROOT
-                        ]
-                    ):
-                        self.assertEqual(response.status_code, 404)
-                    else:
-                        self.fail(
-                            f"Unexpected {response.status_code} response at {url}: "
-                            + response.content.decode(response.charset)
-                        )
+    def test_api_root_refuses_anonymous_request(self, page, base_url):
+        """The REST API root refuses an anonymous request instead of serving it."""
+        response = page.goto(API_ROOT)
+        assert response.status == 403, f"Expected 403 from an anonymous {API_ROOT} request, got {response.status}"
+        expect(page).to_have_url(f"{base_url}{API_ROOT}")

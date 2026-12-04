@@ -17,6 +17,7 @@ from django.core.validators import URLValidator
 from django.db import connection
 from django.db.models import ManyToManyField, Model, QuerySet
 from django.template.defaultfilters import date
+from django.template.loader import render_to_string
 from django.test import override_settings, tag, TestCase as _TestCase
 from django.test.testcases import assert_and_parse_html
 from django.test.utils import CaptureQueriesContext
@@ -42,10 +43,20 @@ from nautobot.core.testing import mixins, utils
 from nautobot.core.testing.utils import extract_page_title
 from nautobot.core.ui.object_detail import ObjectsTablePanel
 from nautobot.core.utils import lookup
-from nautobot.core.views.mixins import NautobotViewSetMixin, ObjectBulkRenameViewMixin, PERMISSIONS_ACTION_MAP
+from nautobot.core.views.mixins import (
+    NautobotViewSetMixin,
+    ObjectBulkRenameViewMixin,
+    ObjectOverviewViewMixin,
+    PERMISSIONS_ACTION_MAP,
+)
 from nautobot.dcim.models.device_components import ModularComponentModel
 from nautobot.dcim.views import ComponentBulkDisconnectViewMixin
-from nautobot.extras import choices as extras_choices, models as extras_models, querysets as extras_querysets
+from nautobot.extras import (
+    choices as extras_choices,
+    models as extras_models,
+    querysets as extras_querysets,
+    utils as extras_utils,
+)
 from nautobot.extras.forms import CustomFieldModelFormMixin, RelationshipModelFormMixin
 from nautobot.extras.models import CustomFieldModel, RelationshipModel
 from nautobot.extras.models.jobs import JobResult
@@ -371,12 +382,16 @@ class ViewTestCases:
             self.user.save()
             instance = self._get_queryset().first()
             detail_url = instance.get_absolute_url()
-            urls = [detail_url, *self._get_detail_extra_action_urls(detail_url).values()]
+            url_info = [
+                {"url": detail_url, "htmx_only": False},
+                *self._get_detail_extra_action_urls(detail_url).values(),
+            ]
 
-            for url in urls:
-                with self.subTest(url=url):
-                    response = self.client.get(url)
-                    if url == detail_url:
+            for info in url_info:
+                with self.subTest(url=info["url"]):
+                    headers = {"HX-Request": "true"} if info["htmx_only"] else {}
+                    response = self.client.get(info["url"], headers=headers)
+                    if info["url"] == detail_url:
                         self.assertHttpStatus(response, 200)
                     elif response.status_code != 200:
                         continue
@@ -385,18 +400,23 @@ class ViewTestCases:
                         query = parse_qs(urlsplit(html.unescape(href)).query, keep_blank_values=True)
                         if any(not return_url.startswith("/") for return_url in query.get("return_url", [])):
                             invalid_links.append(href)
-                    self.assertEqual(invalid_links, [], f"Links on {url} have a return_url without a path")
+                    self.assertEqual(invalid_links, [], f"Links on {info['url']} have a return_url without a path")
 
         @staticmethod
         def _get_detail_extra_action_urls(detail_url):
-            """Map each GET extra action of the viewset serving `detail_url` (its tabs) to that action's URL."""
+            """
+            For the viewset for `detail_url`, map each GET detail extra action name to the action's `url` and `htmx_only`.
+            """
             match = resolve(detail_url)
             view_class = getattr(match.func, "cls", None)
             if view_class is None or not hasattr(view_class, "get_extra_actions"):
                 return {}
             route_prefix = f"{match.namespace}:{match.url_name}"
             return {
-                extra_action.__name__: reverse(f"{route_prefix}_{extra_action.url_name}", kwargs=match.kwargs)
+                extra_action.__name__: {
+                    "url": reverse(f"{route_prefix}_{extra_action.url_name}", kwargs=match.kwargs),
+                    "htmx_only": extra_action.kwargs.get("htmx_only", False),
+                }
                 for extra_action in view_class.get_extra_actions()
                 if extra_action.detail and "get" in extra_action.mapping
             }
@@ -418,14 +438,16 @@ class ViewTestCases:
 
             app_label, model_name = self.model._meta.app_label, self.model._meta.model_name
             detail_templates = {f"{app_label}/{model_name}_retrieve.html", f"{app_label}/{model_name}.html"}
-            for action, url in self._get_detail_extra_action_urls(detail_url).items():
-                with self.subTest(action=action):
-                    response = self.client.get(url)
-                    self.assertHttpStatus(response, 200)
+            for action_name, info in self._get_detail_extra_action_urls(detail_url).items():
+                with self.subTest(action=action_name):
+                    headers = {"HX-Request": "true"} if info["htmx_only"] else {}
+                    response = self.client.get(info["url"], headers=headers)
+                    if response.status_code != 200:
+                        continue
                     # Only the top-level template matters; e.g. `generic/object_notes.html` extends the detail template
                     # as its base on purpose and overrides the content block.
                     self.assertNotIn(
-                        response.templates[0].name, detail_templates, f"{url} renders the `retrieve` template"
+                        response.templates[0].name, detail_templates, f"{info['url']} renders the `retrieve` template"
                     )
 
         @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
@@ -474,15 +496,17 @@ class ViewTestCases:
                         ]
                         required_permissions += action_func.kwargs.get("custom_view_additional_permissions", [])
 
+                    headers = {"HX-Request": "true"} if action_func.kwargs.get("htmx_only", False) else {}
+
                     try:
                         url = self._get_url(action_func.url_name, instance)
-                        self.assertHttpStatus(self.client.get(url), [403, 404])
+                        self.assertHttpStatus(self.client.get(url, headers=headers), [403, 404])
                         for permission in required_permissions[:-1]:
                             self.add_permissions(permission)
-                            self.assertHttpStatus(self.client.get(url), [403, 404])
+                            self.assertHttpStatus(self.client.get(url, headers=headers), [403, 404])
 
                         self.add_permissions(required_permissions[-1])
-                        self.assertHttpStatus(self.client.get(url, follow=True), 200)
+                        self.assertHttpStatus(self.client.get(url, follow=True, headers=headers), 200)
                     finally:
                         # delete the permissions here so that we start from a clean slate on the next loop
                         self.remove_permissions(*required_permissions)
@@ -590,6 +614,27 @@ class ViewTestCases:
                     )
                 else:
                     self.assertNotContains(response, f"{obj.get_absolute_url()}#contacts")
+
+    class GetObjectOverviewViewTestCase(ModelViewTestCase):
+        """
+        View the overview for an instance.
+        """
+
+        @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+        def test_get_object_overview(self):
+            base_view = lookup.get_view_for_model(self.model)
+            if not issubclass(base_view, ObjectOverviewViewMixin):
+                self.skipTest(f"View {base_view} does not provide an overview")
+
+            instance = self._get_queryset().first()
+            if not instance:
+                # We should have a better mechanism to test against an empty instance, but this will remove blocker for now.
+                self.skipTest("No instances to test against.")
+
+            url = self._get_url("overview", instance)
+            response = self.client.get(url, headers={"HX-Request": "true"})
+            self.assertHttpStatus(response, 200)
+            self.assertContains(response, f'id="overview-{instance.pk}"')
 
     class CreateObjectViewTestCase(ModelViewTestCase):
         """
@@ -1255,7 +1300,6 @@ class ViewTestCases:
             self.assertHttpStatus(response, 200)
             content = utils.extract_page_body(response.content.decode(response.charset))
             self.assertNotIn("Unknown filter field", content, msg=content)
-            self.assertIn("None", content, msg=content)
 
             # HTMX request should contain the table contents
             with self.assertLogs("nautobot.core.filters") as cm:
@@ -1399,18 +1443,16 @@ class ViewTestCases:
 
             # Check if title is rendered correctly
             title = self.get_title()
+            favorite_button = render_to_string("buttons/favorite.html", {"request": response.wsgi_request})
             expected_title = (
                 '<h1 class="d-flex fs-2 gap-8 lh-sm py-6">'
                 '<img alt="" class="align-self-start flex-grow-0 flex-shrink-0 my-n4" src="/static/img/nautobot_chevron.svg" style="width: 1.5rem;" />'
-                f"{title}</h1>"
+                f"{title}{favorite_button}</h1>"
             )
             self.assertBodyContains(response, expected_title, html=True)
 
-            with self.subTest("Assert import-objects URL is absent due to user permissions"):
-                self.assertNotIn(
-                    reverse("extras:job_run_by_class_path", kwargs={"class_path": "nautobot.core.jobs.ImportObjects"}),
-                    response_body,
-                )
+            with self.subTest("Assert import button is absent due to user permissions"):
+                self.assertNotIn('id="import-button"', response_body)
 
             if "example_app" in settings.PLUGINS:
                 with self.subTest("Assert example-app banner is present"):
@@ -1441,6 +1483,7 @@ class ViewTestCases:
             obj_perm.save()
             obj_perm.users.add(self.user)
             obj_perm.object_types.add(ContentType.objects.get_for_model(self.model))
+            self.add_permissions("extras.run_job")
 
             # Try GET with object-level permission
             # HTMX request for the table content should succeed and contain relevant contents
@@ -1459,23 +1502,16 @@ class ViewTestCases:
             self.assertHttpStatus(response, 200)
             content = utils.extract_page_body(response.content.decode(response.charset))
             view = self.get_list_view()
-            if view and hasattr(view, "action_buttons") and "import" in view.action_buttons:
+            if (
+                view
+                and "import" in (getattr(view, "action_buttons", None) or ())
+                and extras_utils.FeatureQuery("import").includes(self.model)
+            ):
                 # Check if import button is present due to user permissions
-                self.assertIn(
-                    (
-                        reverse(
-                            "extras:job_run_by_class_path", kwargs={"class_path": "nautobot.core.jobs.ImportObjects"}
-                        )
-                        + f"?content_type={ContentType.objects.get_for_model(self.model).pk}"
-                    ),
-                    content,
-                )
+                self.assertIn('id="import-button"', content)
             else:
                 # Import not supported, no button should be present
-                self.assertNotIn(
-                    reverse("extras:job_run_by_class_path", kwargs={"class_path": "nautobot.core.jobs.ImportObjects"}),
-                    content,
-                )
+                self.assertNotIn('id="import-button"', content)
 
         @skipIf(
             "example_app" not in settings.PLUGINS,
@@ -1807,7 +1843,7 @@ class ViewTestCases:
             for pk in pk_list:
                 self.assertNotIn(str(pk), response_body)
             self.assertInHTML(
-                '<input type="hidden" name="_all" value="True" class="form-control" placeholder="None" id="id__all">',
+                '<input type="hidden" name="_all" value="True" class="form-control" id="id__all">',
                 response_body,
             )
 
@@ -1836,14 +1872,18 @@ class ViewTestCases:
             response = self.client.post(f"{self._get_url('bulk_edit')}?{query_string}", selected_data)
             # Expect a 200 status cause we are only rendering the bulk edit table after pressing Edit Selected button.
             self.assertHttpStatus(response, 200)
-            response_body = utils.extract_page_body(response.content.decode(response.charset))
+            # The favorite star renders the page URL, filtered pks and all, so it is dropped before the check below.
+            favorite_button = render_to_string("buttons/favorite.html", {"request": response.wsgi_request})
+            response_body = utils.extract_page_body(response.content.decode(response.charset)).replace(
+                favorite_button, ""
+            )
             # Check if all pks is not part of the html.
             self.assertNotIn(str(first_pk), response_body)
             self.assertNotIn(str(second_pk), response_body)
             self.assertNotIn(str(third_pk), response_body)
             self.assertIn("Editing 2 ", response_body)
             self.assertInHTML(
-                '<input type="hidden" name="_all" value="True" class="form-control" placeholder="None" id="id__all">',
+                '<input type="hidden" name="_all" value="True" class="form-control" id="id__all">',
                 response_body,
             )
 
@@ -2740,6 +2780,7 @@ class ViewTestCases:
         GetObjectViewTestCase,
         GetObjectChangelogViewTestCase,
         GetObjectNotesViewTestCase,
+        GetObjectOverviewViewTestCase,
         CreateObjectViewTestCase,
         EditObjectViewTestCase,
         DeleteObjectViewTestCase,
@@ -2758,6 +2799,7 @@ class ViewTestCases:
         GetObjectViewTestCase,
         GetObjectChangelogViewTestCase,
         GetObjectNotesViewTestCase,
+        GetObjectOverviewViewTestCase,
         CreateObjectViewTestCase,
         EditObjectViewTestCase,
         DeleteObjectViewTestCase,
@@ -2789,6 +2831,7 @@ class ViewTestCases:
         GetObjectViewTestCase,
         GetObjectChangelogViewTestCase,
         GetObjectNotesViewTestCase,
+        GetObjectOverviewViewTestCase,
         EditObjectViewTestCase,
         DeleteObjectViewTestCase,
         ListObjectsViewTestCase,

@@ -1,10 +1,14 @@
 import datetime
 import random
+import re
+from unittest import mock
 
 from constance.test import override_config
 from django.contrib.contenttypes.models import ContentType
 from django.contrib.messages import get_messages
-from django.db.models import Count
+from django.core.exceptions import ValidationError
+from django.db import IntegrityError
+from django.db.models import Count, ProtectedError, QuerySet
 from django.test import override_settings
 from django.urls import reverse
 from django.utils.html import escape, strip_tags
@@ -35,6 +39,7 @@ from nautobot.extras.models import (
     Relationship,
     RelationshipAssociation,
     Role,
+    SavedView,
     Status,
     Tag,
 )
@@ -1164,6 +1169,66 @@ class IPAddressTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         content = extract_page_body(response.content.decode(response.charset))
         self.assertIn("The parent field on this record appears to be set incorrectly", strip_tags(content))
 
+        instance = self._get_queryset().first()
+        instance.parent = None
+        self._get_queryset().bulk_update([instance], ["parent"], batch_size=1)
+
+        response = super().test_get_object_with_permission()
+
+        content = extract_page_body(response.content.decode(response.charset))
+        self.assertIn("The parent field on this record appears to be set incorrectly", strip_tags(content))
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+    def test_unassigned_ip_address_shows_permitted_primary_ip_hosts(self):
+        """An IP address not assigned to any interface displays the objects using it as a primary IP."""
+        ip_address = IPAddress.objects.create(address="192.0.2.200/24", parent=self.prefix, status=self.statuses[0])
+        device = Device.objects.get(name="IP Interfaces Test Device")
+        device.primary_ip4 = ip_address
+        device.save()
+        vdc = VirtualDeviceContext.objects.create(
+            device=device,
+            name="IP Interfaces Test VDC",
+            status=Status.objects.get_for_model(VirtualDeviceContext).first(),
+            primary_ip4=ip_address,
+        )
+        virtual_machine = VirtualMachine.objects.get(name="IP Interfaces Test VM")
+        virtual_machine.primary_ip4 = ip_address
+        virtual_machine.save()
+        self.add_permissions("ipam.view_ipaddress", "dcim.view_device", "dcim.view_virtualdevicecontext")
+
+        response = self.client.get(ip_address.get_absolute_url())
+        self.assertHttpStatus(response, 200)
+        content = extract_page_body(response.content.decode(response.charset))
+        assignment_row = re.search(r"<td>Assignment</td>(.*?)</tr>", content, re.DOTALL).group(1)
+        self.assertIn(device.get_absolute_url(), assignment_row)
+        self.assertIn(vdc.get_absolute_url(), assignment_row)
+        self.assertIn("(primary IPv4)", assignment_row)
+        self.assertNotIn(virtual_machine.get_absolute_url(), assignment_row)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+    def test_list_unassigned_ip_address_assigned_and_primary_ip_for_columns(self):
+        """An IP address used only as a primary IP shows as assigned, and lists the permitted objects using it."""
+        ip_address = IPAddress.objects.create(address="192.0.2.201/24", parent=self.prefix, status=self.statuses[0])
+        device = Device.objects.get(name="IP Interfaces Test Device")
+        device.primary_ip4 = ip_address
+        device.save()
+        virtual_machine = VirtualMachine.objects.get(name="IP Interfaces Test VM")
+        virtual_machine.primary_ip4 = ip_address
+        virtual_machine.save()
+        self.add_permissions("ipam.view_ipaddress", "dcim.view_device")
+        self.user.set_config(
+            "tables.IPAddressDetailTable.columns", ["address", "assigned", "primary_ip_for"], commit=True
+        )
+
+        response = self.client.get(
+            f"{reverse('ipam:ipaddress_list')}?id={ip_address.pk}", headers={"HX-Request": "true"}
+        )
+        self.assertHttpStatus(response, 200)
+        content = response.content.decode(response.charset)
+        self.assertIn('title="Yes"', content)
+        self.assertIn(device.get_absolute_url(), content)
+        self.assertNotIn(virtual_machine.get_absolute_url(), content)
+
     def test_edit_object_with_permission(self):
         instance = self._get_queryset().first()
         form_data = self.form_data.copy()
@@ -1240,6 +1305,8 @@ class IPAddressTestCase(ViewTestCases.PrimaryObjectViewTestCase):
     def test_bulk_create_ips(self):
         """"""
         self.add_permissions("ipam.add_ipaddress")
+        # GET renders the bulk-add form (covers the GET branch of IPAddressUIViewSet.bulk_add).
+        self.assertHttpStatus(self.client.get(reverse("ipam:ipaddress_bulk_add")), 200)
         form_data = {
             "namespace": self.namespace.pk,
             "pattern": "192.0.2.[4-6]/24",
@@ -1257,6 +1324,217 @@ class IPAddressTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         self.assertTrue(IPAddress.objects.filter(address="192.0.2.6/24").exists())
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_bulk_create_ips_no_parent_prefix(self):
+        """Bulk-add into a namespace with no containing prefix: the per-instance 'no parent' errors are
+        surfaced on the pattern form and the page re-renders (HTTP 200), not a 500."""
+        self.add_permissions("ipam.add_ipaddress")
+        empty_namespace = Namespace.objects.create(name="bulk-add-no-parent")
+        form_data = {
+            "namespace": empty_namespace.pk,
+            "pattern": "192.0.2.[4-6]/24",
+            "status": self.statuses[1].pk,
+            "type": IPAddressTypeChoices.TYPE_DHCP,
+        }
+        response = self.client.post(reverse("ipam:ipaddress_bulk_add"), data=post_data(form_data))
+        # Errors are surfaced on the form (HTTP 200), and nothing is created.
+        self.assertHttpStatus(response, 200)
+        self.assertFalse(IPAddress.objects.filter(parent__namespace=empty_namespace).exists())
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_bulk_create_ips_with_required_custom_field(self):
+        """Regression for nautobot#9148: a required custom field must not break the bulk-add flow.
+
+        The pattern form (IPAddressBulkCreateForm) only defines `pattern`, so a per-instance error on a
+        `cf_*` field must not raise "has no field named ...". With the value supplied the IPs are created
+        and the custom field persists; with it missing the form re-renders (HTTP 200), never a 500.
+        """
+        self.add_permissions("ipam.add_ipaddress")
+        cf = CustomField.objects.create(
+            type=CustomFieldTypeChoices.TYPE_TEXT, label="Bulk Add Required CF", required=True
+        )
+        cf.content_types.add(ContentType.objects.get_for_model(IPAddress))
+
+        base_data = {
+            "namespace": self.namespace.pk,
+            "pattern": "192.0.2.[20-22]/24",
+            "status": self.statuses[1].pk,
+            "type": IPAddressTypeChoices.TYPE_DHCP,
+        }
+
+        # Missing required CF: must re-render with an error (HTTP 200), not the #9148 ValueError/500.
+        response = self.client.post(reverse("ipam:ipaddress_bulk_add"), data=post_data(base_data))
+        self.assertHttpStatus(response, 200)
+        self.assertFalse(IPAddress.objects.filter(host="192.0.2.20").exists())
+
+        # CF supplied: all IPs are created and the value persists on each.
+        response = self.client.post(
+            reverse("ipam:ipaddress_bulk_add"),
+            data=post_data({**base_data, f"cf_{cf.key}": "present"}),
+        )
+        self.assertHttpStatus(response, 302)
+        created = IPAddress.objects.filter(host__in=["192.0.2.20", "192.0.2.21", "192.0.2.22"])
+        self.assertEqual(created.count(), 3)
+        for ip in created:
+            self.assertEqual(ip.cf[cf.key], "present")
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_bulk_create_ips_add_another(self):
+        """Bulk-add with `_addanother` creates the IPs and redirects back to the add form."""
+        self.add_permissions("ipam.add_ipaddress")
+        form_data = {
+            "namespace": self.namespace.pk,
+            "pattern": "192.0.2.[43-44]/24",
+            "status": self.statuses[1].pk,
+            "type": IPAddressTypeChoices.TYPE_DHCP,
+            "_addanother": "1",
+        }
+        response = self.client.post(reverse("ipam:ipaddress_bulk_add"), data=post_data(form_data))
+        self.assertHttpStatus(response, 302)
+        self.assertEqual(response.url, reverse("ipam:ipaddress_bulk_add"))
+        self.assertTrue(IPAddress.objects.filter(host="192.0.2.43").exists())
+        self.assertTrue(IPAddress.objects.filter(host="192.0.2.44").exists())
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_bulk_create_ips_object_permission_violation(self):
+        """Created IPs outside the user's constrained add permission abort the whole batch: the
+        object-level check raises, the form re-renders with an error (HTTP 200) and nothing persists."""
+        # Constrained add permission: the user may only add IPs whose dns_name is "allowed".
+        obj_perm = ObjectPermission(name="Constrained add IP", actions=["add"], constraints={"dns_name": "allowed"})
+        obj_perm.save()
+        obj_perm.users.add(self.user)
+        obj_perm.object_types.add(ContentType.objects.get_for_model(IPAddress))
+
+        form_data = {
+            "namespace": self.namespace.pk,
+            "pattern": "192.0.2.[45-47]/24",
+            "status": self.statuses[1].pk,
+            "type": IPAddressTypeChoices.TYPE_DHCP,
+            "dns_name": "blocked",  # violates the constraint above
+        }
+        response = self.client.post(reverse("ipam:ipaddress_bulk_add"), data=post_data(form_data))
+        self.assertHttpStatus(response, 200)
+        self.assertBodyContains(response, "Object creation failed due to object-level permissions violation")
+        # Transaction rolled back: nothing was created.
+        self.assertFalse(IPAddress.objects.filter(host__in=["192.0.2.45", "192.0.2.46", "192.0.2.47"]).exists())
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_assign_without_interface_redirects(self):
+        """GET on the assign endpoint with no interface/vminterface redirects to the add page."""
+        self.add_permissions("ipam.view_ipaddress")
+        response = self.client.get(reverse("ipam:ipaddress_assign"))
+        self.assertHttpStatus(response, 302)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_assign_with_invalid_interface_redirects(self):
+        """GET on the assign endpoint with a non-existent interface warns and redirects to the add page."""
+        self.add_permissions("ipam.view_ipaddress")
+        response = self.client.get(reverse("ipam:ipaddress_assign") + "?interface=00000000-0000-0000-0000-000000000000")
+        self.assertHttpStatus(response, 302)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_list_ignores_interface_query_param(self):
+        """The dispatch() interface guard is gated on the action: a `list` request with a bad
+        ?interface=<pk> must render the list (HTTP 200), not validate/redirect like add/edit/assign do."""
+        self.add_permissions("ipam.view_ipaddress")
+        response = self.client.get(reverse("ipam:ipaddress_list") + "?interface=00000000-0000-0000-0000-000000000000")
+        self.assertHttpStatus(response, 200)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    @override_config(MAX_PAGE_SIZE=10)
+    def test_assign_search_renders_results(self):
+        """GET assign with a valid interface + q runs the candidate search (and the oversized per_page warning)."""
+        self.add_permissions("ipam.add_ipaddress", "dcim.change_interface")
+        interface = Interface.objects.first()
+        self.assertIsNotNone(interface)
+        # per_page (50) above the configured MAX_PAGE_SIZE (10) exercises the warning branch.
+        response = self.client.get(
+            reverse("ipam:ipaddress_assign") + f"?interface={interface.pk}&q=192.0.2.0/24&per_page=50"
+        )
+        self.assertHttpStatus(response, 200)
+
+    @override_config(PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT=False)
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_assign_invalid_assignment_reports_error(self):
+        """Assigning another device's unassigned primary IP to an interface reports the error and assigns nothing."""
+        self.add_permissions("dcim.change_interface")
+        ip_address = IPAddress.objects.create(address="192.0.2.202/24", parent=self.prefix, status=self.statuses[0])
+        device = Device.objects.get(name="IP Interfaces Test Device")
+        device.primary_ip4 = ip_address
+        device.validated_save()
+        interface = Interface.objects.exclude(device=device).filter(device__isnull=False).first()
+
+        url = reverse("ipam:ipaddress_assign") + f"?interface={interface.pk}"
+        response = self.client.post(url, data=post_data({"pk": [ip_address.pk]}), follow=True)
+        self.assertHttpStatus(response, 200)
+        self.assertBodyContains(response, f"{ip_address} is the primary IP of {device}")
+        self.assertFalse(interface.ip_addresses.filter(pk=ip_address.pk).exists())
+
+    def test_assign_permissions_restriction(self):
+        self.add_permissions("dcim.change_interface")
+        interface = Interface.objects.first()
+        self.assertIsNotNone(interface)
+        interface.ip_addresses.clear()
+
+        ip_pks = list(IPAddress.objects.values_list("pk", flat=True)[:3])
+        self.assertEqual(len(ip_pks), 3)
+        obj_perm = ObjectPermission(name="Constrained IP", actions=["view"], constraints={"pk__in": ip_pks[:2]})
+        obj_perm.save()
+        obj_perm.users.add(self.user)
+        obj_perm.object_types.add(ContentType.objects.get_for_model(IPAddress))
+
+        url = reverse("ipam:ipaddress_assign") + f"?interface={interface.pk}"
+
+        response = self.client.post(url, data=post_data({"pk": []}), follow=True)
+        self.assertHttpStatus(response, 200)
+        self.assertBodyContains(response, "select at least one IP")
+        self.assertQuerySetEqual(interface.ip_addresses.all(), [])
+
+        response = self.client.post(url, data=post_data({"pk": ip_pks}), follow=True)
+        self.assertHttpStatus(response, 200)
+        self.assertBodyContains(response, "permissions violation")
+        self.assertQuerySetEqual(interface.ip_addresses.all(), [])
+
+        response = self.client.post(url, data=post_data({"pk": ip_pks[:2]}), follow=True)
+        self.assertHttpStatus(response, 200)
+        self.assertQuerySetEqual(interface.ip_addresses.all(), IPAddress.objects.filter(pk__in=ip_pks[:2]))
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_list_with_saved_view_table_config(self):
+        """A saved_view's table_config drives the is_assigned annotation in alter_queryset()."""
+        list_url = reverse("ipam:ipaddress_list")
+        # A saved view for this list whose table_config selects the "assigned" column
+        # exercises the successful-lookup path (get + view_table_config + columns).
+        saved_view = SavedView.objects.create(
+            name="IP SV assigned",
+            owner=self.user,
+            view="ipam:ipaddress_list",
+            config={"table_config": {"IPAddressDetailTable": {"columns": ["assigned", "status"]}}},
+        )
+        self.assertHttpStatus(
+            self.client.get(f"{list_url}?saved_view={saved_view.pk}", headers={"HX-Request": "true"}), 200
+        )
+        # A saved_view registered for a different list -> alter_queryset's (view, pk) lookup raises
+        # ObjectDoesNotExist, exercising the except branch (get_filter_params' by-pk lookup still succeeds).
+        other_view = SavedView.objects.create(name="Prefix SV", owner=self.user, view="ipam:prefix_list", config={})
+        self.assertHttpStatus(
+            self.client.get(f"{list_url}?saved_view={other_view.pk}", headers={"HX-Request": "true"}), 200
+        )
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_detail_parent_inconsistency_warnings(self):
+        """Cover the 'parent appears incorrect' diagnostic branches in the detail get_extra_context()."""
+        ip = IPAddress.objects.filter(parent__isnull=False).first()
+        self.assertIsNotNone(ip)
+        detail_url = reverse("ipam:ipaddress", kwargs={"pk": ip.pk})
+
+        with self.subTest("stored parent differs from computed closest parent"):
+            with mock.patch.object(IPAddress, "_get_closest_parent", return_value=None):
+                self.assertHttpStatus(self.client.get(detail_url), 200)
+
+        with self.subTest("no valid containing prefix, parent set"):
+            with mock.patch.object(IPAddress, "_get_closest_parent", side_effect=ValidationError("no parent")):
+                self.assertHttpStatus(self.client.get(detail_url), 200)
+
     def test_bulk_create_ips_with_duplicate(self):
         """A bulk-add pattern colliding with an existing address is rejected with a form error."""
         self.add_permissions("ipam.add_ipaddress")
@@ -1458,7 +1736,7 @@ class IPAddressMergeTestCase(ModelViewTestCase):
                 ],
             },
         )
-        cls.dup_ip_1.tags.set(random.choices(Tag.objects.get_for_model(IPAddress), k=3))  # noqa: S311  # suspicious-non-cryptographic-random-usage -- ok here in test code
+        cls.dup_ip_1.tags.set(random.choices(Tag.objects.get_for_model(IPAddress), k=3))
         parent_2, _ = Prefix.objects.get_or_create(
             prefix="94.0.0.2/12",
             defaults={"namespace": cls.namespace_2, "status": prefix_status, "type": "network"},
@@ -1482,7 +1760,7 @@ class IPAddressMergeTestCase(ModelViewTestCase):
                 ],
             },
         )
-        cls.dup_ip_2.tags.set(random.choices(Tag.objects.get_for_model(IPAddress), k=2))  # noqa: S311  # suspicious-non-cryptographic-random-usage -- ok here in test code
+        cls.dup_ip_2.tags.set(random.choices(Tag.objects.get_for_model(IPAddress), k=2))
         parent_3, _ = Prefix.objects.get_or_create(
             prefix="94.0.0.2/15",
             defaults={"namespace": namespace_3, "status": prefix_status, "type": "network"},
@@ -1506,7 +1784,7 @@ class IPAddressMergeTestCase(ModelViewTestCase):
                 ],
             },
         )
-        cls.dup_ip_3.tags.set(random.choices(Tag.objects.get_for_model(IPAddress), k=3))  # noqa: S311  # suspicious-non-cryptographic-random-usage -- ok here in test code
+        cls.dup_ip_3.tags.set(random.choices(Tag.objects.get_for_model(IPAddress), k=3))
         cls.merge_data = {
             "pk": [cls.dup_ip_1.pk, cls.dup_ip_2.pk, cls.dup_ip_3.pk],
             "host": cls.dup_ip_1.host,
@@ -1609,20 +1887,15 @@ class IPAddressMergeTestCase(ModelViewTestCase):
         )
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
-    def test_merging_custom_field_source_restricted_to_collapsed_ips(self):
-        """A crafted merge POST cannot source custom-field data from an IP outside the merge set."""
-        self.add_permissions(*self.MERGE_PERMISSIONS)
-        external_ip = IPAddress.objects.exclude(pk__in=[self.dup_ip_1.pk, self.dup_ip_2.pk, self.dup_ip_3.pk]).first()
-        self.assertIsNotNone(external_ip)
-        num_ips_before = IPAddress.objects.count()
-        merge_data = {**self.merge_data, "cf_merge_ip_cf_select": str(external_ip.pk)}
-        with self.assertRaises(IPAddress.DoesNotExist):
-            self.client.post(self.merge_url, data=post_data(merge_data))
-        self.assertEqual(num_ips_before, IPAddress.objects.count())
-
-    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_merging_ip_addresses_success(self):
         self.add_permissions(*self.MERGE_PERMISSIONS)
+        vdc = VirtualDeviceContext.objects.create(
+            device=self.interfaces[0].device,
+            name="Merge IP VDC",
+            status=Status.objects.get_for_model(VirtualDeviceContext).first(),
+            primary_ip4=self.dup_ip_1,
+        )
+        vdc.interfaces.add(self.interfaces[0])
         num_ips_before = IPAddress.objects.all().count()
         self.assertHttpStatus(self.client.get(self.merge_url), 200)
         request = {
@@ -1665,8 +1938,125 @@ class IPAddressMergeTestCase(ModelViewTestCase):
         for device in self.devices:
             device.refresh_from_db()
             self.assertEqual(merged_ip, device.primary_ip4)
+        vdc.refresh_from_db()
+        self.assertEqual(merged_ip, vdc.primary_ip4)
+
+    @override_config(PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT=False)
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_merging_ip_addresses_rejects_invalid_primary_ip(self):
+        """A merge that would leave a device's primary IP assigned only to other devices' interfaces is rolled back."""
+        self.add_permissions(*self.MERGE_PERMISSIONS)
+        # Device 1 keeps dup_ip_1 as its primary IP without an interface assignment
+        self.interfaces[0].remove_ip_addresses(self.dup_ip_1)
+        num_ips_before = IPAddress.objects.count()
+
+        response = self.client.post(self.merge_url, data=post_data(self.merge_data))
+        self.assertHttpStatus(response, 302)
+        error_messages = [str(message) for message in get_messages(response.wsgi_request)]
+        self.assertTrue(any(message.startswith("Unable to merge") for message in error_messages), error_messages)
+        self.assertEqual(IPAddress.objects.count(), num_ips_before)
+        self.devices[0].refresh_from_db()
+        self.assertEqual(self.devices[0].primary_ip4, self.dup_ip_1)
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_merging_ip_addresses_without_optional_fields(self):
+        """Merge without tenant/role/tags to cover the None/empty (else) branches in _perform_merge."""
+        self.add_permissions(*self.MERGE_PERMISSIONS)
+        merge_data = {**self.merge_data, "tenant": "", "role": "", "tags": ""}
+        response = self.client.post(self.merge_url, data=post_data(merge_data))
+        self.assertHttpStatus(response, 302)
+        merged_ip = IPAddress.objects.get(parent__namespace=self.namespace_2)
+        self.assertIsNone(merged_ip.tenant)
+        self.assertIsNone(merged_ip.role)
+        self.assertEqual(merged_ip.tags.count(), 0)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_merging_ip_addresses_with_nat_inside(self):
+        """Merge with a nat_inside set to cover the nat_inside lookup branch in _perform_merge."""
+        self.add_permissions(*self.MERGE_PERMISSIONS)
+        nat_ip = IPAddress.objects.exclude(pk__in=[self.dup_ip_1.pk, self.dup_ip_2.pk, self.dup_ip_3.pk]).first()
+        self.assertIsNotNone(nat_ip)
+        merge_data = {**self.merge_data, "nat_inside": str(nat_ip.pk)}
+        response = self.client.post(self.merge_url, data=post_data(merge_data))
+        self.assertHttpStatus(response, 302)
+        merged_ip = IPAddress.objects.get(parent__namespace=self.namespace_2)
+        self.assertEqual(merged_ip.nat_inside, nat_ip)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_merging_ip_addresses_delete_failure_aborts(self):
+        """A ProtectedError or IntegrityError while deleting the collapsed IPs aborts the merge cleanly.
+
+        ProtectedError is raised by the collector before the SQL; an IntegrityError stands in for a
+        DEFERRABLE INITIALLY DEFERRED FK that fails at COMMIT. Both must redirect and merge nothing.
+        """
+        self.add_permissions(*self.MERGE_PERMISSIONS)
+        real_delete = QuerySet.delete
+        cases = [
+            ("ProtectedError", ProtectedError("Cannot delete", IPAddress.objects.none())),
+            ("IntegrityError", IntegrityError("still referenced")),
+        ]
+        for label, exc in cases:
+            with self.subTest(error=label):
+                num_before = IPAddress.objects.count()
+
+                def fake_delete(qs, *args, _exc=exc, **kwargs):
+                    if qs.model is IPAddress:
+                        raise _exc
+                    return real_delete(qs, *args, **kwargs)
+
+                with mock.patch.object(QuerySet, "delete", new=fake_delete):
+                    response = self.client.post(self.merge_url, data=post_data(self.merge_data))
+                self.assertHttpStatus(response, 302)
+                # Transaction rolled back: nothing was deleted or merged.
+                self.assertEqual(num_before, IPAddress.objects.count())
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_merging_ip_addresses_restricted_to_permitted_pks(self):
+        """A crafted merge POST must not delete IPs the user lacks object-level "change" permission for.
+
+        _perform_merge builds collapsed_ips from the restricted queryset, so an unpermitted pk in the
+        POST is silently excluded rather than merged/deleted.
+        """
+        self.add_permissions("ipam.add_ipaddress")
+        # Constrained change/delete permission: the user may only change dup_ip_1 and dup_ip_2, not dup_ip_3.
+        obj_perm = ObjectPermission(
+            name="Constrained change IP",
+            actions=["change", "delete"],
+            constraints={"pk__in": [self.dup_ip_1.pk, self.dup_ip_2.pk]},
+        )
+        obj_perm.save()
+        obj_perm.users.add(self.user)
+        obj_perm.object_types.add(ContentType.objects.get_for_model(IPAddress))
+
+        # merge_data["pk"] lists all three duplicates; dup_ip_3 is outside the granted permission.
+        # Source every custom-field value from a permitted IP (the default merge_data pulls the "select"
+        # CF from dup_ip_3, which is no longer part of the restricted collapsed_ips).
+        merge_data = {**self.merge_data, "cf_merge_ip_cf_select": str(self.dup_ip_1.pk)}
+        response = self.client.post(self.merge_url, data=post_data(merge_data))
+        self.assertHttpStatus(response, 302)
+        # dup_ip_3 must survive -- it was never a permitted merge candidate.
+        self.assertTrue(IPAddress.objects.filter(pk=self.dup_ip_3.pk).exists())
+        # The two permitted duplicates were merged (collapsed away).
+        self.assertFalse(IPAddress.objects.filter(pk__in=[self.dup_ip_1.pk, self.dup_ip_2.pk]).exists())
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_merging_custom_field_source_restricted_to_collapsed_ips(self):
+        """A crafted merge POST cannot source custom-field data from an IP outside the merge set.
+
+        The `cf_<key>` lookup resolves against collapsed_ips, so an out-of-set pk fails and the merge
+        aborts (transaction rolled back) rather than importing that IP's custom-field value.
+        """
+        self.add_permissions(*self.MERGE_PERMISSIONS)
+        external_ip = IPAddress.objects.exclude(pk__in=[self.dup_ip_1.pk, self.dup_ip_2.pk, self.dup_ip_3.pk]).first()
+        self.assertIsNotNone(external_ip)
+        num_before = IPAddress.objects.count()
+        # Point a custom-field source at an IP that is not among the merge candidates.
+        merge_data = {**self.merge_data, "cf_merge_ip_cf_select": str(external_ip.pk)}
+        with self.assertRaises(IPAddress.DoesNotExist):
+            self.client.post(self.merge_url, data=post_data(merge_data))
+        # Nothing was merged or deleted.
+        self.assertEqual(num_before, IPAddress.objects.count())
+
     def test_merging_ip_addresses_records_object_changes(self):
         """Every object the merge creates, deletes, or repoints must appear in the change log."""
         self.add_permissions(*self.MERGE_PERMISSIONS)
@@ -1739,7 +2129,7 @@ class IPAddressMergeTestCase(ModelViewTestCase):
         self.assertEqual(device_3.primary_ip4, self.dup_ip_3)
         messages_list = [str(m) for m in get_messages(response.wsgi_request)]
         self.assertTrue(
-            any(m.startswith(f"Unable to merge: could not update the primary IP of {device_3}") for m in messages_list),
+            any(m.startswith(f"Unable to merge: {device_3}: ") for m in messages_list),
             messages_list,
         )
 

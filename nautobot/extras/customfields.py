@@ -82,7 +82,7 @@ def _generate_bulk_object_changes(queryset, job_logger=logger):
     index = 0
     with change_logging(new_context):
         with deferred_change_logging_for_bulk_operation():
-            for index, instance in enumerate(queryset.iterator(), start=1):
+            for index, instance in enumerate(queryset.iterator(), start=1):  # ruff: ignore[unused-loop-control-variable]
                 _handle_changed_object(queryset.model, instance, created=False)
 
     job_logger.info("Created %d ObjectChange records", index)
@@ -618,7 +618,7 @@ def cleanup_custom_field_data(
                 # Choice repair: replace invalid values for select/multiselect fields.
                 # Note: Stale choice values are unusable in the UI, so replacing them is preferable to leaving
                 # bad data in place.
-                if field.type in [CustomFieldTypeChoices.TYPE_SELECT, CustomFieldTypeChoices.TYPE_MULTISELECT]:
+                if field.type in CustomFieldTypeChoices.SELECTION_TYPES:
                     if not safe_change:
                         _replace_invalid_choice(field, queryset, job_logger=job_logger)
                 else:
