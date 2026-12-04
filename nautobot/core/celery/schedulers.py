@@ -300,10 +300,11 @@ class NautobotDatabaseScheduler(DatabaseScheduler):
         change. (See https://github.com/nautobot/nautobot/issues/9864)
         """
         last = self._last_timestamp
-        changed = super().schedule_changed()
-        if not changed and last is None and self._last_timestamp is not None:
+        if super().schedule_changed():
             return True
-        return changed
+        if last is None and self._last_timestamp is not None:
+            return True
+        return False
 
     def enabled_models_qs(self):
         """
