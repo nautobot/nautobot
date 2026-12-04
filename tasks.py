@@ -155,26 +155,26 @@ def task(function=None, *args, **kwargs):
 
 def print_command(command, env=None):
     r"""
-    >>> command = "docker buildx build . --platform linux/amd64 --target final --load -f ./docker/Dockerfile --build-arg PYTHON_VER=3.9 -t networktocode/nautobot-py3.9:local --no-cache"
+    >>> command = "docker buildx build . --platform linux/amd64 --target final --load -f ./docker/Dockerfile --build-arg PYTHON_VER=3.14 -t networktocode/nautobot-py3.14:local --no-cache"
     >>> print_command(command)
     docker buildx build . \
         --platform linux/amd64 \
         --target final \
         --load \
         -f ./docker/Dockerfile \
-        --build-arg PYTHON_VER=3.9 \
-        -t networktocode/nautobot-py3.9:local \
+        --build-arg PYTHON_VER=3.14 \
+        -t networktocode/nautobot-py3.14:local \
         --no-cache
-    >>> env = {"PYTHON_VER": "3.9"}
+    >>> env = {"PYTHON_VER": "3.14"}
     >>> print_command(command, env=env)
-    PYTHON_VER=3.9 \
+    PYTHON_VER=3.14 \
     docker buildx build . \
         --platform linux/amd64 \
         --target final \
         --load \
         -f ./docker/Dockerfile \
-        --build-arg PYTHON_VER=3.9 \
-        -t networktocode/nautobot-py3.9:local \
+        --build-arg PYTHON_VER=3.14 \
+        -t networktocode/nautobot-py3.14:local \
         --no-cache
     """
     # Everywhere we have a `--foo`, a `-f`, a `--foo bar`, or a `-f bar`, wrap to a new line
