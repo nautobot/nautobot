@@ -1,9 +1,11 @@
 import json
+import re
 from unittest import mock
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.contrib.sessions.middleware import SessionMiddleware
+from django.template.loader import render_to_string
 from django.test import override_settings, RequestFactory
 from django.urls import reverse
 from django.utils import timezone
@@ -15,6 +17,12 @@ from nautobot.core.testing.utils import post_data
 from nautobot.users.utils import serialize_user_without_config_and_views
 
 User = get_user_model()
+
+SAMPLE_FAVORITES = [
+    {"link": "/dcim/devices/", "name": "Devices", "tab_name": "Devices"},
+    {"link": "/dcim/locations/", "name": "Locations", "tab_name": "Organization"},
+    {"link": "/ipam/prefixes/", "name": "Prefixes", "tab_name": "IPAM"},
+]
 
 
 class PasswordUITest(TestCase):
@@ -191,3 +199,234 @@ class PreferenceTestCase(TestCase):
         self.assertEqual(timezone.get_current_timezone_name(), new_timezone_name)
         self.assertNotEqual(timezone_name, new_timezone_name)
         self.assertHttpStatus(response, 200)
+
+
+class NavbarFavoritesAddViewTest(TestCase):
+    """Tests for the UserNavbarFavoritesAddView."""
+
+    def test_add_favorite(self):
+        """A submitted favorite is appended verbatim, query string and all."""
+        response = self.client.post(
+            reverse("user:navbar_favorites_add"),
+            data={"link": "/dcim/devices/?status=active", "name": "Active Devices", "tab_name": "Devices"},
+            headers={"HX-Request": "true"},
+        )
+        self.assertHttpStatus(response, 201)
+
+        self.user.refresh_from_db()
+        self.assertEqual(
+            self.user.navbar_favorites,
+            [{"link": "/dcim/devices/?status=active", "name": "Active Devices", "tab_name": "Devices"}],
+        )
+
+    def test_external_link_is_rejected(self):
+        """A favorite link must be relative to an instance, so the form refuses external and scheme URLs."""
+        for link in ["javascript:alert(0)", "https://google.com/", "//evil.example.com/"]:
+            with self.subTest(link=link):
+                response = self.client.post(
+                    reverse("user:navbar_favorites_add"),
+                    data={"link": link, "name": "Devices", "tab_name": ""},
+                    headers={"HX-Request": "true"},
+                )
+                self.assertHttpStatus(response, 400)
+                self.assertEqual(response.headers["HX-Retarget"], "#modal-content-container")
+
+                self.user.refresh_from_db()
+                self.assertEqual(self.user.navbar_favorites, [])
+
+
+class NavbarFavoritesDeleteViewTest(TestCase):
+    """Tests for the UserNavbarFavoritesDeleteView."""
+
+    def test_delete_favorite(self):
+        """Removal matches the whole link, so a query string makes a distinct favorite."""
+        self.user.set_config(
+            "navbar_favorites",
+            [
+                {"link": "/dcim/devices/", "name": "Devices", "tab_name": "Devices"},
+                {"link": "/dcim/devices/?status=active", "name": "Active Devices", "tab_name": ""},
+            ],
+            commit=True,
+        )
+
+        response = self.client.post(
+            reverse("user:navbar_favorites_delete"),
+            data={"link": "/dcim/devices/"},
+            headers={"HX-Request": "true"},
+        )
+        self.assertHttpStatus(response, 200)
+
+        self.user.refresh_from_db()
+        self.assertEqual([item["link"] for item in self.user.navbar_favorites], ["/dcim/devices/?status=active"])
+
+
+class NavbarFavoritesReorderViewTest(TestCase):
+    """Tests for the UserNavbarFavoritesReorderView."""
+
+    def setUp(self):
+        super().setUp()
+        self.url = reverse("user:navbar_favorites_reorder")
+        self.user.set_config("navbar_favorites", list(SAMPLE_FAVORITES), commit=True)
+
+    def _post_reorder(self, ordered_links):
+        return self.client.post(self.url, data={"ordered_links": ordered_links}, headers={"HX-Request": "true"})
+
+    def test_reorder_favorites(self):
+        """Reordering should persist the new order and preserve each favorite's full metadata."""
+        reversed_links = [favorite["link"] for favorite in reversed(SAMPLE_FAVORITES)]
+        response = self._post_reorder(reversed_links)
+        self.assertHttpStatus(response, 204)
+
+        self.user.refresh_from_db()
+        result = self.user.get_config("navbar_favorites", [])
+        self.assertEqual(result, list(reversed(SAMPLE_FAVORITES)))
+
+    def test_partial_list_appends_missing(self):
+        """Favorites not included in ordered_links should be appended at the end, in their existing order."""
+        response = self._post_reorder(["/ipam/prefixes/"])
+        self.assertHttpStatus(response, 204)
+
+        self.user.refresh_from_db()
+        links = [favorite["link"] for favorite in self.user.get_config("navbar_favorites", [])]
+        self.assertEqual(links, ["/ipam/prefixes/", "/dcim/devices/", "/dcim/locations/"])
+
+    def test_duplicate_and_unknown_links(self):
+        """Duplicate links should appear once; unknown links should be ignored."""
+        response = self._post_reorder(["/nonexistent/", "/dcim/devices/", "/dcim/devices/", "/ipam/prefixes/"])
+        self.assertHttpStatus(response, 204)
+
+        self.user.refresh_from_db()
+        links = [favorite["link"] for favorite in self.user.get_config("navbar_favorites", [])]
+        self.assertEqual(links, ["/dcim/devices/", "/ipam/prefixes/", "/dcim/locations/"])
+
+    def test_non_htmx_request_redirects(self):
+        """Requests that do not come from htmx should be redirected without touching the saved order."""
+        response = self.client.post(self.url, data={"ordered_links": ["/ipam/prefixes/"]})
+        self.assertHttpStatus(response, 302)
+
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.get_config("navbar_favorites", []), list(SAMPLE_FAVORITES))
+
+    def test_unauthenticated_returns_redirect(self):
+        """Unauthenticated requests should be redirected to the login page."""
+        self.client.logout()
+        response = self._post_reorder(["/dcim/devices/"])
+        self.assertHttpStatus(response, 204)
+        self.assertIn("login", response.headers["HX-Redirect"])
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.get_config("navbar_favorites", []), list(SAMPLE_FAVORITES))
+
+
+class NavbarFavoritesUniquenessTest(TestCase):
+    """Tests for the name and link uniqueness constraints on UserNavbarFavoritesAddView."""
+
+    def setUp(self):
+        super().setUp()
+        self.url = reverse("user:navbar_favorites_add")
+        self.user.set_config(
+            "navbar_favorites",
+            [{"link": "/dcim/devices/", "name": "Devices", "tab_name": "Devices"}],
+            commit=True,
+        )
+
+    def test_duplicate_name_and_tab_name_is_rejected(self):
+        """A favorite is refused when both its name and tab name are already taken."""
+        response = self.client.post(
+            self.url,
+            data={"link": "/dcim/racks/", "name": "Devices", "tab_name": "Devices"},
+            headers={"HX-Request": "true"},
+        )
+        self.assertHttpStatus(response, 400)
+        self.assertEqual(response.headers["HX-Retarget"], "#modal-content-container")
+        self.assertEqual(response.headers["HX-Reselect"], "unset")
+
+        self.user.refresh_from_db()
+        self.assertEqual(len(self.user.navbar_favorites), 1)
+
+    def test_same_name_under_a_different_tab_name_is_allowed(self):
+        """Name and tab name are unique together, so the same name may be reused under another tab."""
+        response = self.client.post(
+            self.url,
+            data={"link": "/dcim/racks/", "name": "Devices"},
+            headers={"HX-Request": "true"},
+        )
+        self.assertHttpStatus(response, 201)
+
+        self.user.refresh_from_db()
+        self.assertEqual(len(self.user.navbar_favorites), 2)
+
+    def test_duplicate_link_is_rejected(self):
+        """A favorite is refused when its link is already favorited, whatever name it is given."""
+        response = self.client.post(
+            self.url,
+            data={"link": "/dcim/devices/", "name": "Devices Again", "tab_name": ""},
+            headers={"HX-Request": "true"},
+        )
+        self.assertHttpStatus(response, 400)
+
+        self.user.refresh_from_db()
+        self.assertEqual(len(self.user.navbar_favorites), 1)
+
+
+class NavbarFavoritesModalViewTest(TestCase):
+    """Tests for the UserNavbarFavoritesModalView."""
+
+    def setUp(self):
+        super().setUp()
+        self.url = reverse("user:navbar_favorites_modal")
+
+    def test_form_is_prefilled_from_the_query_string(self):
+        """The add form renders with the link and name that were passed in."""
+        response = self.client.get(
+            self.url,
+            data={"link": "/dcim/devices/", "name": "Devices"},
+            headers={"HX-Request": "true"},
+        )
+        self.assertHttpStatus(response, 200)
+
+        content = response.content.decode(response.charset)
+        self.assertIn('id="favorite_id_name"', content)
+        self.assertIn('id="favorite_id_link"', content)
+        self.assertIn('value="Devices"', content)
+        self.assertIn('value="/dcim/devices/"', content)
+
+    def test_non_htmx_request_is_redirected(self):
+        """The modal body is a fragment, so a plain browser request goes back to the homepage instead."""
+        response = self.client.get(self.url, data={"link": "/dcim/devices/", "name": "Devices"})
+        self.assertHttpStatus(response, 302)
+
+
+class NavbarFavoriteButtonTest(TestCase):
+    """Tests for the `data-nb-flip` configuration of the page title favorite button."""
+
+    LINK = "/dcim/locations/"
+
+    def _render_button(self, navbar_favorites):
+        """Render the button for a user with the given favorites, and return its flip configuration."""
+        self.user.set_config("navbar_favorites", navbar_favorites, commit=True)
+        request = RequestFactory().get(self.LINK)
+        request.user = self.user
+
+        attributes = dict(
+            re.findall(r'([\w:.-]+)="([^"]*)"', render_to_string("buttons/favorite.html", {"request": request}))
+        )
+        flipped = attributes["data-nb-flip"].split()
+        live = {name: attributes[name] for name in flipped if name in attributes}
+        parked = {name: attributes[f"data-nb-flip-{name}"] for name in flipped if f"data-nb-flip-{name}" in attributes}
+
+        return flipped, live, parked
+
+    def test_every_flipped_attribute_is_defined(self):
+        """A name listed in `data-nb-flip` is meaningless unless one of the two states defines it."""
+        for navbar_favorites in ([], [{"link": self.LINK, "name": "Locations", "tab_name": ""}]):
+            with self.subTest(navbar_favorites=navbar_favorites):
+                flipped, live, parked = self._render_button(navbar_favorites)
+                self.assertEqual(sorted(flipped), sorted(set(live) | set(parked)))
+
+    def test_flip_configuration_is_symmetric(self):
+        """What one state has in effect, the other has parked, so flipping either way restores the opposite state."""
+        _, inactive_live, inactive_parked = self._render_button([])
+        _, active_live, active_parked = self._render_button([{"link": self.LINK, "name": "Locations", "tab_name": ""}])
+
+        self.assertEqual(inactive_live, active_parked)
+        self.assertEqual(inactive_parked, active_live)

@@ -87,7 +87,7 @@ add "&raw" to the end of the URL within a browser.
         {% include 'inc/javascript.html' %}
         <script type="module" src="{% versioned_static 'dist/js/nautobot-graphiql.js' %}" onerror="nb.media.handleFailure(this)"></script>
     </head>
-    <body>
+    <body hx-headers='{"x-csrftoken": "{{ csrf_token }}"}' hx-inherit="hx-headers">
         <!-- Nautobot page contents -->
         {% include 'inc/skip_link.html' %}
         {% include 'inc/nav_menu.html' %}

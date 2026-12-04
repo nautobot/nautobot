@@ -349,6 +349,7 @@ class PrefixForm(NautobotModelForm, TenancyForm, PrefixFieldMixin):
         ]
         widgets = {
             "date_allocated": DateTimePicker(),
+            "type": StaticSelect2(),
         }
 
     def _get_validation_exclusions(self):
@@ -496,7 +497,7 @@ class PrefixFilterForm(
         to_field_name="name",
         required=False,
         null_option="None",
-        query_params={"content_type": VLAN._meta.label_lower},
+        query_params={"content_type": Prefix._meta.label_lower},
     )
     type = forms.MultipleChoiceField(
         required=False,
@@ -540,7 +541,7 @@ class NamespaceFormMixin(forms.ModelForm):
         actual model field, it gets ignored by default.
         """
         namespace = self.cleaned_data.pop("namespace")
-        setattr(self.instance, "_namespace", namespace)
+        self.instance.namespace = namespace
         # Since 'parent' is always derived from 'namespace', we set the current instance's 'parent' to 'None'.
         # This prevents the model from revalidating the 'parent', which could raise a validation error when the current
         # parent differs from the parent derived from the new `namespace`.
@@ -665,6 +666,15 @@ class IPAddressForm(IPAddressFormMixin, ReturnURLForm):
 
 
 class IPAddressBulkCreateForm(BootstrapMixin, forms.Form):
+    """
+    Pattern form for bulk-creating IPAddresses.
+
+    The `pattern` field expands into individual addresses (e.g. `192.0.2.[1-5]/24`); the
+    `IPAddressUIViewSet.bulk_add` action maps each expanded value onto the `address` field of a
+    per-instance `IPAddressBulkAddForm` (equivalent to the legacy
+    `IPAddressBulkCreateView.pattern_target = "address"`).
+    """
+
     pattern = ExpandableIPAddressField(label="Address pattern")
 
 

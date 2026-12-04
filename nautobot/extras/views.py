@@ -7,6 +7,7 @@ from urllib.parse import parse_qs
 from django import forms as django_forms
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth.mixins import LoginRequiredMixin
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ObjectDoesNotExist, PermissionDenied, ValidationError
 from django.db import IntegrityError, transaction
@@ -26,6 +27,7 @@ from django.utils.formats import date_format
 from django.utils.html import format_html, format_html_join
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.utils.timezone import get_current_timezone, localtime, now
+from django.views.generic import View
 from django_tables2 import RequestConfig
 from jsonschema import SchemaError
 from jsonschema.validators import Draft7Validator
@@ -33,6 +35,7 @@ from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from nautobot.core.api.exceptions import SerializerNotFound
 from nautobot.core.choices import ButtonActionColorChoices
 from nautobot.core.constants import PAGINATE_COUNT_DEFAULT
 from nautobot.core.exceptions import CeleryWorkerNotRunningException, FilterSetFieldNotFound
@@ -99,6 +102,8 @@ from nautobot.dcim.tables import (
     RackTable,
     VirtualDeviceContextTable,
 )
+from nautobot.extras.conditions.forms import ConditionRowForm, errors_by_row_and_control
+from nautobot.extras.conditions.model_fields import addressable_fields
 from nautobot.extras.constants import PENDING_WORKFLOWS_ERROR_CODE
 from nautobot.extras.context_managers import deferred_change_logging_for_bulk_operation
 from nautobot.extras.jobs_cancel import CancelFactory, user_can_cancel_job_result
@@ -140,6 +145,9 @@ from .models import (
     ApprovalWorkflowStage,
     ApprovalWorkflowStageDefinition,
     ApprovalWorkflowStageResponse,
+    ArchivedJobConsoleEntry,
+    ArchivedJobResult,
+    ArchivedObjectChange,
     ComputedField,
     ConfigContext,
     ConfigContextSchema,
@@ -181,6 +189,82 @@ from .models import (
 from .registry import registry
 
 logger = logging.getLogger(__name__)
+
+
+def render_jobresult_status(status):
+    """
+    Render a Bootstrap-style label for a JobResult (or ArchivedJobResult) status.
+
+    Args:
+        status (str): The job result status (e.g., "FAILURE", "PENDING", etc.).
+
+    Returns:
+        str: Safe HTML string for a styled label with a fixed ID so tests work.
+    """
+    mapping = {
+        "FAILURE": ("bg-danger", "Failed"),
+        "REVOKED": ("bg-danger", "Revoked"),
+        "IGNORED": ("bg-danger", "Ignored"),
+        "REJECTED": ("bg-danger", "Rejected"),
+        "PENDING": ("bg-body-secondary border", "Pending"),
+        "STARTED": ("bg-warning", "Running"),
+        "SUCCESS": ("bg-success", "Completed"),
+        "RECEIVED": ("bg-warning", "Received"),
+        "RETRY": ("bg-warning", "Retry"),
+    }
+
+    css_class, text = mapping.get(status, ("bg-body-secondary border", f"{status} (unrecognized)"))
+    return format_html(
+        '<span id="pending-result-label"><span class="badge {}">{}</span></span>',
+        css_class,
+        text,
+    )
+
+
+def render_jobresult_cancel_type(cancel_type):
+    """
+    Render a Bootstrap-style label for a JobCancelType.
+
+    Args:
+        cancel_type (str): The job result cancel type (e.g., "terminated", "reaped", etc.).
+
+    Returns:
+        str: Safe HTML string for a styled label with a fixed ID so tests work.
+    """
+    mapping = {
+        "terminated": ("bg-danger", "Terminated"),
+        "reaped": ("bg-warning", "Reaped"),
+        "abandoned": ("bg-body-secondary border", "Abandoned"),
+    }
+
+    css_class, text = mapping.get(cancel_type, ("bg-body-secondary border", f"{cancel_type} (unrecognized)"))
+    return format_html(
+        '<span id="cancel-type-label"><span class="badge {}">{}</span></span>',
+        css_class,
+        text,
+    )
+
+
+class JobResultButton(object_detail.Button):
+    """Custom Button that supports callable link_name and hides invalid buttons."""
+
+    def get_link(self, context):
+        """Resolve the link for this button."""
+        if callable(self.link_name):
+            return self.link_name(context)  # pylint: disable=not-callable
+        return None
+
+    def render(self, context):
+        """Render only if a valid link exists."""
+        if not self.get_link(context):
+            return ""  # Hide button if no link is resolvable
+        return super().render(context)
+
+
+class JobResultCancelPanel(object_detail.ObjectFieldsPanel):
+    def should_render(self, context):
+        return context["object"].status == JobResultStatusChoices.STATUS_REVOKED
+
 
 #
 # Approval Workflows
@@ -862,6 +946,383 @@ class ObjectApprovalWorkflowView(generic.GenericView):
 
 
 #
+# Archived log models
+#
+
+
+class ArchivedJobConsoleEntriesTab(object_detail.DistinctViewTab):
+    def should_render(self, context):
+        if not super().should_render(context):
+            return False
+
+        if context.get("console_log_from_run", False):
+            return True
+
+        return ArchivedJobConsoleEntry.objects.filter(job_result_id=get_obj_from_context(context).id).exists()
+
+
+class ArchivedJobResultUIViewSet(ObjectDetailViewMixin, ObjectListViewMixin):
+    filterset_class = filters.ArchivedJobResultFilterSet
+    filterset_form_class = forms.ArchivedJobResultFilterForm
+    queryset = ArchivedJobResult.objects.all()
+    serializer_class = serializers.ArchivedJobResultSerializer
+    table_class = tables.ArchivedJobResultTable
+    action_buttons = ()
+
+    object_detail_content = object_detail.ObjectDetailContent(
+        panels=(
+            object_detail.ObjectFieldsPanel(
+                label="Summary of Results",
+                weight=100,
+                fields=[
+                    "name",
+                    "status",
+                    "date_created",
+                    "date_started",
+                    "user_name",
+                    "result",
+                ],
+                value_transforms={"status": [render_jobresult_status]},
+            ),
+            object_detail.Panel(
+                weight=200,
+                section=object_detail.SectionChoices.FULL_WIDTH,
+                body_content_template_path="extras/inc/archivedjoblogentry_table_filter.html",
+                body_wrapper_template_path="components/panel/body_wrapper_table.html",
+            ),
+        ),
+        extra_buttons=[
+            JobResultButton(
+                weight=120,
+                label="Export Logs",
+                color=ButtonActionColorChoices.EXPORT,
+                icon="mdi-database-export",
+                required_permissions=["extras.view_archivedjoblogentry"],
+                link_name=lambda ctx: (
+                    reverse("extras-api:archivedjoblogentry-list") + f"?job_result={ctx['object'].pk}&format=csv"
+                ),
+            ),
+            JobResultButton(
+                weight=130,
+                label="Export Console Logs",
+                color=ButtonActionColorChoices.EXPORT,
+                icon="mdi-database-export",
+                required_permissions=["extras.view_archivedjobconsoleentry"],
+                render_on_tab_id=["job_console_entries"],
+                link_name=lambda ctx: reverse(
+                    "extras:archivedjobresult_export_job_console_entries", kwargs={"pk": ctx["object"].pk}
+                ),
+            ),
+        ],
+        extra_tabs=[
+            ArchivedJobConsoleEntriesTab(
+                weight=object_detail.Tab.WEIGHT_ADVANCED_TAB + 50,
+                url_name="extras:archivedjobresult_job_console_entries",
+                tab_id="job_console_entries",
+                label="Console Log",
+                layout=object_detail.LayoutChoices.ONE_OVER_TWO,
+                panels=[],
+                required_permissions=["extras.view_archivedjobconsoleentry"],
+            )
+        ],
+    )
+
+    # Attach new panel directly to the Advanced tab
+    advanced_tab = next(tab for tab in object_detail_content.tabs if tab.label == "Advanced")
+    advanced_tab.panels = (
+        *advanced_tab.panels,
+        object_detail.ObjectTextPanel(
+            label="Job Keyword Arguments",
+            section=SectionChoices.LEFT_HALF,
+            weight=300,
+            object_field="task_kwargs",
+            render_as=object_detail.ObjectTextPanel.RenderOptions.JSON,
+        ),
+        object_detail.ObjectTextPanel(
+            label="Job Positional Arguments",
+            section=SectionChoices.LEFT_HALF,
+            weight=400,
+            object_field="task_args",
+            render_as=object_detail.ObjectTextPanel.RenderOptions.JSON,
+        ),
+        object_detail.ObjectTextPanel(
+            label="Job Celery Keyword Arguments",
+            section=SectionChoices.LEFT_HALF,
+            weight=500,
+            object_field="celery_kwargs",
+            render_as=object_detail.ObjectTextPanel.RenderOptions.JSON,
+        ),
+        JobResultCancelPanel(
+            label="Cancel Details",
+            section=SectionChoices.RIGHT_HALF,
+            weight=100,
+            fields=[
+                "date_canceled",
+                "canceled_by_user_name",
+                "cancel_type",
+            ],
+            value_transforms={
+                "cancel_type": [render_jobresult_cancel_type],
+            },
+        ),
+        object_detail.ObjectFieldsPanel(
+            label="Worker",
+            section=SectionChoices.RIGHT_HALF,
+            weight=200,
+            fields=[
+                "worker",
+                "task_name",
+                "meta",
+            ],
+        ),
+        object_detail.ObjectTextPanel(
+            label="Traceback",
+            section=SectionChoices.RIGHT_HALF,
+            weight=300,
+            object_field="traceback",
+            render_as=object_detail.ObjectTextPanel.RenderOptions.CODE,
+        ),
+    )
+
+    def get_extra_context(self, request, instance):
+        context = super().get_extra_context(request, instance)
+        if self.action in ["retrieve", "job_console_entries"]:
+            context.update(
+                {
+                    "result": instance,
+                    "console_log_from_run": instance.celery_kwargs.get("nautobot_job_console_log", False),
+                }
+            )
+
+        return context
+
+    @action(
+        detail=True,
+        url_path="log-table",
+        url_name="log-table",  # "log_table" would be more correct, but we're matching JobResultUIViewSet.log_table.
+        custom_view_base_action="view",
+    )
+    def log_table(self, request, pk=None):
+        """Return a rendered ArchivedJobLogEntry table for an ArchivedJobResult."""
+        instance = get_object_or_404(self.queryset.restrict(request.user, "view"), pk=pk)
+
+        filter_q = request.GET.get("q")
+        if filter_q:
+            queryset = instance.job_log_entries.restrict(request.user, "view").filter(
+                Q(message__icontains=filter_q) | Q(log_level__icontains=filter_q)
+            )
+        else:
+            queryset = instance.job_log_entries.restrict(request.user, "view")
+
+        log_table = tables.ArchivedJobLogEntryTable(data=queryset, user=request.user)
+        paginate = {
+            "paginator_class": EnhancedPaginator,
+            "per_page": get_paginate_count(request),
+        }
+        RequestConfig(request, paginate).configure(log_table)
+
+        if request.headers.get("HX-Request"):
+            job_is_pending = instance.status in JobResultStatusChoices.UNREADY_STATES
+
+            context = {
+                "job_result": instance,
+                "job_is_pending": job_is_pending,
+                "has_logs": queryset.exists(),
+                "table_html": log_table.as_html(request),
+                "log_table_url": request.get_full_path(),
+            }
+            response = render(request, "extras/inc/archivedjobresult_log_table_partial.html", context)
+            patch_vary_headers(response, ["HX-Request"])
+            return response
+
+        response = HttpResponse(log_table.as_html(request))
+        patch_vary_headers(response, ["HX-Request"])
+        return response
+
+    @action(
+        detail=True,
+        url_path="job-console-entries",
+        url_name="job_console_entries",
+        custom_view_base_action="view",
+        custom_view_additional_permissions=["extras.view_archivedjobconsoleentry"],
+    )
+    def job_console_entries(self, request, pk=None):
+        """
+        Display the ArchivedJobConsoleEntry records for a given ArchivedJobResult.
+
+        Unlike JobResultUIViewSet.job_console_entries this doesn't support real-time streaming,
+        since an ArchivedJobResult is already completed, by definition.
+        """
+        job_result = self.get_object()
+
+        # Handle HTMX polling for new log entries
+        entries = ArchivedJobConsoleEntry.objects.restrict(user=request.user).filter(job_result=job_result)
+
+        context = self.get_extra_context(request, job_result)
+        context.update(
+            {
+                "object": job_result,
+                "verbose_name": helpers.bettertitle(job_result._meta.verbose_name),
+                "verbose_name_plural": job_result._meta.verbose_name_plural,
+                "list_url": "extras:archivedjobresult_list",
+                "entries": entries,
+                "breadcrumbs": self.get_breadcrumbs(),
+                "view_action": "detail",
+            }
+        )
+        response = render(request, "extras/archivedjobresult_retrieve_console_log.html", context)
+
+        return response
+
+    @action(
+        detail=True,
+        url_path="export-job-console-entries",
+        url_name="export_job_console_entries",
+        custom_view_base_action="view",
+        custom_view_additional_permissions=["extras.view_archivedjobconsoleentry"],
+    )
+    def export_job_console_entries(self, request, pk=None):
+        """Export all console entries for an ArchivedJobResult as a plain-text file."""
+        job_result = self.get_object()
+
+        entries = ArchivedJobConsoleEntry.objects.restrict(user=request.user).filter(job_result=job_result)
+
+        lines = []
+        for entry in entries:
+            # Format: [14:30:45.123] text
+            ts = localtime(entry.timestamp).strftime("%H:%M:%S.%f")[:12]  # trim to ms
+            lines.append(f"[{ts}] {entry.text.strip()}")
+
+        content = "\n".join(lines)
+
+        filename = f"{settings.BRANDING_PREPENDED_FILENAME}job_console_entries_{job_result.pk}.txt"
+        response = HttpResponse(content, content_type="text/plain; charset=utf-8")
+        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        return response
+
+
+class ObjectChangeDetailViewMixin(ObjectDetailViewMixin):
+    """
+    Shared base mixin for ArchivedObjectChange and ObjectChange detail views.
+    """
+
+    class ChangeObjectFieldsPanel(object_detail.ObjectFieldsPanel):
+        """Render `object_repr` as the `changed_object` if no `changed_object` is identifiable."""
+
+        def render_value(self, key, value, context):
+            if key == "changed_object":
+                if value and getattr(value, "get_absolute_url", None):
+                    return helpers.hyperlinked_object(value)
+                else:
+                    obj = get_obj_from_context(context, self.context_object_key)
+                    return helpers.placeholder(obj.object_repr)
+            return super().render_value(key, value, context)
+
+    class SnapshotPanel(object_detail.ObjectTextPanel):
+        """Don't show snapshot panel if null, as `object_data` or `object_data_v2` can be"""
+
+        def should_render(self, context):
+            return (
+                super().should_render(context) and getattr(get_obj_from_context(context), self.object_field) is not None
+            )
+
+    object_detail_content = object_detail.ObjectDetailContent(
+        panels=(
+            ChangeObjectFieldsPanel(
+                label="Change",
+                section=SectionChoices.LEFT_HALF,
+                weight=100,
+                fields=(
+                    "time",
+                    "user_name",
+                    "action",
+                    "changed_object_type",
+                    "changed_object",
+                    "request_id",
+                    "change_context",
+                    "change_context_detail",
+                ),
+            ),
+            SnapshotPanel(
+                label="Object Data",
+                section=SectionChoices.LEFT_HALF,
+                weight=200,
+                object_field="object_data",
+                render_as=object_detail.ObjectTextPanel.RenderOptions.JSON,
+                collapsed=True,
+            ),
+            SnapshotPanel(
+                label="Object Data v2",
+                section=SectionChoices.LEFT_HALF,
+                weight=250,
+                object_field="object_data_v2",
+                render_as=object_detail.ObjectTextPanel.RenderOptions.JSON,
+                collapsed=True,
+            ),
+            object_detail.TextPanel(
+                label="Difference",
+                section=SectionChoices.RIGHT_HALF,
+                weight=100,
+                render_placeholder=False,
+                body_content_template_path="extras/inc/objectchange_diff_panel.html",
+                header_extra_content_template_path="extras/inc/objectchange_diff_header.html",
+            ),
+            object_detail.ObjectsTablePanel(
+                table_title="Related Changes",
+                section=SectionChoices.FULL_WIDTH,
+                weight=300,
+                context_table_key="related_changes_table",
+                header_extra_content_template_path="extras/inc/related_changes_header.html",
+                footer_content_template_path=None,
+            ),
+        )
+    )
+
+    def get_extra_context(self, request, instance):
+        """
+        Add the snapshot diff, previous/next change links, and Related Changes table to the detail view context.
+        """
+        context = super().get_extra_context(request, instance)
+
+        if self.action == "retrieve":
+            # `related_changes` here is NOT `instance.get_related_changes()`, despite the similar names.
+            # `related_changes` == others with the same `request_id`, regardless of `changed_object`.
+            # `instance.get_related_changes()` == others with the same `changed_object`, regardless of `request_id`.
+            related_changes = (
+                self.queryset.restrict(request.user, "view")
+                .filter(request_id=instance.request_id)
+                .exclude(pk=instance.pk)
+            )
+            related_changes_table = self.table_class(data=related_changes, orderable=False)  # pylint: disable=not-callable
+            paginate = {"paginator_class": EnhancedPaginator, "per_page": get_paginate_count(request)}
+            RequestConfig(request, paginate).configure(related_changes_table)
+
+            snapshots = instance.get_snapshots()
+
+            context.update(
+                {
+                    "diff_added": snapshots["differences"]["added"],
+                    "diff_removed": snapshots["differences"]["removed"],
+                    "next_change": instance.get_next_change(request.user),
+                    "prev_change": instance.get_prev_change(request.user),
+                    "related_changes_table": related_changes_table,
+                    "related_changes_count": related_changes.count(),
+                }
+            )
+
+        return context
+
+
+class ArchivedObjectChangeUIViewSet(ObjectChangeDetailViewMixin, ObjectListViewMixin):
+    filterset_class = filters.ArchivedObjectChangeFilterSet
+    filterset_form_class = forms.ArchivedObjectChangeFilterForm
+    queryset = ArchivedObjectChange.objects.all()
+    serializer_class = serializers.ArchivedObjectChangeSerializer
+    table_class = tables.ArchivedObjectChangeTable
+    action_buttons = ("export",)
+
+
+#
 # Computed Fields
 #
 
@@ -1245,7 +1706,6 @@ class ContactAssociationUIViewSet(
     queryset = ContactAssociation.objects.all()
     serializer_class = serializers.ContactAssociationSerializer
     table_class = tables.AssociatedContactsTable
-    non_filter_params = ("export", "page", "per_page", "sort")
     object_detail_content = None
 
 
@@ -1751,7 +2211,7 @@ class DynamicGroupUIViewSet(NautobotUIViewSet):
 
         elif self.action == "members":
             # Members tab
-            context["base_template"] = get_base_template(self.base_template, instance.model)
+            context["base_template"] = get_base_template(self.base_template, instance.model)  # pylint: disable=no-member
             model = instance.model
             table_class = get_table_for_model(model)
             members = instance.members
@@ -2569,8 +3029,8 @@ class JobUIViewSet(NautobotUIViewSet):
         if class_path:
             try:
                 job_model = queryset.get_for_class_path(class_path)
-            except JobModel.DoesNotExist:
-                raise Http404
+            except JobModel.DoesNotExist as err:
+                raise Http404 from err
         else:
             job_model = get_object_or_404(queryset, pk=pk)
 
@@ -2636,8 +3096,11 @@ class JobUIViewSet(NautobotUIViewSet):
             console_log=console_log,
             job_kwargs=job_class.serialize_data(job_kwargs),
         )
+        # The modal's own form submit identifies itself by id; a single-click action that runs the Job
+        # without ever showing the form says so in its hx-vals instead, and wants the same modal back.
         htmx_trigger = request.headers.get("HX-Trigger", None)
-        if self.request.headers.get("HX-Request", False) and htmx_trigger == "job-form-modal":
+        wants_modal = htmx_trigger == "job-form-modal" or request.POST.get("job_form_modal")
+        if self.request.headers.get("HX-Request", False) and wants_modal:
             job_modal_button_registry_id = request.POST.get("job_modal_button", "")
             job_result_key = request.POST.get("job_result_key", None)
             refresh_on_close_if_done = request.POST.get("refresh_on_close_if_done", "false")
@@ -2705,6 +3168,16 @@ class JobUIViewSet(NautobotUIViewSet):
             return False
         return bool(job_modal_button.enable_scheduling)
 
+    def _resolve_fixed_fields(self, request):
+        """The Job fields this modal's button says the launching context decides.
+
+        Read from the registered `_JobModalButton`, never from the request, for the same reason scheduling
+        is: what the payload claims about itself is not authority for what the form permits.
+        """
+        button_id = request.POST.get("job_modal_button", "")
+        job_modal_button = registry["job_modal_buttons"].get(button_id) if button_id else None
+        return getattr(job_modal_button, "fixed_fields", ())
+
     def _render_response(self, request, job_model, job_class, job_form, job_execution_form, schedule_form):
         """Helper function to render the appropriate response, including handling HTMX modals."""
         htmx_request = self.request.headers.get("HX-Request", False)
@@ -2733,6 +3206,14 @@ class JobUIViewSet(NautobotUIViewSet):
             # (hx-vals would override the form field with the same name if present).
             if not enable_scheduling:
                 hx_vals_dict["_schedule_type"] = JobExecutionType.TYPE_IMMEDIATELY
+            # Fields the launching context decided are shown but not editable here. A disabled input
+            # submits nothing, so each one's value rides in hx-vals the same way, and only fields the
+            # trigger actually supplied are fixed -- otherwise a modal opened without one would offer a
+            # disabled, empty field that no one could fill in.
+            for field_name in self._resolve_fixed_fields(request):
+                if field_name in job_form.fields and request.POST.get(field_name):
+                    job_form.fields[field_name].disabled = True
+                    hx_vals_dict[field_name] = request.POST[field_name]
             response = render(
                 request,
                 template_name,
@@ -3508,11 +3989,134 @@ class ScheduledJobUIViewSet(
 
 
 #
+# Conditions
+#
+
+
+def _addressable_fields_for(data):
+    """The fields every object type named in `data` carries, for the conditions editor.
+
+    A content type that no longer resolves is skipped and a model with no serializer yields nothing,
+    because the row still has to render: an empty field select is recoverable, a swap that failed is not.
+    """
+    chosen = [value for value in data.getlist("content_types") if value.isdigit()]
+    models = [content_type.model_class() for content_type in ContentType.objects.filter(pk__in=chosen)]
+    try:
+        return addressable_fields(*[model for model in models if model is not None])
+    except SerializerNotFound:
+        return []
+
+
+class HtmxOnlyMixin:
+    """Refuse a request the editor did not make.
+
+    Both views below answer with a fragment of a page, which is meaningless on its own, so neither is
+    an address to visit. HTMX sets `HX-Request` on everything it sends, `htmx.ajax` included, and the
+    four views in `nautobot.core.views` that serve fragments turn away what lacks it in the same words.
+    """
+
+    def dispatch(self, request, *args, **kwargs):
+        if not request.headers.get("HX-Request", False):
+            return HttpResponseBadRequest("Endpoint in question supports only HTMX-made requests.")
+        return super().dispatch(request, *args, **kwargs)
+
+
+class ConditionRowView(LoginRequiredMixin, HtmxOnlyMixin, View):
+    """One row of the conditions editor, rendered for the state the request carries.
+
+    The editor asks for a row again whenever a choice decides what the rest of it should be: the
+    condition type, the field it names, and the operator it compares with. The row's own inputs come
+    back with the request, so the answer is built from the choices made so far rather than from
+    anything stored.
+    """
+
+    def get(self, request):
+        given = request.GET.get("index") or "0"
+        index = int(given) if given.isdigit() else 0
+        form = ConditionRowForm(
+            request.GET,
+            index=index,
+            addressable=_addressable_fields_for(request.GET),
+            triggered_by=request.headers.get("HX-Trigger-Name"),
+        )
+        return render(request, "extras/inc/conditions_row.html", {"form": form})
+
+
+class ConditionRowsView(LoginRequiredMixin, HtmxOnlyMixin, View):
+    """Every row of the conditions editor, drawn from the JSON the `conditions` field holds.
+
+    The rows are a view of that field rather than a second copy of it, so they are rebuilt from it: when
+    the page loads, when the JSON tab has been edited by hand, and when the watched object types change
+    and with them the fields a condition may name.
+    """
+
+    def post(self, request):
+        stored_rows, unreadable = self._rows_from_json(request.POST.get("conditions"))
+        addressable = _addressable_fields_for(request.POST)
+        # In the query string, because the body is the editor's own inputs. Only once a save was refused.
+        refused = errors_by_row_and_control(stored_rows, addressable) if request.GET.get("validate") else {}
+        # A form with nothing on it still offers one row, the way the other repeating forms here do.
+        # That row stands for nothing stored, so it is added for rendering and never validated.
+        return render(
+            request,
+            "extras/inc/conditions_rows.html",
+            {
+                "condition_rows": [
+                    ConditionRowForm(index=index, addressable=addressable, row=row, errors=refused.get(index))
+                    for index, row in enumerate(stored_rows or [None])
+                ],
+                "condition_rows_unreadable": unreadable,
+            },
+        )
+
+    @staticmethod
+    def _rows_from_json(conditions):
+        """The stored rows, and why the field could not be read as rows at all when it could not.
+
+        This is the coarsest of the three ways this feature reports a fault, above `row_errors`,
+        which blames a row, and `errors_by_row_and_control`, which blames a control. Here there are no
+        rows to blame, so the editor shows the one message in place of the rows.
+        """
+        try:
+            stored_rows = json.loads(conditions or "[]")
+        except json.JSONDecodeError as error:
+            return [], f"The JSON tab does not parse: {error}."
+        if not isinstance(stored_rows, list):
+            return [], "The JSON tab holds something that is not a list of conditions."
+        if not all(isinstance(row, dict) for row in stored_rows):
+            return [], "The JSON tab holds a list, but something in it is not a condition."
+        return stored_rows, None
+
+
+class ConditionsViewMixin:
+    """The conditions card on the edit form, and the conditions panel on the detail view."""
+
+    main_card_excluded_fields = ["conditions"]
+
+    def get_extra_context(self, request, instance=None):
+        context = super().get_extra_context(request, instance)
+        if self.action in ("create", "update"):
+            context["main_card_excluded_fields"] = self.main_card_excluded_fields
+        return context
+
+    @staticmethod
+    def conditions_panel(weight=200, section=SectionChoices.RIGHT_HALF):
+        """The Conditions panel, for a detail view's `panels`."""
+        return object_detail.ObjectTextPanel(
+            label="Conditions",
+            section=section,
+            weight=weight,
+            object_field="conditions",
+            render_as=object_detail.BaseTextPanel.RenderOptions.JSON,
+        )
+
+
+#
 # Job hooks
 #
 
 
-class JobHookUIViewSet(NautobotUIViewSet):
+class JobHookUIViewSet(ConditionsViewMixin, NautobotUIViewSet):
     bulk_update_form_class = forms.JobHookBulkEditForm
     filterset_class = filters.JobHookFilterSet
     filterset_form_class = forms.JobHookFilterForm
@@ -3527,7 +4131,9 @@ class JobHookUIViewSet(NautobotUIViewSet):
                 weight=100,
                 section=SectionChoices.LEFT_HALF,
                 fields="__all__",
+                exclude_fields=("conditions",),
             ),
+            ConditionsViewMixin.conditions_panel(weight=100),
         )
     )
 
@@ -3535,6 +4141,20 @@ class JobHookUIViewSet(NautobotUIViewSet):
 #
 # JobResult
 #
+
+
+def file_proxy_download_url(file_proxy):
+    """
+    Build the download URL for a single FileProxy, respecting the configured job-files storage backend.
+
+    Returns an empty string if the FileProxy has no underlying file.
+    """
+    if not file_proxy or not file_proxy.file:
+        return ""
+    # Pick URL depending on storage backend
+    if settings.STORAGES["nautobotjobfiles"]["BACKEND"] == "db_file_storage.storage.DatabaseFileStorage":
+        return f"{reverse('db_file_storage.download_file')}?name={file_proxy.file}"
+    return file_proxy.file.url
 
 
 def render_jobresult_files(files_manager):
@@ -3553,14 +4173,9 @@ def render_jobresult_files(files_manager):
 
     links = []
     for file_proxy in files_manager.all():
-        if not file_proxy.file:
+        href = file_proxy_download_url(file_proxy)
+        if not href:
             continue
-
-        # Pick URL depending on storage backend
-        if settings.STORAGES["nautobotjobfiles"]["BACKEND"] == "db_file_storage.storage.DatabaseFileStorage":
-            href = f"{reverse('db_file_storage.download_file')}?name={file_proxy.file}"
-        else:
-            href = file_proxy.file.url
 
         links.append(
             format_html(
@@ -3574,60 +4189,6 @@ def render_jobresult_files(files_manager):
     return format_html("<ul>{}</ul>", format_html_join("", "{}", ((link,) for link in links)))
 
 
-def render_jobresult_status(status):
-    """
-    Render a Bootstrap-style label for a JobResult status.
-
-    Args:
-        status (str): The job result status (e.g., "FAILURE", "PENDING", etc.).
-
-    Returns:
-        str: Safe HTML string for a styled label with a fixed ID so tests work.
-    """
-    mapping = {
-        "FAILURE": ("bg-danger", "Failed"),
-        "REVOKED": ("bg-danger", "Revoked"),
-        "IGNORED": ("bg-danger", "Ignored"),
-        "REJECTED": ("bg-danger", "Rejected"),
-        "PENDING": ("bg-body-secondary border", "Pending"),
-        "STARTED": ("bg-warning", "Running"),
-        "SUCCESS": ("bg-success", "Completed"),
-        "RECEIVED": ("bg-warning", "Received"),
-        "RETRY": ("bg-warning", "Retry"),
-    }
-
-    css_class, text = mapping.get(status, ("bg-body-secondary border", f"{status} (unrecognized)"))
-    return format_html(
-        '<span id="pending-result-label"><span class="badge {}">{}</span></span>',
-        css_class,
-        text,
-    )
-
-
-def render_jobresult_cancel_type(cancel_type):
-    """
-    Render a Bootstrap-style label for a JobCancelType.
-
-    Args:
-        cancel_type (str): The job result cancel type (e.g., "terminated", "reaped", etc.).
-
-    Returns:
-        str: Safe HTML string for a styled label with a fixed ID so tests work.
-    """
-    mapping = {
-        "terminated": ("bg-danger", "Terminated"),
-        "reaped": ("bg-warning", "Reaped"),
-        "abandoned": ("bg-body-secondary border", "Abandoned"),
-    }
-
-    css_class, text = mapping.get(cancel_type, ("bg-body-secondary border", f"{cancel_type} (unrecognized)"))
-    return format_html(
-        '<span id="cancel-type-label"><span class="badge {}">{}</span></span>',
-        css_class,
-        text,
-    )
-
-
 class JobResultSummaryPanel(object_detail.ObjectFieldsPanel):
     def render_value(self, key, value, context):
         """Render a placeholder for certain fields if the job hasn't yet completed."""
@@ -3638,22 +4199,6 @@ class JobResultSummaryPanel(object_detail.ObjectFieldsPanel):
         if key == "result" and value is None:
             return helpers.placeholder(value)  # instead of an explicitly rendered `null`
         return super().render_value(key, value, context)
-
-
-class JobResultButton(object_detail.Button):
-    """Custom Button that supports callable link_name and hides invalid buttons."""
-
-    def get_link(self, context):
-        """Resolve the link for this button."""
-        if callable(self.link_name):
-            return self.link_name(context)  # pylint: disable=not-callable
-        return None
-
-    def render(self, context):
-        """Render only if a valid link exists."""
-        if not self.get_link(context):
-            return ""  # Hide button if no link is resolvable
-        return super().render(context)
 
 
 class JobRunButton(JobResultButton):
@@ -3693,11 +4238,6 @@ class JobResultJobConsoleEntriesTab(object_detail.DistinctViewTab):
             return True
 
         return False
-
-
-class JobResultCancelPanel(object_detail.ObjectFieldsPanel):
-    def should_render(self, context):
-        return context["object"].status == JobResultStatusChoices.STATUS_REVOKED
 
 
 class JobResultUIViewSet(
@@ -4191,75 +4731,13 @@ class JobButtonUIViewSet(NautobotUIViewSet):
 #
 # Change logging
 #
-class ObjectChangeUIViewSet(ObjectDetailViewMixin, ObjectListViewMixin):
+class ObjectChangeUIViewSet(ObjectChangeDetailViewMixin, ObjectListViewMixin):
     filterset_class = filters.ObjectChangeFilterSet
     filterset_form_class = forms.ObjectChangeFilterForm
     queryset = ObjectChange.objects.all()
     serializer_class = serializers.ObjectChangeSerializer
     table_class = tables.ObjectChangeTable
     action_buttons = ("export",)
-
-    class ChangeObjectFieldsPanel(object_detail.ObjectFieldsPanel):
-        def render_value(self, key, value, context):
-            if key == "changed_object":
-                if value and getattr(value, "get_absolute_url", None):
-                    return helpers.hyperlinked_object(value)
-                else:
-                    obj = get_obj_from_context(context, self.context_object_key)
-                    return helpers.placeholder(obj.object_repr)
-            return super().render_value(key, value, context)
-
-    object_detail_content = object_detail.ObjectDetailContent(
-        panels=(
-            ChangeObjectFieldsPanel(
-                label="Change",
-                section=SectionChoices.LEFT_HALF,
-                weight=100,
-                fields=(
-                    "time",
-                    "user_name",
-                    "action",
-                    "changed_object_type",
-                    "changed_object",
-                    "request_id",
-                    "change_context",
-                    "change_context_detail",
-                ),
-            ),
-            object_detail.ObjectTextPanel(
-                label="Object Data",
-                section=SectionChoices.LEFT_HALF,
-                weight=200,
-                object_field="object_data",
-                render_as=object_detail.ObjectTextPanel.RenderOptions.JSON,
-                collapsed=True,
-            ),
-            object_detail.ObjectTextPanel(
-                label="Object Data v2",
-                section=SectionChoices.LEFT_HALF,
-                weight=250,
-                object_field="object_data_v2",
-                render_as=object_detail.ObjectTextPanel.RenderOptions.JSON,
-                collapsed=True,
-            ),
-            object_detail.TextPanel(
-                label="Difference",
-                section=SectionChoices.RIGHT_HALF,
-                weight=100,
-                render_placeholder=False,
-                body_content_template_path="extras/inc/objectchange_diff_panel.html",
-                header_extra_content_template_path="extras/inc/objectchange_diff_header.html",
-            ),
-            object_detail.ObjectsTablePanel(
-                table_title="Related Changes",
-                section=SectionChoices.FULL_WIDTH,
-                weight=300,
-                context_table_key="related_changes_table",
-                header_extra_content_template_path="extras/inc/related_changes_header.html",
-                footer_content_template_path=None,
-            ),
-        )
-    )
 
     # 2.0 TODO: Remove this remapping and solve it at the `BaseFilterSet` as it is addressing a breaking change.
     def get(self, request, *args, **kwargs):
@@ -4278,39 +4756,7 @@ class ObjectChangeUIViewSet(ObjectDetailViewMixin, ObjectListViewMixin):
             request.GET.update({"time__lte": request.GET.get("time_before")})
             request.GET._mutable = False
 
-        return super().get(request=request, *args, **kwargs)
-
-    def get_extra_context(self, request, instance):
-        """
-        Adds snapshot diff and related changes table for the object change detail view.
-        """
-        context = super().get_extra_context(request, instance)
-
-        if self.action == "retrieve":
-            related_changes = instance.get_related_changes(user=request.user).filter(request_id=instance.request_id)
-            related_changes_table = tables.ObjectChangeTable(
-                data=related_changes,
-                orderable=False,
-            )
-            paginate = {
-                "paginator_class": EnhancedPaginator,
-                "per_page": get_paginate_count(request),
-            }
-            RequestConfig(request, paginate).configure(related_changes_table)
-            snapshots = instance.get_snapshots()
-
-            context.update(
-                {
-                    "diff_added": snapshots["differences"]["added"],
-                    "diff_removed": snapshots["differences"]["removed"],
-                    "next_change": instance.get_next_change(request.user),
-                    "prev_change": instance.get_prev_change(request.user),
-                    "related_changes_table": related_changes_table,
-                    "related_changes_count": related_changes.count(),
-                }
-            )
-
-        return context
+        return super().get(*args, request=request, **kwargs)
 
 
 class ObjectChangeLogView(generic.GenericView):
@@ -4624,7 +5070,7 @@ class NoteUIViewSet(
             - Saves the instance if `commit=True`.
         """
         # Get instance without committing to DB
-        obj = super().form_save(form, commit=False, *args, **kwargs)
+        obj = super().form_save(form, commit=False, *args, **kwargs)  # ruff: ignore[star-arg-unpacking-after-keyword-arg]
 
         # Assign user info (only authenticated users can create notes)
         obj.user = self.request.user
@@ -5154,7 +5600,7 @@ class TeamUIViewSet(NautobotUIViewSet):
 #
 
 
-class WebhookUIViewSet(NautobotUIViewSet):
+class WebhookUIViewSet(ConditionsViewMixin, NautobotUIViewSet):
     bulk_update_form_class = forms.WebhookBulkEditForm
     filterset_class = filters.WebhookFilterSet
     filterset_form_class = forms.WebhookFilterForm
@@ -5191,5 +5637,6 @@ class WebhookUIViewSet(NautobotUIViewSet):
                 object_field="body_template",
                 render_as=object_detail.BaseTextPanel.RenderOptions.CODE,
             ),
+            ConditionsViewMixin.conditions_panel(),
         ]
     )

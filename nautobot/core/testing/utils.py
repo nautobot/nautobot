@@ -199,7 +199,7 @@ def generate_random_device_asset_tag_of_specified_size(size):
     """
     For testing purposes only; it returns a random string of size 100 consisting of letters and numbers.
     """
-    asset_tag = "".join(random.choices(string.ascii_letters + string.digits, k=size))  # noqa: S311  # suspicious-non-cryptographic-random-usage
+    asset_tag = "".join(random.choices(string.ascii_letters + string.digits, k=size))  # ruff: ignore[suspicious-non-cryptographic-random-usage]
     return asset_tag
 
 
@@ -208,13 +208,13 @@ def get_expected_menu_item_name(view_model) -> str:
     name_map = {
         "Approval Workflow Definitions": "Workflow Definitions",
         "Approval Workflow Stages": "Approval Dashboard",
+        "Archived Object Changes": "Archived Change Log",
         "Controller Managed Device Groups": "Device Groups",
         "Object Changes": "Change Log",
         "Min Max Validation Rules": "Min/Max Rules",
         "Regular Expression Validation Rules": "Regex Rules",
         "Required Validation Rules": "Required Rules",
         "Unique Validation Rules": "Unique Rules",
-        "VM Interfaces": "Interfaces",
     }
 
     expected = bettertitle(view_model._meta.verbose_name_plural)

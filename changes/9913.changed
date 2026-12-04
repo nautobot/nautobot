@@ -1,0 +1,5 @@
+Added a database index on `ArchivedJobResult.date_done`.
+Added a database index on `ArchivedJobResult.user_name`.
+Added a database index on `ArchivedJobLogEntry.created`.
+Added a database index on `ArchivedJobConsoleEntry.timestamp`.
+Added a database index on `JobConsoleEntry.timestamp`.

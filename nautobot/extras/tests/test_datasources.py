@@ -230,7 +230,7 @@ class GitTest(TransactionTestCase):
             self.assertFalse(job_model.installed)
             self.assertIsNone(job_model.job_class)
             with self.assertRaises(NotRegistered):
-                job_model.job_task
+                _ = job_model.job_task
 
     def test_pull_git_repository_and_refresh_data_with_no_data(self):
         """

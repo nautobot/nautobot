@@ -1,5 +1,8 @@
+from abc import ABC, abstractmethod
+from contextlib import ExitStack
 import json
 import logging
+import math
 import re
 import time
 from urllib.parse import urlsplit, urlunsplit
@@ -8,10 +11,10 @@ from zoneinfo import ZoneInfo
 from django.conf import settings
 from django.contrib.auth import REDIRECT_FIELD_NAME
 from django.contrib.auth.middleware import RemoteUserMiddleware as RemoteUserMiddleware_
-from django.db import ProgrammingError
-from django.http import Http404, HttpResponse, QueryDict
+from django.db import connections, ProgrammingError
+from django.http import Http404, HttpResponse, JsonResponse, QueryDict
 from django.shortcuts import resolve_url
-from django.urls import resolve
+from django.urls import resolve, reverse
 from django.urls.exceptions import Resolver404
 from django.utils import timezone
 from django.utils.cache import patch_vary_headers
@@ -20,12 +23,31 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django_structlog.middlewares import RequestMiddleware
 from django_structlog.signals import bind_extra_request_failed_metadata
 from opentelemetry import trace
+from rest_framework import status
 import structlog
 
 from nautobot.core.api.utils import is_api_request, rest_api_server_error
 from nautobot.core.authentication import (
     assign_groups_to_user,
     assign_permissions_to_user,
+)
+from nautobot.core.rate_limiting.budget_helpers import (
+    charge_bucket,
+    get_rate_limit_bucket_id,
+    hash_user_identifier,
+)
+from nautobot.core.rate_limiting.metrics import (
+    record_rate_limiting_rest_complexity_cost,
+    record_rate_limiting_rest_request_backend_exception,
+    record_request_db_duration,
+    record_request_total_duration,
+)
+from nautobot.core.rate_limiting.rest_calculator import (
+    classify_rest_read_request_features,
+    estimate_rest_read_request_cost,
+    get_custom_rate_limiting_complexity_cost_estimation_function,
+    READ_METHODS,
+    WRITE_METHODS,
 )
 from nautobot.core.settings_funcs import (
     ldap_auth_enabled,
@@ -428,3 +450,345 @@ class GraphQLOpenTelemetryMiddleware:
             match = _GRAPHQL_OPERATION_RE.match(stripped)
             return match.group(1).lower() if match else None
         return None
+
+
+class BaseRequestPerformanceMeasurement(ABC):
+    """An abstract class used to track a performance measurement for a request.
+
+    Attributes:
+        name                          - The name of the performance measurement
+        duration_in_milliseconds      - The duration detected for this performance measurement
+        description                   - The description of the performance measurement
+
+    This follows a general contract established by
+    https://www.w3.org/TR/server-timing/
+    """
+
+    duration_in_milliseconds = 0.0
+
+    @property
+    @abstractmethod
+    def name(self):
+        """The performance measurement name."""
+
+    @property
+    @abstractmethod
+    def description(self):
+        """A description of the performance measurement."""
+
+    @abstractmethod
+    def __enter__(self):
+        pass
+
+    @abstractmethod
+    def __exit__(self, *exception_info):
+        pass
+
+
+class TotalDurationRequestPerformanceMeasurement(BaseRequestPerformanceMeasurement):
+    """Wall-clock duration of the entire request."""
+
+    @property
+    def name(self):
+        return "total"
+
+    @property
+    def description(self):
+        return "Total request duration"
+
+    def __enter__(self):
+        self.start_time = time.perf_counter_ns()
+        return self
+
+    def __exit__(self, *exception_info):
+        self.duration_in_milliseconds = (time.perf_counter_ns() - self.start_time) / 1_000_000
+        return False
+
+
+class DatabaseDurationRequestPerformanceMeasurement(BaseRequestPerformanceMeasurement):
+    """Time spent executing database queries, measured via Django's `execute_wrapper` hook."""
+
+    @property
+    def name(self):
+        return "db"
+
+    @property
+    def description(self):
+        return f"{self.query_count} database queries"
+
+    def __init__(self):
+        self.query_count = 0
+
+    def __enter__(self):
+        # Create a stack for guaranteed cleanup management with respect to each database configuration
+        self.exit_stack = ExitStack()
+        for alias in connections:
+            # connections[alias] is the Database Connection, configured in `settings.py` as `DATABASES = { ... }`
+            # Example: connections[alias] == <DatabaseWrapper vendor='postgresql' alias='default'>
+            # https://docs.djangoproject.com/en/stable/topics/db/instrumentation/#connection-execute-wrapper
+            # Create a new context and wrap existing database queries for measurement
+            self.exit_stack.enter_context(connections[alias].execute_wrapper(self))
+        return self
+
+    def __exit__(self, *exception_info):
+        self.exit_stack.close()
+        return False
+
+    def __call__(self, execute, sql, params, many, context):
+        self.start_time = time.perf_counter_ns()
+        try:
+            return execute(sql, params, many, context)
+        finally:
+            self.query_count += 1
+            self.duration_in_milliseconds += (time.perf_counter_ns() - self.start_time) / 1_000_000
+
+
+class RequestPerformanceMeasurementsMiddleware:
+    """A middleware to generate opt-in performance measurement detection for each request
+
+    The `Server-Timing` header property is added. Its value is a comma-delimited(,) list of
+    performance measurements. Each performance measurement is a semi-colon(;) delimited set of
+    attributes that adhere to the `BaseRequestPerformanceMeasurement` standards
+
+    Example:
+    < Server-Timing: total;dur=42.71;desc="Total request duration", db;dur=9.59;desc="5 database queries"
+
+    Implementation is derived from W3C - https://www.w3.org/TR/server-timing/
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        enabled_performance_measurements = self.get_enabled_performance_measurements()
+        if not enabled_performance_measurements:
+            return self.get_response(request)
+
+        user_token = request.META.get("HTTP_AUTHORIZATION", None)
+        hashed_user_token = hash_user_identifier(user_token) if user_token else "Anonymous"
+
+        # ----------------------------------------------------------------------
+        # Wrap Request Logic With Performance Measurements
+        # ----------------------------------------------------------------------
+        with ExitStack() as exit_stack:
+            for performance_measurement in enabled_performance_measurements:
+                exit_stack.enter_context(performance_measurement)
+            response = self.get_response(request)
+
+        # ----------------------------------------------------------------------
+        # Process Performance Measurements
+        # ----------------------------------------------------------------------
+        server_timing_header_name = "Server-Timing"
+        server_timing_millisecond_precision = 2
+
+        header_performance_measurements = []
+        for enabled_performance_measurement in enabled_performance_measurements:
+            rounded_duration_in_milliseconds = round(
+                enabled_performance_measurement.duration_in_milliseconds, server_timing_millisecond_precision
+            )
+            enabled_performance_measurement_string = (
+                f"{enabled_performance_measurement.name};dur={rounded_duration_in_milliseconds};"
+                f'desc="{enabled_performance_measurement.description}"'
+            )
+            header_performance_measurements.append(enabled_performance_measurement_string)
+            # Record This Performance Measurement In Prometheus
+            if isinstance(enabled_performance_measurement, DatabaseDurationRequestPerformanceMeasurement):
+                record_request_db_duration(hashed_user_token, enabled_performance_measurement.duration_in_milliseconds)
+            elif isinstance(enabled_performance_measurement, TotalDurationRequestPerformanceMeasurement):
+                record_request_total_duration(
+                    hashed_user_token, enabled_performance_measurement.duration_in_milliseconds
+                )
+
+        # ----------------------------------------------------------------------
+        # Add Performance Measurements To Response Header
+        # ----------------------------------------------------------------------
+        # We make sure to grab existing header performance measurements just in case they
+        # were previously generated, and then add our new ones to the header
+        existing_performance_measurements = response.headers.get(server_timing_header_name, "")
+        if existing_performance_measurements:
+            header_performance_measurements.insert(0, existing_performance_measurements)
+
+        server_timing_header_string = ", ".join(header_performance_measurements)
+        response.headers[server_timing_header_name] = server_timing_header_string
+
+        return response
+
+    def get_enabled_performance_measurements(self):
+        """Retrieves all enabled performance measurements"""
+        enabled_performance_measurements = []
+        if settings.REQUEST_TOTAL_DURATION_HEADER_ENABLED:
+            enabled_performance_measurements.append(TotalDurationRequestPerformanceMeasurement())
+        if settings.REQUEST_DB_DURATION_HEADER_ENABLED:
+            enabled_performance_measurements.append(DatabaseDurationRequestPerformanceMeasurement())
+        return enabled_performance_measurements
+
+
+def _is_rest_api_request(request):
+    """Return True if the request is being made via the REST API, excluding the GraphQL endpoint under it."""
+    graphql_api_path = reverse("graphql-api")
+    return is_api_request(request) and not request.path_info.startswith(graphql_api_path)
+
+
+class ComplexityCostRateLimitingMiddleware:
+    """A middleware to instrument a complexity cost estimation in the response header for api requests
+
+    Implementation is derived from IETF HTTP API RateLimit Headers
+    https://datatracker.ietf.org/doc/html/draft-ietf-httpapi-ratelimit-headers
+
+    When complexity cost rate limiting is enabled this middleware adds headers to the response to
+    indicate estimated cost of performing the request
+    `RateLimit-Policy` - The budget specification.
+    `RateLimit`        - The current budget state.
+    `X-Nautobot-Cost` - The estimated cost of the request
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        is_complexity_cost_calculation_enabled = (
+            settings.RATE_LIMITING_REST_MODE == "report" or settings.RATE_LIMITING_REST_MODE == "enforce"
+        )
+        if is_complexity_cost_calculation_enabled is False:
+            return self.get_response(request)
+
+        if _is_rest_api_request(request) is True:
+            return self.perform_rest_api_complexity_cost_rate_limiting(request)
+
+        return self.get_response(request)
+
+    @staticmethod
+    def estimate_custom_complexity_cost(custom_function, request):
+        """Call the custom cost function, and return a cost of 0 if it raises or returns an invalid cost."""
+        try:
+            cost = custom_function(request)
+        except Exception:
+            stdlib_logger.exception(
+                "RATE_LIMITING_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION raised an exception; using a cost of 0"
+            )
+            return 0
+
+        if isinstance(cost, bool) or not isinstance(cost, (int, float)) or not math.isfinite(cost) or cost < 0:
+            stdlib_logger.error(
+                "RATE_LIMITING_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION must return a non-negative number, "
+                "but it returned %r; using a cost of 0",
+                cost,
+            )
+            return 0
+
+        return cost
+
+    def perform_rest_api_complexity_cost_rate_limiting(self, request):
+        should_complexity_cost_calculation_enforced = settings.RATE_LIMITING_REST_MODE == "enforce"
+
+        # ----------------------------------------------------------------------
+        #  Extract Token
+        # ----------------------------------------------------------------------
+        user_token = request.META.get("HTTP_AUTHORIZATION", None)
+        hashed_user_token = hash_user_identifier(user_token) if user_token else "Anonymous"
+
+        # ----------------------------------------------------------------------
+        #  Calculate Cost
+        # ----------------------------------------------------------------------
+        if request.method not in READ_METHODS and request.method not in WRITE_METHODS:
+            return self.get_response(request)
+
+        custom_rate_limiting_complexity_cost_estimation_function = (
+            get_custom_rate_limiting_complexity_cost_estimation_function()
+        )
+
+        if custom_rate_limiting_complexity_cost_estimation_function is not None:
+            request_complexity_cost_estimate = self.estimate_custom_complexity_cost(
+                custom_rate_limiting_complexity_cost_estimation_function, request
+            )
+        elif request.method in READ_METHODS:
+            read_request_features = classify_rest_read_request_features(request)
+            request_complexity_cost_estimate = estimate_rest_read_request_cost(read_request_features)
+        else:
+            request_complexity_cost_estimate = settings.RATE_LIMITING_REST_WRITE_COST
+
+        # Redis `INCRBY` rejects a non-integer amount, and the cost settings and a custom function can produce floats
+        request_complexity_cost_estimate = math.ceil(request_complexity_cost_estimate)
+
+        # ----------------------------------------------------------------------
+        #  Charge The Token's Budget
+        # ----------------------------------------------------------------------
+        rate_limit_budget = settings.RATE_LIMITING_REST_BUDGET
+        rate_limiting_window_in_seconds = settings.RATE_LIMITING_REST_BUDGET_WINDOW_IN_SECONDS
+
+        consumed_budget = 0
+        remaining_window_time_in_seconds = rate_limiting_window_in_seconds
+
+        if user_token is not None and should_complexity_cost_calculation_enforced is True:
+            rate_limit_bucket_id = get_rate_limit_bucket_id(user_token)
+            try:
+                consumed_budget, remaining_window_time_in_seconds = charge_bucket(
+                    rate_limit_bucket_id,
+                    request_complexity_cost_estimate,
+                    rate_limiting_window_in_seconds,
+                )
+            except Exception as budget_charge_exception:
+                record_rate_limiting_rest_request_backend_exception(
+                    hashed_user_token,
+                    budget_charge_exception,
+                )
+
+        # ----------------------------------------------------------------------
+        #  Generate Header Data
+        # ----------------------------------------------------------------------
+        budget_policy_name = "rest-complexity-cost"
+
+        remaining_budget = rate_limit_budget - consumed_budget
+        advertised_remaining_budget = max(0, remaining_budget)
+        advertised_remaining_window_time_in_seconds = max(0, remaining_window_time_in_seconds)
+
+        rate_limit_policy_data = [
+            f'"{budget_policy_name}"',  # Connects RateLimitPolicy to RateLimit headers, states which cost rule is being applied
+            f"q={rate_limit_budget}",  # Total budget granted per window
+            f"w={rate_limiting_window_in_seconds}",  # Duration that budget applies
+        ]
+        rate_limit_data = [
+            f'"{budget_policy_name}"',  # Connects RateLimitPolicy to RateLimit headers, states which cost rule is being applied
+            f"r={advertised_remaining_budget}",  # Remaining budget
+            f"t={advertised_remaining_window_time_in_seconds}",  # Remaining window of time
+        ]
+
+        rate_limit_policy_string = ";".join(rate_limit_policy_data)
+        rate_limit_string = ";".join(rate_limit_data)
+
+        rate_limit_headers = {
+            "RateLimit-Policy": rate_limit_policy_string,
+            "RateLimit": rate_limit_string,
+            "X-Nautobot-Cost": str(request_complexity_cost_estimate),
+        }
+
+        # --------------------
+        #  If The Budget Is Fully Consumed, Deny The Request
+        # --------------------
+        # Bucket was already charged, but need to know if we had available budget before charge
+        # So we subtract the cost of this request from the consumed budget to see where we were
+        # at the beginning of this request
+        consumed_budget_before_this_request = consumed_budget - request_complexity_cost_estimate
+        is_budget_fully_consumed = consumed_budget_before_this_request >= rate_limit_budget
+
+        if should_complexity_cost_calculation_enforced is True and is_budget_fully_consumed is True:
+            response = JsonResponse(
+                {"detail": "Request denied. This token's rate limit budget is fully consumed until the window resets."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
+            response.headers["Retry-After"] = str(advertised_remaining_window_time_in_seconds)
+        else:
+            response = self.get_response(request)
+
+        record_rate_limiting_rest_complexity_cost(
+            hashed_user_token,
+            request_complexity_cost_estimate,
+        )
+
+        # ----------------------------------------------------------------------
+        #  Add To Header
+        # ----------------------------------------------------------------------
+        for header_name, header_value in rate_limit_headers.items():
+            response.headers[header_name] = header_value
+
+        return response

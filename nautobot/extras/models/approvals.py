@@ -105,7 +105,7 @@ class ApprovalWorkflowDefinition(PrimaryModel):
         try:
             model_class.objects.filter(**self.model_constraints)
         except (FieldError, AttributeError) as exc:
-            raise ValidationError({"model_constraints": f"Invalid query filter: {exc}"})
+            raise ValidationError({"model_constraints": f"Invalid query filter: {exc}"}) from exc
 
 
 @extras_features(

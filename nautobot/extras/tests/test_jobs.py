@@ -44,7 +44,16 @@ from nautobot.extras.choices import (
     ObjectChangeEventContextChoices,
 )
 from nautobot.extras.context_managers import change_logging, JobHookChangeContext, web_request_context
-from nautobot.extras.jobs import BaseJob, get_job, get_jobs, run_console_log_job_and_return_job_result, run_job
+from nautobot.extras.jobs import (
+    BaseJob,
+    BooleanVar,
+    DryRunVar,
+    enqueue_job_hooks,
+    get_job,
+    get_jobs,
+    run_console_log_job_and_return_job_result,
+    run_job,
+)
 from nautobot.extras.jobs_cancel import (
     CancelFactory,
     CeleryStrategy,
@@ -57,6 +66,52 @@ from nautobot.extras.models import Job, JobQueue, JobResult
 from nautobot.extras.models.jobs import JOB_LOGS, JobLogEntry
 from nautobot.tenancy.models import Tenant
 from nautobot.users.models import ObjectPermission, User
+
+
+class ValidateDataBooleanDefaultTest(TestCase):
+    """`validate_data()` restores a BooleanVar's declared default when the caller omits the key.
+
+    A bound Django BooleanField cleans an absent key to False rather than to its `initial`, because an
+    unchecked HTML checkbox submits nothing. A JSON API body carries no such convention, so without this
+    an API caller silently gets the opposite of the job's declared default.
+    """
+
+    class BooleanDefaultsJob(BaseJob):
+        on_by_default = BooleanVar(default=True)
+        off_by_default = BooleanVar(default=False)
+        undeclared = BooleanVar()
+        dryrun = DryRunVar()
+
+        def run(self):  # pylint: disable=arguments-differ
+            pass
+
+    def test_omitted_boolean_takes_its_declared_default(self):
+        cleaned_data = self.BooleanDefaultsJob.validate_data({})
+        self.assertTrue(cleaned_data["on_by_default"])
+        self.assertFalse(cleaned_data["off_by_default"])
+        self.assertFalse(cleaned_data["undeclared"])
+
+    def test_explicit_false_is_not_overridden(self):
+        """An explicit False must survive -- otherwise a deliberately-cleared checkbox is re-asserted."""
+        cleaned_data = self.BooleanDefaultsJob.validate_data({"on_by_default": False})
+        self.assertFalse(cleaned_data["on_by_default"])
+
+    def test_explicit_true_is_preserved(self):
+        cleaned_data = self.BooleanDefaultsJob.validate_data({"undeclared": True})
+        self.assertTrue(cleaned_data["undeclared"])
+
+    def test_dryrun_is_excluded_from_the_fill(self):
+        """DryRunVar is excluded, dryrun being able to waive a Job's approval requirement.
+
+        Asserted against the fill rather than against `validate_data`'s output: `DryRunVar.__init__`
+        forces `default=False`, so including it would contribute `{"dryrun": False}` and clean to the
+        same False either way. The exclusion is only observable here.
+        """
+        job = self.BooleanDefaultsJob
+        defaults = job._omitted_boolean_var_defaults({}, job._get_vars())
+        self.assertNotIn("dryrun", defaults)
+        # ... and the fill is otherwise working, so that absence means something
+        self.assertIn("on_by_default", defaults)
 
 
 class JobTest(TestCase):
@@ -80,10 +135,10 @@ class JobTest(TestCase):
         form = job_class.as_form()
         self.assertInHTML(
             """<tr><th><label for="id_var_int">Var int:</label></th><td>
-<input type="number" name="var_int" value="0" max="3600" class="form-control" required placeholder="None" aria-describedby="id_var_int_helptext" id="id_var_int">
+<input type="number" name="var_int" value="0" max="3600" class="form-control" required aria-describedby="id_var_int_helptext" id="id_var_int">
 <br><span class="helptext" id="id_var_int_helptext">Test default of 0 Falsey</span></td></tr>
 <tr><th><label for="id_var_int_no_default">Var int no default:</label></th> <td>
-<input type="number" name="var_int_no_default" max="3600" class="form-control" placeholder="None" aria-describedby="id_var_int_no_default_helptext" id="id_var_int_no_default">
+<input type="number" name="var_int_no_default" max="3600" class="form-control" aria-describedby="id_var_int_no_default_helptext" id="id_var_int_no_default">
 <br><span class="helptext" id="id_var_int_no_default_helptext">Test default without default</span></td></tr>""",
             form.as_table(),
         )
@@ -1333,6 +1388,20 @@ class JobFileOutputTest(TransactionTestCase):
             with self.assertRaises(models.FileAttachment.DoesNotExist):
                 models.FileAttachment.objects.get(filename="extras.FileAttachment/bytes/filename/mimetype/output.txt")
 
+    def test_output_file_from_file_object(self):
+        """`create_file()` accepts a file object, read from its start, and enforces the size limit on it."""
+        data = {"lines": 3, "use_file_object": True}
+        job_result = create_job_result_and_run_job("file_output", "FileOutputJob", **data)
+        self.assertJobResultStatus(job_result)
+        self.assertEqual(1, job_result.files.count())
+        self.assertEqual(job_result.files.first().file.read().decode("utf-8"), "Hello World!\n" * 3)
+
+        with override_config(JOB_CREATE_FILE_MAX_SIZE=len("Hello world!\n" * 3) - 1):
+            job_result = create_job_result_and_run_job("file_output", "FileOutputJob", **data)
+            self.assertJobResultStatus(job_result, JobResultStatusChoices.STATUS_FAILURE)
+            self.assertIn("ValueError", job_result.traceback)
+            self.assertEqual(0, job_result.files.count())
+
     # It would be great to also test the output-to-filesystem case when using FileSystemStorage; unfortunately with
     # FileField(storage=callable), the callable gets evaluated only at declaration time, not at usage/runtime,
     # so override_settings(STORAGES["nautobotjobfiles"]["BACKEND"]) doesn't work the way you'd hope it would.
@@ -1817,6 +1886,61 @@ class JobHookTest(TestCase):
             Location.objects.create(name="Test Job Hook Location 2", location_type=self.location_type, status=status)
 
         self.assertFalse(mock_enqueue_job.called)
+
+    def _condition_job_hook(self, conditions):
+        """Put `conditions` on the job hook `setUp` created."""
+        job_hook = models.JobHook.objects.get(name="JobHookTest")
+        job_hook.conditions = conditions
+        job_hook.save()
+
+    def _create_location(self, name):
+        status = models.Status.objects.get_for_model(Location).first()
+        with web_request_context(user=self.user):
+            Location.objects.create(name=name, location_type=self.location_type, status=status)
+
+    @mock.patch.object(models.JobResult, "enqueue_job")
+    def test_enqueue_job_hook_enqueues_when_the_conditions_pass(self, mock_enqueue_job):
+        self.add_permissions("extras.run_job")
+        self._condition_job_hook([{"type": "expression", "source": "data.name == 'Conditioned Location'"}])
+
+        self._create_location("Conditioned Location")
+
+        mock_enqueue_job.assert_called_once()
+
+    @mock.patch.object(models.JobResult, "enqueue_job")
+    def test_enqueue_job_hook_stays_quiet_when_the_conditions_do_not_pass(self, mock_enqueue_job):
+        self.add_permissions("extras.run_job")
+        self._condition_job_hook([{"type": "expression", "source": "data.name == 'somewhere else'"}])
+
+        self._create_location("Conditioned Location")
+
+        mock_enqueue_job.assert_not_called()
+
+    @mock.patch.object(models.JobResult, "enqueue_job")
+    def test_conditions_are_checked_when_no_gate_is_given(self, mock_enqueue_job):
+        self.add_permissions("extras.run_job")
+        self._create_location("Conditioned Location")
+        change = get_changes_for_model(Location).first()
+
+        self._condition_job_hook([{"type": "expression", "source": "data.name == 'Conditioned Location'"}])
+        mock_enqueue_job.reset_mock()
+        enqueue_job_hooks(change, may_reload_jobs=False)
+        mock_enqueue_job.assert_called_once()
+
+        self._condition_job_hook([{"type": "expression", "source": "data.name == 'elsewhere'"}])
+        mock_enqueue_job.reset_mock()
+        enqueue_job_hooks(change, may_reload_jobs=False)
+        mock_enqueue_job.assert_not_called()
+
+    @mock.patch("nautobot.extras.jobs.get_jobs")
+    def test_job_code_is_not_reloaded_when_no_conditions_pass(self, mock_get_jobs):
+        """A reload reads every job module on disk, and nothing here is about to be run."""
+        self.add_permissions("extras.run_job")
+        self._condition_job_hook([{"type": "expression", "source": "data.name == 'somewhere else'"}])
+
+        self._create_location("Conditioned Location")
+
+        mock_get_jobs.assert_not_called()
 
 
 class JobHookTransactionTest(TransactionTestCase):  # TODO: BaseModelTestCase mixin?
@@ -3093,6 +3217,9 @@ class K8sStrategyTestCase(_JobCancelTestBase):
 
         self.assertTrue(self.strategy._delete_k8s_job(job_result))
         mock_batch_api.delete_namespaced_job.assert_called_once()
+        self.assertEqual(
+            mock_batch_api.delete_namespaced_job.call_args.kwargs["_headers"], {"Content-Type": "application/json"}
+        )
 
     @mock.patch("nautobot.extras.jobs_cancel.kubernetes.client.BatchV1Api")
     @mock.patch("nautobot.extras.jobs_cancel.build_kubernetes_api_client")

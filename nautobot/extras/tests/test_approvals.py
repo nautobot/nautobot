@@ -528,6 +528,10 @@ class ApprovalWorkflowStageDefinitionAPITest(ApprovalWorkflowTestMixin, APIViewT
         self.add_permissions("auth.view_group")
         super().test_recreate_object_csv()
 
+    def test_recreate_object_document(self):
+        self.add_permissions("auth.view_group")
+        super().test_recreate_object_document()
+
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_approver_group_permission_constraints(self):
         """An approver group may be referenced only if the user may view it."""
@@ -758,10 +762,17 @@ class ApprovalWorkflowStageAPITest(ApprovalWorkflowTestMixin, APIViewTestCases.A
             },
         ]
 
-        # `state` is read-only and the parent FKs can't be changed on update, so PATCH the stage that
-        # `test_update_object` targets with its current FK values.
+        # `state` and `decision_date` are read-only and the parent FKs can't be changed on update,
+        # so PATCH the stage that `test_update_object` targets with its current FK values.
         stage = models.ApprovalWorkflowStage.objects.first()
         cls.update_data = {
             "approval_workflow": stage.approval_workflow.pk,
             "approval_workflow_stage_definition": stage.approval_workflow_stage_definition.pk,
         }
+
+    # None of an ApprovalWorkflowStage's fields are actually changeable via a PATCH (see self.update_data),
+    # but test_update_object expects to see a changelog created regardless.
+    # Therefore we must set CHANGELOG_SKIP_UNCHANGED_SAVES=False or modify the test.
+    @override_settings(CHANGELOG_SKIP_UNCHANGED_SAVES=False)
+    def test_update_object(self):
+        super().test_update_object()
