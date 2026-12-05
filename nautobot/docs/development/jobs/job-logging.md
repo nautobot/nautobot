@@ -120,6 +120,34 @@ If `grouping` is not specified, Nautobot uses the current function name as a def
 
 Log messages can include Markdown formatting, and [a limited subset of HTML](../../user-guide/platform-functionality/template-filters.md#render_markdown) is also supported for added emphasis in the UI.
 
+## Job Context on Log Records
+
++++ 3.3.0
+
+While a Job runs, every log record created in the worker - from `self.logger`, from a module-level `get_task_logger(__name__)` logger, or from any helper module or library the Job calls - carries two extra attributes identifying the Job:
+
+| Attribute        | Example value                         |
+|------------------|---------------------------------------|
+| `job_class_path` | `my_app.jobs.sync.MySyncJob`          |
+| `job_result_id`  | `4e2d1c7a-0b5f-4a6e-9d3c-2f8b7a1e6c90` |
+
+This makes it possible to tell apart log messages from multiple Job classes defined in the same module, which otherwise share a logger name. Nautobot's default console log format shows both values on each line logged while a Job runs (`... my_app.jobs.sync [job_class_path=my_app.jobs.sync.MySyncJob job_result_id=4e2d1c7a-0b5f-4a6e-9d3c-2f8b7a1e6c90] :`); lines logged outside a Job are unchanged, and structlog output (see [`LOGGING`](../../user-guide/administration/configuration/settings.md#logging)) includes both attributes as fields. If you supply your own `LOGGING` configuration, reference `%(job_class_path)s` and `%(job_result_id)s` in your formatters as described there.
+
+Things to be aware of:
+
+- Because these attributes are already set on the record, passing `extra={"job_class_path": ...}` or `extra={"job_result_id": ...}` to a logging call inside a Job raises a `KeyError`. Use different names for your own `extra` keys.
+- Threads that a Job starts itself (for example, with a `concurrent.futures.ThreadPoolExecutor`) do not inherit the Job context. To tag log messages from such threads, submit work with `contextvars.copy_context().run`:
+
+<!-- pyml disable-num-lines 10 proper-names -->
+!!! example
+    ```py
+    import contextvars
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor() as executor:
+        futures = [executor.submit(contextvars.copy_context().run, self.sync_device, device) for device in devices]
+    ```
+
 ## Tracing and Telemetry
 
 When OpenTelemetry instrumentation is enabled, a Job runs inside a Celery task span and messages logged through `self.logger` are automatically correlated to the active trace. To add your own spans around phases of a Job's `run()` - so you can measure where its time goes - see [Instrumenting Your App with OpenTelemetry](../apps/api/platform-features/opentelemetry.md).
