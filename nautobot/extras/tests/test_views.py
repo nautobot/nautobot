@@ -1839,10 +1839,9 @@ class ConfigContextTestCase(
         self.assertHttpStatus(response, 200)
 
         content = extract_page_body(response.content.decode(response.charset))
-        # The panel renders the tag values into the `assignment_value_tags` cell; the standalone Tags panel
-        # renders the same tag elsewhere on the page, so the cell id is what pins this assertion to Assignment.
         tags_cell = content[content.index('id="assignment_value_tags"') :]
         self.assertIn(assignment_tag.name, tags_cell.split("</td>")[0])
+        self.assertEqual(content.count(assignment_tag.name), 1)
 
 
 class ConfigContextSchemaTestCase(ViewTestCases.OrganizationalObjectViewTestCase):
