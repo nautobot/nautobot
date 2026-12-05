@@ -555,9 +555,13 @@ class BaseModelSerializer(OptInFieldsMixin, NaturalKeyRepresentationMixin, seria
         self._for_import_export = for_import_export
 
         super().__init__(*args, **kwargs)
-        # If it is not a Nested Serializer, we should set the depth argument to whatever is in the request's context
+        # Fields are built lazily. Capture the depth now so another request cannot change it before then.
+        # Nested serializers have a fixed depth. Pass the depth for other serializers in the context when
+        # constructing them. Changing Meta.depth afterwards no longer controls how far this instance nests.
+        self._depth = getattr(self.Meta, "depth", 0) if self.is_nested else self.context.get("depth", 0)
+        # Keep the latest depth visible to existing callers. DRF still validates this shared value in get_fields().
         if not self.is_nested:
-            self.Meta.depth = self.context.get("depth", 0)
+            self.Meta.depth = self._depth
 
         # Check if this is a natural-key export (CSV or JSON/YAML);
         if self._use_natural_keys() and self.instance:
@@ -723,6 +727,10 @@ class BaseModelSerializer(OptInFieldsMixin, NaturalKeyRepresentationMixin, seria
         """
         Return a two tuple of (cls, kwargs) to build a serializer field with.
         """
+        # DRF gets nested_depth from the shared Meta. We cannot distinguish that value from one supplied
+        # by an App override, so passing a different depth to super().build_field() no longer works.
+        # To keep a particular relation brief, override build_nested_field() and return build_relational_field().
+        nested_depth = getattr(self, "_depth", nested_depth)
         request = self.context.get("request")
         # Make sure that PATCH/POST/PUT method response serializers are consistent
         # with depth of 0
