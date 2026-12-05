@@ -1,0 +1,7 @@
+Added `nautobot.playwright.bulk_operations.BulkOperationsTestCase`, which a model's tests subclass to test bulk edit and bulk delete from its list view.
+Added `nautobot.playwright.job_result_page.JobResultPage` for the job result detail view.
+Added the `require_celery_worker` fixture to `nautobot.playwright.fixtures`.
+Added `nautobot.playwright.bulk_edit_page.BulkEditPage` for the bulk edit form.
+Added `nautobot.playwright.bulk_delete_page.BulkDeletePage` for the bulk delete confirmation page.
+Added `expect_select2_field` and `expect_no_select2_field` to `nautobot.playwright.base_page.BasePage`.
+Added `click_edit_all`, `click_delete_selected`, `click_delete_all`, `select_first_row` and `expect_on_list` to `nautobot.playwright.list_page.ListPage`.

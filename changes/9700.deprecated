@@ -1,0 +1,1 @@
+Deprecated `ListPage.expect_bulk_edit_count`, `ListPage.get_bulk_edit_pks` and `ListPage.apply_bulk_edit`. Call the same methods on `nautobot.playwright.bulk_edit_page.BulkEditPage` instead.
