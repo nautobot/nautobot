@@ -10,6 +10,7 @@ from nautobot.core.filters import (
     SearchFilter,
 )
 from nautobot.dcim.models import RackReservation
+from nautobot.extras.filter_mixins import CreatedUpdatedModelFilterSetMixin
 from nautobot.extras.models import ObjectChange
 from nautobot.users.models import ObjectPermission, Token
 
@@ -98,7 +99,7 @@ class TokenFilterSet(BaseFilterSet):
         fields = ["id", "key", "write_enabled", "created", "expires", "description"]
 
 
-class ObjectPermissionFilterSet(BaseFilterSet, NameSearchFilterSet):
+class ObjectPermissionFilterSet(BaseFilterSet, NameSearchFilterSet, CreatedUpdatedModelFilterSetMixin):
     users = NaturalKeyOrPKMultipleChoiceFilter(
         queryset=get_user_model().objects.all(),
         to_field_name="username",

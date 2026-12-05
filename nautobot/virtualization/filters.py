@@ -2,7 +2,6 @@ from django.db.models import Q
 import django_filters
 
 from nautobot.core.filters import (
-    BaseFilterSet,
     ModelMultipleChoiceFilter,
     MultiValueCharFilter,
     MultiValueMACAddressFilter,
@@ -16,7 +15,6 @@ from nautobot.core.utils.data import is_uuid
 from nautobot.dcim.filter_mixins import LocatableModelFilterSetMixin
 from nautobot.dcim.models import Device, Location, Platform, SoftwareImageFile, SoftwareVersion
 from nautobot.extras.filters import (
-    CustomFieldModelFilterSetMixin,
     LocalContextModelFilterSetMixin,
     NautobotFilterSet,
     RoleModelFilterSetMixin,
@@ -280,7 +278,9 @@ class VirtualMachineFilterSet(
 
 
 class VMInterfaceFilterSet(
-    BaseFilterSet, RoleModelFilterSetMixin, StatusModelFilterSetMixin, CustomFieldModelFilterSetMixin
+    NautobotFilterSet,
+    RoleModelFilterSetMixin,
+    StatusModelFilterSetMixin,
 ):
     q = SearchFilter(filter_predicates={"name": "icontains"})
 
