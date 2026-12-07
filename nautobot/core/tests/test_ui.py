@@ -115,7 +115,7 @@ class ObjectDetailContentTest(TestCase):
             )
         ]
 
-        for tab1, tab2 in zip(tabs1, tabs2):
+        for tab1, tab2 in zip(tabs1, tabs2, strict=True):
             with self.subTest(tab1=tab1, tab2=tab2):
                 self.assertEqual(tab1.component_id, tab2.component_id)
 

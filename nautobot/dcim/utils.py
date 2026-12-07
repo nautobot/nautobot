@@ -449,7 +449,7 @@ def build_connector_row_layout(mapping):
     rows = [{"a_connector": None, "b_connector": None, "a_rowspan": 0, "b_rowspan": 0} for _ in range(num_rows)]
     for side, connectors in (("a", distinct_a), ("b", distinct_b)):
         row_index = 0
-        for connector, span in zip(connectors, _distribute_rowspans(len(connectors), num_rows)):
+        for connector, span in zip(connectors, _distribute_rowspans(len(connectors), num_rows), strict=True):
             rows[row_index][f"{side}_connector"] = connector
             rows[row_index][f"{side}_rowspan"] = span
             row_index += span

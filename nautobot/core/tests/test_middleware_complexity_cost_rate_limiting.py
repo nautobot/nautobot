@@ -159,6 +159,19 @@ class ComplexityCostRateLimitingMiddlewareTestCase(APITestCase):
         self.assertIn(rate_limit_header_name, response.headers)
         self.assertIn(nautobot_cost_header_name, response.headers)
 
+    @override_settings(RATE_LIMITING_REST_MODE="enforce")
+    def test_graphql_api_request_is_not_rate_limited_as_a_rest_request(self):
+        response = self.client.post(
+            reverse("graphql-api"),
+            data={"query": "{ locations { name } }"},
+            format="json",
+            **self.header,
+        )
+
+        self.assertNotIn(rate_limit_policy_header_name, response.headers)
+        self.assertNotIn(rate_limit_header_name, response.headers)
+        self.assertNotIn(nautobot_cost_header_name, response.headers)
+
     @override_settings(RATE_LIMITING_REST_MODE="report")
     def test_rate_limit_policy_header_matches_expected_format(self):
         response = self.call_api()
@@ -219,8 +232,8 @@ class ComplexityCostRateLimitingBudgetTestCase(APITestCase):
         api_status_response = self.client.get(reverse("api-status"), **self.header)
         return api_status_response
 
-    def call_api_until_throttled(self):
-        """Call the API repeatedly, returning `(first_response, throttled_response_or_None)`."""
+    def call_api_until_denied(self):
+        """Call the API repeatedly, returning `(first_response, denied_response_or_None)`."""
         first_response = self.call_api()
         if first_response.status_code == status.HTTP_429_TOO_MANY_REQUESTS:
             return first_response, first_response
@@ -282,42 +295,42 @@ class ComplexityCostRateLimitingBudgetTestCase(APITestCase):
         RATE_LIMITING_REST_BUDGET_WINDOW_IN_SECONDS=3600,
         RATE_LIMITING_REST_BUDGET=10,
     )
-    def test_consumed_budget_accumulates_across_requests_until_the_budget_is_exhausted(self):
-        _, throttled_response = self.call_api_until_throttled()
+    def test_consumed_budget_accumulates_across_requests_until_the_budget_is_fully_consumed(self):
+        _, denied_response = self.call_api_until_denied()
 
-        self.assertIsNotNone(throttled_response)
-        self.assertEqual(throttled_response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+        self.assertIsNotNone(denied_response)
+        self.assertEqual(denied_response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
 
-        # The policy header advertises the configured allowance, so it never moves as budget is spent.
-        self.assertIn(rate_limit_policy_header_name, throttled_response.headers)
-        throttled_response_rate_limit_policy_name = get_rate_limit_policy_header_policy_name(throttled_response)
-        throttled_response_rate_limit_policy_budget = get_rate_limit_policy_header_budget(throttled_response)
-        throttled_response_rate_limiting_window_in_seconds = get_rate_limit_policy_header_window_in_seconds(
-            throttled_response
+        # The policy header advertises the configured allowance, so it never moves as budget is consumed.
+        self.assertIn(rate_limit_policy_header_name, denied_response.headers)
+        denied_response_rate_limit_policy_name = get_rate_limit_policy_header_policy_name(denied_response)
+        denied_response_rate_limit_policy_budget = get_rate_limit_policy_header_budget(denied_response)
+        denied_response_rate_limiting_window_in_seconds = get_rate_limit_policy_header_window_in_seconds(
+            denied_response
         )
-        self.assertEqual(throttled_response_rate_limit_policy_name, "rest-complexity-cost")
-        self.assertEqual(throttled_response_rate_limit_policy_budget, settings.RATE_LIMITING_REST_BUDGET)
+        self.assertEqual(denied_response_rate_limit_policy_name, "rest-complexity-cost")
+        self.assertEqual(denied_response_rate_limit_policy_budget, settings.RATE_LIMITING_REST_BUDGET)
         self.assertEqual(
-            throttled_response_rate_limiting_window_in_seconds,
+            denied_response_rate_limiting_window_in_seconds,
             settings.RATE_LIMITING_REST_BUDGET_WINDOW_IN_SECONDS,
         )
 
-        # The RateLimit header reports what is left, which is floored at zero once overspent.
-        self.assertIn(rate_limit_header_name, throttled_response.headers)
-        throttled_response_rate_limit_name = get_rate_limit_header_policy_name(throttled_response)
-        throttled_response_rate_limit_budget_remaining = get_rate_limit_header_remaining_budget(throttled_response)
-        throttled_response_rate_limit_remaining_window_in_seconds = get_rate_limit_header_remaining_window_in_seconds(
-            throttled_response
+        # The RateLimit header reports what is left, which is floored at zero once more than the budget is consumed.
+        self.assertIn(rate_limit_header_name, denied_response.headers)
+        denied_response_rate_limit_name = get_rate_limit_header_policy_name(denied_response)
+        denied_response_rate_limit_budget_remaining = get_rate_limit_header_remaining_budget(denied_response)
+        denied_response_rate_limit_remaining_window_in_seconds = get_rate_limit_header_remaining_window_in_seconds(
+            denied_response
         )
-        self.assertEqual(throttled_response_rate_limit_name, "rest-complexity-cost")
-        self.assertEqual(throttled_response_rate_limit_budget_remaining, 0)
-        self.assertGreater(throttled_response_rate_limit_remaining_window_in_seconds, 0)
+        self.assertEqual(denied_response_rate_limit_name, "rest-complexity-cost")
+        self.assertEqual(denied_response_rate_limit_budget_remaining, 0)
+        self.assertGreater(denied_response_rate_limit_remaining_window_in_seconds, 0)
 
-        # A throttled request is still priced, and it tells the caller when to come back.
-        self.assertIn(nautobot_cost_header_name, throttled_response.headers)
-        throttled_response_cost = get_nautobot_header_cost(throttled_response)
-        self.assertGreater(throttled_response_cost, 0)
-        self.assertIn("Retry-After", throttled_response.headers)
+        # A denied request still has a cost estimate, and it tells the caller when to come back.
+        self.assertIn(nautobot_cost_header_name, denied_response.headers)
+        denied_response_cost = get_nautobot_header_cost(denied_response)
+        self.assertGreater(denied_response_cost, 0)
+        self.assertIn("Retry-After", denied_response.headers)
 
     @override_settings(RATE_LIMITING_REST_MODE="enforce")
     def test_remaining_budget_decreases_between_requests(self):
@@ -346,16 +359,16 @@ class ComplexityCostRateLimitingBudgetTestCase(APITestCase):
         RATE_LIMITING_REST_BUDGET_WINDOW_IN_SECONDS=3600,
         RATE_LIMITING_REST_BUDGET=10,
     )
-    def test_throttled_response_advertises_when_to_retry(self):
+    def test_denied_response_advertises_when_to_retry(self):
         window_in_seconds = 3600
         one_minute_in_seconds = 60
 
-        _, throttled_response = self.call_api_until_throttled()
+        _, denied_response = self.call_api_until_denied()
 
-        self.assertIsNotNone(throttled_response)
-        self.assertIn("Retry-After", throttled_response.headers)
+        self.assertIsNotNone(denied_response)
+        self.assertIn("Retry-After", denied_response.headers)
 
-        initial_retry_after = int(throttled_response.headers["Retry-After"])
+        initial_retry_after = int(denied_response.headers["Retry-After"])
         initial_retry_after_window_fudge_factor = 3500
         self.assertGreaterEqual(initial_retry_after, initial_retry_after_window_fudge_factor)
         self.assertLessEqual(initial_retry_after, window_in_seconds)
@@ -364,12 +377,12 @@ class ComplexityCostRateLimitingBudgetTestCase(APITestCase):
         bucket_id = get_rate_limit_bucket_id(self.header["HTTP_AUTHORIZATION"])
         get_redis_connection("default").expire(bucket_id, remaining_window_after_a_minute)
 
-        throttled_response_after_a_minute = self.call_api()
+        denied_response_after_a_minute = self.call_api()
 
-        self.assertEqual(throttled_response_after_a_minute.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
-        self.assertIn("Retry-After", throttled_response_after_a_minute.headers)
+        self.assertEqual(denied_response_after_a_minute.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+        self.assertIn("Retry-After", denied_response_after_a_minute.headers)
 
-        retry_after_a_minute = int(throttled_response_after_a_minute.headers["Retry-After"])
+        retry_after_a_minute = int(denied_response_after_a_minute.headers["Retry-After"])
         self.assertLessEqual(retry_after_a_minute, remaining_window_after_a_minute)
         self.assertGreater(retry_after_a_minute, remaining_window_after_a_minute - 5)
 
@@ -379,14 +392,14 @@ class ComplexityCostRateLimitingBudgetTestCase(APITestCase):
         RATE_LIMITING_REST_BUDGET=10,
     )
     def test_remaining_budget_is_never_advertised_as_negative(self):
-        _, first_throttled_response = self.call_api_until_throttled()
-        _, second_throttled_response = self.call_api_until_throttled()
+        _, first_denied_response = self.call_api_until_denied()
+        _, second_denied_response = self.call_api_until_denied()
 
-        self.assertIsNotNone(first_throttled_response)
-        self.assertEqual(get_rate_limit_header_remaining_budget(first_throttled_response), 0)
+        self.assertIsNotNone(first_denied_response)
+        self.assertEqual(get_rate_limit_header_remaining_budget(first_denied_response), 0)
 
-        self.assertIsNotNone(second_throttled_response)
-        self.assertEqual(get_rate_limit_header_remaining_budget(second_throttled_response), 0)
+        self.assertIsNotNone(second_denied_response)
+        self.assertEqual(get_rate_limit_header_remaining_budget(second_denied_response), 0)
 
     @override_settings(
         RATE_LIMITING_REST_MODE="enforce",
@@ -394,15 +407,27 @@ class ComplexityCostRateLimitingBudgetTestCase(APITestCase):
         RATE_LIMITING_REST_BUDGET=10,
     )
     def test_budget_is_tracked_per_token_rather_than_per_user(self):
-        _, throttled_response = self.call_api_until_throttled()
-        self.assertIsNotNone(throttled_response)
-        self.assertEqual(throttled_response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+        _, denied_response = self.call_api_until_denied()
+        self.assertIsNotNone(denied_response)
+        self.assertEqual(denied_response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
 
         second_token = Token.objects.create(user=self.user)
         self.header = {"HTTP_AUTHORIZATION": f"Token {second_token.key}"}
 
         api_response = self.call_api()
         self.assertEqual(api_response.status_code, status.HTTP_200_OK)
+
+    @override_settings(
+        RATE_LIMITING_REST_MODE="enforce",
+        RATE_LIMITING_REST_BUDGET=1000,
+        RATE_LIMITING_REST_WRITE_COST=10.0,
+    )
+    def test_write_request_is_charged_against_budget(self):
+        # The view rejects a POST, but the middleware charges the request before the view runs.
+        api_response = self.client.post(reverse("api-status"), **self.header)
+
+        self.assertEqual(api_response.headers[nautobot_cost_header_name], "10")
+        self.assertEqual(get_rate_limit_header_remaining_budget(api_response), 990)
 
     @override_settings(RATE_LIMITING_REST_MODE="enforce")
     def test_unreachable_caching_service_reports_a_full_budget(self):
@@ -421,6 +446,7 @@ class ComplexityCostRateLimitingBudgetTestCase(APITestCase):
         RATE_LIMITING_REST_MODE="enforce",
         RATE_LIMITING_REST_BUDGET_WINDOW_IN_SECONDS=3600,
         RATE_LIMITING_REST_BUDGET=1,
+        REST_API_MAX_DEPTH=3,
     )
     def test_request_that_consumes_entire_budget_is_allowed_and_next_request_fails(self):
         self.add_permissions("dcim.view_device")
@@ -443,16 +469,16 @@ class ComplexityCostRateLimitingBudgetTestCase(APITestCase):
 
     @override_settings(
         RATE_LIMITING_REST_MODE="enforce",
-        # The window has to outlast the time it takes to spend the budget, or the bucket expires
-        # mid-loop and consumption resets before anything is ever throttled. At this budget the
+        # The window has to outlast the time it takes to consume the budget, or the bucket expires
+        # mid-loop and consumption resets before anything is ever denied. At this budget the
         # third request trips the limit, and a reset window still leaves budget for one more.
         RATE_LIMITING_REST_BUDGET_WINDOW_IN_SECONDS=6,
         RATE_LIMITING_REST_BUDGET=25,
     )
     def test_budget_resets_after_window_expires(self):
-        _, throttled_response = self.call_api_until_throttled()
-        self.assertIsNotNone(throttled_response)
-        self.assertEqual(throttled_response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
+        _, denied_response = self.call_api_until_denied()
+        self.assertIsNotNone(denied_response)
+        self.assertEqual(denied_response.status_code, status.HTTP_429_TOO_MANY_REQUESTS)
 
         # Sleeping the full window always outlasts whatever is left of the bucket's TTL, which was
         # set when the first request opened the window and has been counting down ever since.

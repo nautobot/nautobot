@@ -31,15 +31,15 @@ class IPAddressFormField(forms.CharField):
         except ValidationError:
             try:
                 validate_ipv6_address(value)
-            except ValidationError:
-                raise ValidationError(f"Invalid IPv4/IPv6 address format: {value}")
+            except ValidationError as err:
+                raise ValidationError(f"Invalid IPv4/IPv6 address format: {value}") from err
 
         try:
             return IPAddress(value)
-        except ValueError:
-            raise ValidationError("This field requires an IP address without a mask.")
-        except AddrFormatError:
-            raise ValidationError("Please specify a valid IPv4 or IPv6 address.")
+        except ValueError as err:
+            raise ValidationError("This field requires an IP address without a mask.") from err
+        except AddrFormatError as err:
+            raise ValidationError("Please specify a valid IPv4 or IPv6 address.") from err
 
 
 class IPNetworkFormField(forms.Field):
@@ -60,8 +60,8 @@ class IPNetworkFormField(forms.Field):
 
         try:
             return IPNetwork(value)
-        except AddrFormatError:
-            raise ValidationError("Please specify a valid IPv4 or IPv6 address.")
+        except AddrFormatError as err:
+            raise ValidationError("Please specify a valid IPv4 or IPv6 address.") from err
 
 
 class PrefixFilterFormField(MultiMatchModelMultipleChoiceField):
@@ -79,8 +79,8 @@ class PrefixFilterFormField(MultiMatchModelMultipleChoiceField):
         # requiring the database backend deduplicate efficiently.
         try:
             values = frozenset(values)
-        except TypeError:
-            raise ValidationError(self.error_messages["invalid_list"], code="invalid_list")
+        except TypeError as err:
+            raise ValidationError(self.error_messages["invalid_list"], code="invalid_list") from err
         pk_values = set()
         prefix_queries = []
         for value in values:

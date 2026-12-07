@@ -643,6 +643,17 @@ class PrefixFieldMixinTest(testing.TestCase):
             mock_init.assert_called_with(initial=self.initial, instance=self.prefix)
 
 
+class MACAddressFieldTest(testing.TestCase):
+    def test_valid_input(self):
+        field = forms.MACAddressField()
+        field.to_python("11:22:33:44:55:66")
+
+    def test_invalid_input(self):
+        field = forms.MACAddressField()
+        with self.assertRaises(django_forms.ValidationError):
+            field.to_python("11:22:33:44:55:66:77")
+
+
 class JSONFieldTest(testing.TestCase):
     def test_no_exception_raised(self):
         """
@@ -665,6 +676,17 @@ class JSONFieldTest(testing.TestCase):
 
     def test_prepare_value_with_utf8(self):
         self.assertEqual('"I am UTF-8! 😀"', forms.JSONField().prepare_value("I am UTF-8! 😀"))
+
+
+class JSONArrayFormFieldTest(testing.TestCase):
+    def test_valid_input(self):
+        field = forms.JSONArrayFormField(base_field=django_forms.CharField())
+        self.assertEqual(field.to_python("hello,world"), ["hello", "world"])
+
+    def test_invalid_input(self):
+        field = forms.JSONArrayFormField(base_field=django_forms.CharField())
+        with self.assertRaises(django_forms.ValidationError):
+            field.to_python(1)
 
 
 class MultiMatchModelMultipleChoiceFieldTest(testing.TestCase):
@@ -693,6 +715,23 @@ class MultiMatchModelMultipleChoiceFieldTest(testing.TestCase):
         for value in invalid_values:
             with self.assertRaises(django_forms.ValidationError):
                 field.clean(value)
+
+
+class CSVContentTypeFieldTest(testing.TestCase):
+    def test_valid_inputs(self):
+        field = forms.CSVContentTypeField(queryset=ContentType.objects.all())
+        device_ct = ContentType.objects.get_for_model(dcim_models.Device)
+        rack_ct = ContentType.objects.get_for_model(dcim_models.Rack)
+        for value, expected in (("dcim.device", device_ct), (rack_ct.pk, rack_ct), (str(rack_ct.pk), rack_ct)):
+            with self.subTest(value=value):
+                self.assertEqual(field.to_python(value), expected)
+
+    def test_invalid_inputs(self):
+        field = forms.CSVContentTypeField(queryset=ContentType.objects.all())
+        for value in ("device", "dcim.nonexistentmodel"):
+            with self.subTest(value=value):
+                with self.assertRaises(django_forms.ValidationError):
+                    field.to_python(value)
 
 
 class MultipleContentTypeFieldTest(testing.TestCase):
@@ -727,6 +766,27 @@ class MultipleContentTypeFieldTest(testing.TestCase):
 
         self.assertEqual(field.prepare_value([device_ct]), ["dcim.device"])
         self.assertEqual(field.prepare_value(["dcim.device"]), ["dcim.device"])
+
+
+class CSVMultipleContentTypeFieldTest(testing.TestCase):
+    def test_valid_inputs(self):
+        field = forms.CSVMultipleContentTypeField()
+        device_ct = ContentType.objects.get_for_model(dcim_models.Device)
+        rack_ct = ContentType.objects.get_for_model(dcim_models.Rack)
+        for value, expected in (
+            ("dcim.device,dcim.rack", [device_ct.pk, rack_ct.pk]),
+            (["dcim.device", "dcim.rack"], [device_ct.pk, rack_ct.pk]),
+            (("dcim.rack", "dcim.device"), [rack_ct.pk, device_ct.pk]),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(field.prepare_value(value), expected)
+
+    def test_invalid_inputs(self):
+        field = forms.CSVMultipleContentTypeField()
+        for value in ("nosuchapp", "nosuchapp.nosuchmodel", "dcim.nosuchmodel"):
+            with self.subTest(value=value):
+                with self.assertRaises(django_forms.ValidationError):
+                    field.prepare_value([value])
 
 
 class WidgetsTest(testing.TestCase):
@@ -1031,3 +1091,21 @@ class EmbeddedActionsFormMixinTestCase(testing.TestCase):
         self.assertFalse(form.fields["content_type"].embedded_search)
         self.assertTrue(form.fields["device"].embedded_create)
         self.assertTrue(form.fields["device"].embedded_search)
+
+
+class ImportFormTest(testing.TestCase):
+    def test_valid_inputs(self):
+        form = forms.ImportForm({"data": '{"key": "value"}', "format": "json"})
+        self.assertTrue(form.is_valid())
+        self.assertEqual(form.cleaned_data["data"], {"key": "value"})
+
+        form = forms.ImportForm({"data": "key: value", "format": "yaml"})
+        self.assertTrue(form.is_valid())
+        self.assertEqual(form.cleaned_data["data"], {"key": "value"})
+
+    def test_invalid_inputs(self):
+        form = forms.ImportForm({"data": '{"key": ', "format": "json"})
+        self.assertFalse(form.is_valid())
+
+        form = forms.ImportForm({"data": "key: key:", "format": "yaml"})
+        self.assertFalse(form.is_valid())

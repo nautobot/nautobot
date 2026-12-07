@@ -1127,7 +1127,8 @@ class ObjectVar(ScriptVariable):
             self.field_attrs["queryset"] = model.objects.all()
         elif queryset is not None:
             warnings.warn(
-                f'{self}: Specifying a queryset for ObjectVar is no longer supported. Please use "model" instead.'
+                f'{self}: Specifying a queryset for ObjectVar is no longer supported. Please use "model" instead.',
+                stacklevel=2,
             )
             self.field_attrs["queryset"] = queryset
         else:
@@ -1358,7 +1359,7 @@ def _prepare_job(job_class_path, request, kwargs) -> tuple[Job, dict]:
 
     # Get the JobModel record associated with this job
     try:
-        job.job_model
+        _ = job.job_model
     except JobModel.DoesNotExist:
         job.logger.exception(
             "Unable to find Job database record %s", job_class_path, extra={"grouping": "initialization"}

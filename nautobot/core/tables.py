@@ -236,7 +236,7 @@ class BaseTable(django_tables2.Table):
             if user is not None and not isinstance(user, AnonymousUser):
                 columns = user.get_config(f"tables.{self.__class__.__name__}.columns")
         if columns:
-            for name, column in self.base_columns.items():
+            for name in self.base_columns.keys():
                 if name in columns and name not in self.exclude:
                     self.columns.show(name)
                 else:
@@ -724,7 +724,7 @@ class ButtonsColumn(django_tables2.TemplateColumn):
             prepend_template=prepend_template,
         )
 
-        super().__init__(template_code=template_code, *args, **kwargs)
+        super().__init__(*args, template_code=template_code, **kwargs)
 
         self.extra_context.update(
             {
@@ -764,7 +764,7 @@ class ApprovalButtonsColumn(django_tables2.TemplateColumn):
         comment_route = "extras:approvalworkflowstage_comment"
         deny_route = "extras:approvalworkflowstage_deny"
 
-        super().__init__(template_name=self.template_name, *args, **kwargs)
+        super().__init__(*args, template_name=self.template_name, **kwargs)
 
         self.extra_context.update(
             {
@@ -839,7 +839,7 @@ class ColoredLabelColumn(django_tables2.TemplateColumn):
     """
 
     def __init__(self, *args, **kwargs):
-        super().__init__(template_code=self.template_code, *args, **kwargs)
+        super().__init__(*args, template_code=self.template_code, **kwargs)
 
 
 class LinkedCountColumn(django_tables2.Column):
@@ -1112,7 +1112,7 @@ class RelationshipColumn(django_tables2.Column):
         self.peer_side = choices.RelationshipSideChoices.OPPOSITE[side]
         kwargs.setdefault("verbose_name", relationship.get_label(side))
         kwargs.setdefault("accessor", Accessor("associations"))
-        super().__init__(orderable=False, *args, **kwargs)
+        super().__init__(*args, orderable=False, **kwargs)
 
     def render(self, *, record, value):  # pylint: disable=arguments-differ  # tables2 varies its kwargs
         # Filter the relationship associations by the relationship instance.

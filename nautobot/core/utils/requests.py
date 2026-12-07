@@ -145,8 +145,8 @@ def ensure_content_type_and_field_name_in_query_params(query_params):
         model = model_contenttype.model_class()
         if model is None:
             raise ValidationError(f"model for content_type: <{model_contenttype}> not found", code=500)
-    except ContentType.DoesNotExist:
-        raise ValidationError("content_type not found", code=404)
+    except ContentType.DoesNotExist as err:
+        raise ValidationError("content_type not found", code=404) from err
     field_name = query_params.get("field_name")
 
     return field_name, model

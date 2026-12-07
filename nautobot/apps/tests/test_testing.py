@@ -25,9 +25,9 @@ class AppsTestingTestCase(SimpleTestCase):
 
         with mock.patch("builtins.__import__", side_effect=mock_import):
             with self.assertRaises(ImportError):
-                import selenium  # noqa
+                import selenium  # ruff: ignore[unused-import]
             with self.assertRaises(ImportError):
-                import splinter  # noqa
+                import splinter  # ruff: ignore[unused-import]
             with self.assertRaises(ImportError):
                 import nautobot.core.testing.integration
 

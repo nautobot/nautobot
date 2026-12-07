@@ -3029,8 +3029,8 @@ class JobUIViewSet(NautobotUIViewSet):
         if class_path:
             try:
                 job_model = queryset.get_for_class_path(class_path)
-            except JobModel.DoesNotExist:
-                raise Http404
+            except JobModel.DoesNotExist as err:
+                raise Http404 from err
         else:
             job_model = get_object_or_404(queryset, pk=pk)
 
@@ -4756,7 +4756,7 @@ class ObjectChangeUIViewSet(ObjectChangeDetailViewMixin, ObjectListViewMixin):
             request.GET.update({"time__lte": request.GET.get("time_before")})
             request.GET._mutable = False
 
-        return super().get(request=request, *args, **kwargs)
+        return super().get(*args, request=request, **kwargs)
 
 
 class ObjectChangeLogView(generic.GenericView):
@@ -5070,7 +5070,7 @@ class NoteUIViewSet(
             - Saves the instance if `commit=True`.
         """
         # Get instance without committing to DB
-        obj = super().form_save(form, commit=False, *args, **kwargs)
+        obj = super().form_save(form, commit=False, *args, **kwargs)  # ruff: ignore[star-arg-unpacking-after-keyword-arg]
 
         # Assign user info (only authenticated users can create notes)
         obj.user = self.request.user

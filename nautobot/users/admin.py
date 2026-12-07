@@ -247,7 +247,7 @@ class ObjectPermissionForm(forms.ModelForm):
                     tokens = {"$user": None}  # setting token to null user ID
                     model.objects.filter(qs_filter_from_constraints(constraints, tokens)).exists()
                 except FieldError as e:
-                    raise ValidationError({"constraints": f"Invalid filter for {model}: {e}"})
+                    raise ValidationError({"constraints": f"Invalid filter for {model}: {e}"}) from e
 
 
 class ActionListFilter(admin.SimpleListFilter):

@@ -230,22 +230,25 @@ class ArchivedJobResult(ArchivedLogModel, CustomFieldModel):
     job_model_id = models.UUIDField(blank=True, null=True, db_index=True)
     name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, db_index=True)
     # Not indexed, as only live `JobResult` records are looked up by `task_name` during job execution.
-    task_name = models.CharField(  # noqa: DJ001  # matches the live column, which is nullable
+    task_name = models.CharField(  # ruff: ignore[django-nullable-model-string-field]  # nullable to match the live `JobResult.task_name` column
         max_length=CHARFIELD_MAX_LENGTH,
         null=True,
         help_text="Registered name of the Celery task for this job. Internal use only.",
     )
     date_created = models.DateTimeField(db_index=True)
-    # `date_started` and `date_done` are not indexed, unlike the equivalent `JobResult` fields, as
-    # `ArchivedJobResult` is almost always filtered or ordered by its `date_created` alone.
+    # Not indexed, unlike `JobResult.date_started`. Archived results are filtered by `date_created` or
+    # `date_done` far more often than by the time when a job started running.
     date_started = models.DateTimeField(null=True, blank=True)
-    date_done = models.DateTimeField(null=True, blank=True)
+    # Indexed like `JobResult.date_done`, for selecting archived results by when they finished.
+    date_done = models.DateTimeField(null=True, blank=True, db_index=True)
     # Not indexed. Unlike the `JobResult.user` foreign key, `user` cannot be followed from an `ArchivedJobResult`
     user_id = models.UUIDField(blank=True, null=True)
     # `JobResult` has no `user_name` field; it reads the username through its `user` foreign key. With only the
     # user's id archived, the username would be unrecoverable once the User is deleted, so rotation records it
     # here, as `ObjectChange.user_name` already does.
-    user_name = models.CharField(max_length=150, blank=True, default="")
+    # Indexed for the exact-match `user_name` filter. The `q` search filter matches `user_name` with `icontains`,
+    # and a btree index cannot speed up an `icontains` match, so `q` searches do not use this index.
+    user_name = models.CharField(max_length=150, blank=True, default="", db_index=True)
     # Not indexed on its own, unlike the live field: it leads `extras_ajr_statrcreate_idx`.
     status = models.CharField(
         max_length=30,
@@ -261,11 +264,11 @@ class ArchivedJobResult(ArchivedLogModel, CustomFieldModel):
         editable=False,
         help_text="The data returned by the task",
     )
-    worker = models.CharField(max_length=100, null=True, default=None)  # noqa: DJ001  # matches the live column
+    worker = models.CharField(max_length=100, null=True, default=None)  # ruff: ignore[django-nullable-model-string-field]  # nullable to match the live `JobResult.worker` column
     task_args = models.JSONField(blank=True, default=list, encoder=NautobotKombuJSONEncoder)
     task_kwargs = models.JSONField(blank=True, default=dict, encoder=NautobotKombuJSONEncoder)
     celery_kwargs = models.JSONField(blank=True, default=dict, encoder=NautobotKombuJSONEncoder)
-    traceback = models.TextField(blank=True, null=True)  # noqa: DJ001  # matches the live column
+    traceback = models.TextField(blank=True, null=True)  # ruff: ignore[django-nullable-model-string-field]  # nullable to match the live `JobResult.traceback` column
     meta = models.JSONField(null=True, default=None, editable=False)
     # Not indexed, unlike the live `scheduled_job` foreign key: `scheduled_job` can't be followed from an archived
     # job result.
@@ -387,12 +390,13 @@ class ArchivedJobLogEntry(ArchivedLogModel):
     job_result = models.ForeignKey(
         to="extras.ArchivedJobResult", on_delete=models.CASCADE, related_name="job_log_entries"
     )
-    # `log_level` and `created` are not indexed on their own, as entries are only retrieved within the
-    # context of a specific job result, which the index `extras_ajoblog_jr_created_idx` covers.
+    # `log_level` is not indexed on its own, as entries are only retrieved within the context of a specific
+    # job result, which the index `extras_ajoblog_jr_created_idx` covers. `created` also has its own index,
+    # so that a query can select entries by age across all job results.
     log_level = models.CharField(max_length=32, choices=LogLevelChoices, default=LogLevelChoices.LOG_INFO)
     grouping = models.CharField(max_length=JOB_LOG_MAX_GROUPING_LENGTH, default="main")
     message = models.TextField(blank=True)
-    created = models.DateTimeField()
+    created = models.DateTimeField(db_index=True)
     log_object = models.CharField(max_length=JOB_LOG_MAX_LOG_OBJECT_LENGTH, blank=True, default="")
     absolute_url = models.CharField(max_length=JOB_LOG_MAX_ABSOLUTE_URL_LENGTH, blank=True, default="")
 
@@ -444,7 +448,9 @@ class ArchivedJobConsoleEntry(ArchivedLogModel):
     job_result = models.ForeignKey(
         to="extras.ArchivedJobResult", on_delete=models.CASCADE, related_name="job_console_entries"
     )
-    timestamp = models.DateTimeField(help_text="Timestamp when this output has been produced / received")
+    # Indexed on its own as well as in `extras_ajobconsole_jr_ts_idx`, for sweeps that select entries by age
+    # across all job results.
+    timestamp = models.DateTimeField(db_index=True, help_text="Timestamp when this output has been produced / received")
     output_type = models.CharField(
         max_length=10,
         choices=JobConsoleEntryOutputTypeChoices,
