@@ -304,7 +304,7 @@ class NautobotCSVParser(BaseParser):
                 logger.debug("CSV loaded into data:\n%s", json.dumps(data, indent=2))
             return data
         except MALFORMED_DATA_EXCEPTIONS as exc:
-            raise ParseError(str(exc)) from exc
+            raise ParseError("Unable to parse the data!") from exc
 
     def _collapse_null_relations(self, data):
         """Replace each relation whose every lookup is `CSV_NO_OBJECT` with a single `None`.
@@ -609,7 +609,7 @@ class ImportDocumentParserMixin:
                 for counter, record in enumerate(records, start=1)
             ]
         except MALFORMED_DATA_EXCEPTIONS as exc:
-            raise ParseError(str(exc)) from exc
+            raise ParseError("Unable to parse the data!") from exc
 
 
 class NautobotJSONImportParser(ImportDocumentParserMixin, BaseParser):
