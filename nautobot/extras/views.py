@@ -640,6 +640,10 @@ class ApprovalWorkflowStageUIViewSet(
             messages.error(request, "Can not approve canceled approval workflow.")
             return redirect(self.get_return_url(request, instance))
 
+        if not instance.is_active_stage:
+            messages.error(request, "Can not approve a stage that is not active.")
+            return redirect(self.get_return_url(request, instance))
+
         if request.method == "GET":
             if existing_response := ApprovalWorkflowStageResponse.objects.filter(
                 approval_workflow_stage=instance, user=request.user
@@ -699,6 +703,10 @@ class ApprovalWorkflowStageUIViewSet(
 
         if instance.approval_workflow.is_canceled:
             messages.error(request, "Can not deny canceled approval workflow.")
+            return redirect(self.get_return_url(request, instance))
+
+        if not instance.is_active_stage:
+            messages.error(request, "Can not deny a stage that is not active.")
             return redirect(self.get_return_url(request, instance))
 
         if request.method == "GET":

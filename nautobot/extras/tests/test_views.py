@@ -1362,6 +1362,33 @@ class ApprovalWorkflowStageViewTestCase(
         self.assertHttpStatus(response, 200)
         self.assertBodyContains(response, "Can not deny canceled approval workflow.")
 
+    def test_approve_or_deny_later_stage_before_earlier_stage_is_decided(self):
+        approval_workflow = self.approval_workflows[0]
+        first_stage, later_stage = approval_workflow.approval_workflow_stages.order_by(
+            "approval_workflow_stage_definition__sequence"
+        )[:2]
+        later_stage.approval_workflow_stage_definition.approver_group.user_set.add(self.user)
+        self.add_permissions("extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage")
+
+        for action in ("approve", "deny"):
+            url = reverse(f"extras:approvalworkflowstage_{action}", args=[later_stage.pk])
+            for method in ("get", "post"):
+                with self.subTest(action=action, method=method):
+                    if method == "get":
+                        response = self.client.get(url, follow=True)
+                    else:
+                        response = self.client.post(url, data=post_data({"comments": "Out of order"}), follow=True)
+                    self.assertHttpStatus(response, 200)
+                    self.assertBodyContains(response, f"Can not {action} a stage that is not active.")
+
+        self.assertFalse(ApprovalWorkflowStageResponse.objects.filter(approval_workflow_stage=later_stage).exists())
+        later_stage.refresh_from_db()
+        self.assertEqual(later_stage.state, ApprovalWorkflowStateChoices.PENDING)
+        first_stage.refresh_from_db()
+        self.assertEqual(first_stage.state, ApprovalWorkflowStateChoices.PENDING)
+        approval_workflow.refresh_from_db()
+        self.assertEqual(approval_workflow.current_state, ApprovalWorkflowStateChoices.PENDING)
+
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_comment_endpoint(self):
         """Test the comment endpoint."""
