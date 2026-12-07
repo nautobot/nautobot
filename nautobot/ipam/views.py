@@ -754,7 +754,7 @@ class PrefixUIViewSet(NautobotUIViewSet):
             query_dict["max_depth"] = default_max_depth
         if default_container_only:
             query_dict["type"] = PrefixTypeChoices.TYPE_CONTAINER
-        return redirect(request.path + "?" + query_dict.urlencode())
+        return redirect(reverse("ipam:prefix_list") + "?" + query_dict.urlencode())
 
     def get_extra_context(self, request, instance):
         if self.action == "retrieve" and instance is not None:

@@ -58,7 +58,7 @@ from nautobot.core.ui.bulk_buttons import (
 from nautobot.core.ui.choices import SectionChoices
 from nautobot.core.ui.titles import Titles
 from nautobot.core.utils.config import get_settings_or_config
-from nautobot.core.utils.lookup import get_form_for_model
+from nautobot.core.utils.lookup import get_form_for_model, get_route_for_model
 from nautobot.core.utils.permissions import get_permission_for_model
 from nautobot.core.utils.requests import normalize_querydict
 from nautobot.core.views import generic
@@ -590,7 +590,7 @@ class LocationUIViewSet(NautobotUIViewSet):
             return response
         query_dict = request.GET.copy()
         query_dict["max_depth"] = default_max_depth
-        return redirect(request.path + "?" + query_dict.urlencode())
+        return redirect(reverse("dcim:location_list") + "?" + query_dict.urlencode())
 
     def get_extra_context(self, request, instance):
         context = super().get_extra_context(request, instance)
@@ -2642,7 +2642,7 @@ class ModuleBayCommonViewSetMixin:
                         f"Added {len(new_components)} {self.queryset.model._meta.verbose_name_plural}",
                     )
                     if "_addanother" in request.POST:
-                        return redirect(request.get_full_path())
+                        return redirect(reverse(get_route_for_model(self.queryset.model, "create")))
                     else:
                         return redirect(self.get_return_url(request))
 

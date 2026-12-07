@@ -562,12 +562,11 @@ class ObjectEditView(UIComponentsMixin, GetReturnURLMixin, ObjectPermissionRequi
                     return redirect(reverse(get_route_for_model(obj, "detail", api=True), args=[obj.pk]))
 
                 if "_addanother" in request.POST:
+                    return_url = reverse(get_route_for_model(obj, "add"))
                     # If the object has clone_fields, pre-populate a new instance of the form
                     if hasattr(obj, "clone_fields"):
-                        url = f"{request.path}?{prepare_cloned_fields(obj)}"
-                        return redirect(url)
-
-                    return redirect(request.get_full_path())
+                        return_url = f"{return_url}?{prepare_cloned_fields(obj)}"
+                    return redirect(return_url)
 
                 return_url = form.cleaned_data.get("return_url")
                 if url_has_allowed_host_and_scheme(url=return_url, allowed_hosts=request.get_host()):
@@ -770,7 +769,7 @@ class BulkCreateView(UIComponentsMixin, GetReturnURLMixin, ObjectPermissionRequi
                     messages.success(request, msg)
 
                     if "_addanother" in request.POST:
-                        return redirect(request.path)
+                        return redirect(reverse(get_route_for_model(model, "bulk_add")))
                     return redirect(self.get_return_url(request))
 
             except IntegrityError:
@@ -910,7 +909,7 @@ class ObjectImportView(UIComponentsMixin, GetReturnURLMixin, ObjectPermissionReq
                 )
 
                 if "_addanother" in request.POST:
-                    return redirect(request.get_full_path())
+                    return redirect(reverse(get_route_for_model(obj, "import")))
 
                 return_url = form.cleaned_data.get("return_url")
                 if url_has_allowed_host_and_scheme(url=return_url, allowed_hosts=request.get_host()):
@@ -1507,7 +1506,7 @@ class ComponentCreateView(UIComponentsMixin, GetReturnURLMixin, ObjectPermission
                         f"Added {len(new_components)} {self.queryset.model._meta.verbose_name_plural}",
                     )
                     if "_addanother" in request.POST:
-                        return redirect(request.get_full_path())
+                        return redirect(reverse(get_route_for_model(self.queryset.model, "add")))
                     else:
                         return redirect(self.get_return_url(request))
 
