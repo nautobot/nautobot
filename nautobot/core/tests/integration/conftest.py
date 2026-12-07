@@ -27,6 +27,30 @@ def created_grouped_tenant(create_object):
 
 
 @pytest.fixture
+def created_html_select_custom_field(create_object):
+    """A select custom field on locations, created for this test, whose label and one choice contain HTML markup.
+
+    The markup carries the class `import-objects-marker`, so a page that parsed it as HTML would contain an
+    element with that class. The key is unique because the instance is shared, and uses underscores because
+    a custom field key must be a valid GraphQL name.
+    """
+    marker = "import-objects-marker"
+    custom_field = create_object(
+        "extras/custom-fields/",
+        type="select",
+        key=unique_name("import_objects_marker").replace("-", "_"),
+        label=f'<b class="{marker}">Marker Label</b>',
+        content_types=["dcim.location"],
+    )
+    choice = create_object(
+        "extras/custom-field-choices/",
+        custom_field=custom_field["id"],
+        value=f'<b class="{marker}">Marker Choice</b>',
+    )
+    return {"custom_field": custom_field, "choice": choice, "marker": marker}
+
+
+@pytest.fixture
 def user_favorites(api):
     """Callable that sets the session user's navbar favorites. The original list is restored on teardown.
 
