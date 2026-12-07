@@ -41,7 +41,12 @@ from nautobot.core.forms import (
     restrict_form_fields,
 )
 from nautobot.core.forms.widgets import ClearableFileInput
-from nautobot.core.models.querysets import get_related_paths, restrict_queryset, restrict_related_lookups
+from nautobot.core.models.querysets import (
+    get_related_paths,
+    LookupNotPermitted,
+    restrict_queryset,
+    restrict_related_lookups,
+)
 from nautobot.core.utils.cache import construct_cache_key
 from nautobot.core.utils.config import get_settings_or_config
 from nautobot.core.utils.logging import sanitize
@@ -747,8 +752,8 @@ class BaseJob:
                             if request is None:
                                 request = mock_wsgi_request(user=user)
                             queryset = restrict_related_lookups(queryset, value, request)
-                    except ValueError as e:
-                        raise ValidationError({field_name: str(e)}) from e
+                    except LookupNotPermitted as e:
+                        raise ValidationError({field_name: e.args[0]}) from e
                 try:
                     if isinstance(value, dict):
                         return_data[field_name] = queryset.get(**value)

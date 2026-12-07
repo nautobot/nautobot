@@ -5,7 +5,7 @@ from django.db.models import AutoField, Model
 from rest_framework.exceptions import ValidationError
 
 from nautobot.core.api.utils import dict_to_filter_params, get_request_with_user, resolve_related_object
-from nautobot.core.models.querysets import restrict_queryset, restrict_related_lookups
+from nautobot.core.models.querysets import LookupNotPermitted, restrict_queryset, restrict_related_lookups
 from nautobot.core.utils.data import is_url
 
 logger = logging.getLogger(__name__)
@@ -89,8 +89,8 @@ class WritableSerializerMixin:
         if request := get_request_with_user(self.context):
             try:
                 queryset = restrict_related_lookups(queryset, filter_params, request)
-            except ValueError as e:
-                raise ValidationError(str(e)) from e
+            except LookupNotPermitted as e:
+                raise ValidationError(e.args[0]) from e
         return resolve_related_object(queryset, filter_params)
 
     def to_internal_value(self, data):

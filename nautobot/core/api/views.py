@@ -1071,7 +1071,7 @@ class RenderJinjaView(NautobotAPIVersionMixin, GenericAPIView):
         try:
             rendered_template = render_jinja2(template_code, context)
         except Exception as exc:
-            raise RenderJinjaError(f"Failed to render Jinja template: {exc}") from exc
+            raise RenderJinjaError(f"Failed to render Jinja template: {exc.args[0]}") from exc
         return Response(
             {
                 "rendered_template": rendered_template,

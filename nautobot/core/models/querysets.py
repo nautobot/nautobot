@@ -375,6 +375,10 @@ def restrict_queryset(queryset, user, action="view"):
     return queryset.filter(permitted)
 
 
+class LookupNotPermitted(ValueError):
+    """The given queryset lookup is not permitted by Nautobot's security posture."""
+
+
 def get_related_paths(model, lookup):
     """Return the paths to the related objects that a user-supplied `lookup` of a `model` object passes through.
 
@@ -387,12 +391,12 @@ def get_related_paths(model, lookup):
         (list): A `(related_path, related_model)` pair for each related object the lookup passes through, in order.
 
     Raises:
-        ValueError: if the lookup is not permitted.
+        LookupNotPermitted: if the lookup is not permitted.
     """
     try:
         check_lookup_path(model, lookup)
     except SensitiveFieldError as e:
-        raise ValueError(f'"{lookup}" is not a permitted lookup') from e
+        raise LookupNotPermitted(f'"{lookup}" is not a permitted lookup') from e
     segments = lookup.split(LOOKUP_SEP)
     opts = model._meta
     related_paths = []
@@ -400,13 +404,13 @@ def get_related_paths(model, lookup):
         try:
             field = opts.pk if segment == "pk" else opts.get_field(segment)
         except FieldDoesNotExist as e:
-            raise ValueError(f'"{lookup}" is not a permitted lookup: "{segment}" is not a field') from e
+            raise LookupNotPermitted(f'"{lookup}" is not a permitted lookup: "{segment}" is not a field') from e
         if not field.concrete or field.many_to_many:
-            raise ValueError(f'"{lookup}" is not a permitted lookup: "{segment}" is not a forward field')
+            raise LookupNotPermitted(f'"{lookup}" is not a permitted lookup: "{segment}" is not a forward field')
         if index == len(segments) - 1:
             break
         if not (field.many_to_one or field.one_to_one):
-            raise ValueError(f'"{lookup}" is not a permitted lookup: "{segment}" is not a related object')
+            raise LookupNotPermitted(f'"{lookup}" is not a permitted lookup: "{segment}" is not a related object')
         related_paths.append((LOOKUP_SEP.join(segments[: index + 1]), field.related_model))
         opts = field.related_model._meta
     return related_paths
@@ -472,7 +476,7 @@ def restrict_related_lookups(queryset, filter_params, request):
         request (HttpRequest): The request, with user, on which natural-key lookups are remembered for its duration.
 
     Raises:
-        ValueError: if a lookup is not permitted.
+        LookupNotPermitted: if a lookup is not permitted.
     """
     user = request.user
     related_path_filters = {}

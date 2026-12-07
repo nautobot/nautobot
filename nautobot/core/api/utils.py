@@ -73,7 +73,7 @@ def _format_filter_params(params):
 _MULTIPLE_OBJECTS_COUNT_PATTERN = re.compile(r"it returned (\d+|more than \d+)!$")
 
 
-def _matched_count_from_exception(exc):
+def _matched_count_from_exception(exc_str):
     """Recover how many records matched from a `MultipleObjectsReturned`, without re-querying.
 
     `QuerySet.get()` raises with "get() returned more than one {Model} -- it returned {count}!", where
@@ -84,7 +84,7 @@ def _matched_count_from_exception(exc):
         str: The count phrase, or None if the message is not in Django's expected form (in which case
             callers should describe the match count vaguely rather than guess).
     """
-    match = _MULTIPLE_OBJECTS_COUNT_PATTERN.search(str(exc))
+    match = _MULTIPLE_OBJECTS_COUNT_PATTERN.search(exc_str)
     return match.group(1) if match else None
 
 
@@ -138,10 +138,10 @@ def resolve_related_object(queryset, filter_params):
         raise serializers.ValidationError(_missing_related_object_message(queryset.model, filter_params)) from e
     except MultipleObjectsReturned as e:
         raise serializers.ValidationError(
-            _ambiguous_related_object_message(queryset.model, filter_params, _matched_count_from_exception(e))
+            _ambiguous_related_object_message(queryset.model, filter_params, _matched_count_from_exception(e.args[0]))
         ) from e
     except FieldError as e:
-        raise serializers.ValidationError(str(e)) from e
+        raise serializers.ValidationError(e.args[0]) from e
 
 
 def dynamic_import(name):
@@ -308,7 +308,7 @@ def rest_api_server_error(request, *args, **kwargs):
     """
     type_, error, _traceback = sys.exc_info()
     data = {
-        "error": str(error),
+        "error": error.args[0],
         "exception": type_.__name__,
         "nautobot_version": settings.VERSION,
         "python_version": platform.python_version(),

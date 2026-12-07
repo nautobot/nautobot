@@ -35,7 +35,7 @@ from nautobot.core.api.utils import (
 )
 from nautobot.core.models.fields import LaxURLField as LaxURLModelField
 from nautobot.core.models.managers import TagsManager
-from nautobot.core.models.querysets import restrict_queryset, restrict_related_lookups
+from nautobot.core.models.querysets import LookupNotPermitted, restrict_queryset, restrict_related_lookups
 from nautobot.core.models.utils import construct_composite_key, construct_natural_slug
 from nautobot.core.settings_funcs import is_truthy
 from nautobot.core.utils.lookup import get_route_for_model
@@ -948,8 +948,8 @@ class WritableNestedSerializer(BaseModelSerializer):
             if request := get_request_with_user(self.context):
                 try:
                     queryset = restrict_related_lookups(queryset, params, request)
-                except ValueError as e:
-                    raise ValidationError(str(e)) from e
+                except LookupNotPermitted as e:
+                    raise ValidationError(e.args[0]) from e
             return resolve_related_object(queryset, params)
 
         queryset = self.get_queryset()
@@ -1087,7 +1087,7 @@ class RelationshipModelSerializerMixin(ValidatedModelSerializer):
             try:
                 self._save_relationships(instance, relationships_data)
             except DjangoValidationError as error:
-                raise ValidationError(str(error)) from error
+                raise ValidationError(str(error.messages)) from error
         return instance
 
     def update(self, instance, validated_data):
@@ -1108,7 +1108,7 @@ class RelationshipModelSerializerMixin(ValidatedModelSerializer):
             try:
                 self._save_relationships(instance, relationships_data)
             except DjangoValidationError as error:
-                raise ValidationError(str(error)) from error
+                raise ValidationError(str(error.messages)) from error
         return instance
 
     def _save_relationships(self, instance, relationships):
