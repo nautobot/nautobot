@@ -493,6 +493,16 @@ class NautobotCSVParserTest(TestCase):
             )
         self.assertEqual(str(cm.exception), "Row 1: Column 3: missing/empty header for this column")
 
+    def test_parse_malformed_data(self):
+        """Undecodable input raises a generic ParseError rather than echoing the underlying exception."""
+        with self.assertRaises(ParseError) as cm:
+            NautobotCSVParser().parse(
+                BytesIO(b"vid,name\n22,\xff\xfe\n"),
+                parser_context={"serializer_class": ipam_serializers.VLANSerializer},
+            )
+        self.assertEqual(str(cm.exception), "Unable to parse the data!")
+        self.assertIsInstance(cm.exception.__cause__, UnicodeDecodeError)
+
 
 class NautobotCSVRendererTest(TestCase):
     """

@@ -22,6 +22,7 @@ from django.test import override_settings, SimpleTestCase, tag
 from kombu.utils.url import url_to_parts
 import redis.connection
 import redis.exceptions
+from rest_framework import serializers as drf_serializers
 
 from nautobot.circuits import models as circuits_models
 from nautobot.core import exceptions, forms, settings_funcs
@@ -313,6 +314,15 @@ class DictToFilterParamsTest(TestCase):
         input_["x"]["y"]["z"] = True
 
         self.assertNotEqual(api_utils.dict_to_filter_params(input_), output)
+
+
+class ResolveRelatedObjectTest(TestCase):
+    def test_unknown_field_is_a_validation_error(self):
+        with self.assertRaises(drf_serializers.ValidationError) as cm:
+            api_utils.resolve_related_object(dcim_models.Location.objects.all(), {"no_such_field": "x"})
+        message = str(cm.exception.detail[0])
+        self.assertIn("Cannot resolve keyword 'no_such_field' into field.", message)
+        self.assertNotIn("FieldError", message)
 
 
 class NormalizeQueryDictTest(TestCase):

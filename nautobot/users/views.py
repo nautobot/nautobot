@@ -26,6 +26,7 @@ from nautobot.core.forms import ConfirmationForm
 from nautobot.core.ui.titles import Titles
 from nautobot.core.utils.config import get_nautobot_edition
 from nautobot.core.views.generic import GenericView
+from nautobot.core.views.utils import get_add_another_url
 from nautobot.users.utils import serialize_user_without_config_and_views
 
 from ..core.views.mixins import GetReturnURLMixin
@@ -462,7 +463,7 @@ class TokenEditView(GenericView):
             messages.success(request, msg)
 
             if "_addanother" in request.POST:
-                return redirect("user:token_add")
+                return redirect(get_add_another_url(request))
             else:
                 return redirect("user:token_list")
 

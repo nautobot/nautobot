@@ -3,6 +3,7 @@ from decimal import Decimal
 import json
 import signal
 import unittest
+import urllib.parse
 import zoneinfo
 
 from constance.test import override_config
@@ -253,6 +254,21 @@ class LocationTypeTestCase(ViewTestCases.OrganizationalObjectViewTestCase, ViewT
 
     def _get_queryset(self):
         return super()._get_queryset().order_by("-last_updated")
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_create_object_add_another(self):
+        """With `_addanother`, creating an object redirects back to the create form, keeping its query string and
+        pre-populating the new object's `clone_fields`."""
+        self.add_permissions("dcim.add_locationtype")
+        url = reverse("dcim:locationtype_add")
+        response = self.client.post(
+            f"{url}?return_url=/foo/",
+            data=post_data({"name": "Add Another Location Type", "nestable": True, "_addanother": ""}),
+        )
+        self.assertHttpStatus(response, 302)
+        path, query = response.url.split("?")
+        self.assertEqual(path, url)
+        self.assertEqual(urllib.parse.parse_qs(query), {"return_url": ["/foo/"], "nestable": ["True"]})
 
 
 class LocationTestCase(ViewTestCases.PrimaryObjectViewTestCase):
@@ -1285,6 +1301,33 @@ module-bays:
         mb1 = dt.module_bay_templates.first()
         self.assertEqual(mb1.name, "Module Bay 1")
 
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_import_objects_add_another(self):
+        """With `_addanother`, a successful YAML import redirects back to the import form, keeping its query string."""
+        self.add_permissions(
+            "dcim.view_devicetype",
+            "dcim.add_devicetype",
+            "dcim.add_consoleporttemplate",
+            "dcim.add_consoleserverporttemplate",
+            "dcim.add_powerporttemplate",
+            "dcim.add_poweroutlettemplate",
+            "dcim.add_interfacetemplate",
+            "dcim.add_frontporttemplate",
+            "dcim.add_rearporttemplate",
+            "dcim.add_devicebaytemplate",
+            "dcim.add_modulebaytemplate",
+        )
+        form_data = {
+            "data": f"manufacturer: {Manufacturer.objects.first().name}\nmodel: TEST-ADD-ANOTHER\n",
+            "format": "yaml",
+            "_addanother": "",
+        }
+        url = reverse("dcim:devicetype_import")
+        response = self.client.post(f"{url}?return_url=/foo/", data=form_data)
+        self.assertHttpStatus(response, 302)
+        self.assertEqual(response.url, f"{url}?return_url=%2Ffoo%2F")
+        self.assertTrue(DeviceType.objects.filter(model="TEST-ADD-ANOTHER").exists())
+
     def test_import_objects_unknown_type_enums(self):
         """
         YAML import of data with `type` values that we don't recognize should remap those to "other" rather than fail.
@@ -1758,6 +1801,32 @@ module-bays:
         mb1 = mt.module_bay_templates.first()
         self.assertEqual(mb1.name, "Module Bay 1")
         self.assertEqual(mb1.position, "1")
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_import_objects_add_another(self):
+        """With `_addanother`, a successful YAML import redirects back to the import form, keeping its query string."""
+        self.add_permissions(
+            "dcim.view_moduletype",
+            "dcim.add_moduletype",
+            "dcim.add_consoleporttemplate",
+            "dcim.add_consoleserverporttemplate",
+            "dcim.add_powerporttemplate",
+            "dcim.add_poweroutlettemplate",
+            "dcim.add_interfacetemplate",
+            "dcim.add_frontporttemplate",
+            "dcim.add_rearporttemplate",
+            "dcim.add_modulebaytemplate",
+        )
+        form_data = {
+            "data": f"manufacturer: {Manufacturer.objects.first().name}\nmodel: TEST-ADD-ANOTHER\n",
+            "format": "yaml",
+            "_addanother": "",
+        }
+        url = reverse("dcim:moduletype_import")
+        response = self.client.post(f"{url}?return_url=/foo/", data=form_data)
+        self.assertHttpStatus(response, 302)
+        self.assertEqual(response.url, f"{url}?return_url=%2Ffoo%2F")
+        self.assertTrue(ModuleType.objects.filter(model="TEST-ADD-ANOTHER").exists())
 
     def test_import_objects_unknown_type_enums(self):
         """
@@ -3772,6 +3841,22 @@ class ConsolePortTestCase(ViewTestCases.DeviceComponentViewTestCase):
             "description": "new test description",
         }
 
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_create_multiple_objects_add_another(self):
+        """With `_addanother`, a pattern-based create redirects back to the create form, keeping its query string."""
+        self.add_permissions("dcim.add_consoleport")
+        data = {**self.bulk_create_data, "_addanother": ""}
+        url = f"{reverse('dcim:consoleport_add')}?device={data['device']}"
+        response = self.client.post(url, data=post_data(data))
+        self.assertHttpStatus(response, 302)
+        self.assertEqual(response.url, url)
+        self.assertEqual(
+            ConsolePort.objects.filter(
+                device=data["device"], name__in=["Console Port 4", "Console Port 5", "Console Port 6"]
+            ).count(),
+            3,
+        )
+
     def test_get_selected_objects_parents_name_empty(self):
         """Covers the empty-queryset branch (`return ""`) in get_selected_objects_parents_name."""
         viewset = ConsolePortUIViewSet()
@@ -5300,6 +5385,20 @@ class ModuleBayTestCase(ViewTestCases.DeviceComponentViewTestCase):
                 pass
         self.assertEqual(matching_count, self.bulk_create_count)
 
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_create_multiple_objects_add_another(self):
+        """With `_addanother`, a pattern-based create redirects back to the create form, keeping its query string."""
+        self.add_permissions("dcim.add_modulebay")
+        data = {**self.bulk_create_data, "_addanother": ""}
+        url = f"{reverse('dcim:modulebay_add')}?parent_module={data['parent_module']}"
+        response = self.client.post(url, data=post_data(data))
+        self.assertHttpStatus(response, 302)
+        self.assertEqual(response.url, url)
+        self.assertEqual(
+            ModuleBay.objects.filter(parent_module=data["parent_module"], name__startswith="Test ModuleBay ").count(),
+            self.bulk_create_count,
+        )
+
 
 class InventoryItemTestCase(ViewTestCases.DeviceComponentViewTestCase):
     model = InventoryItem
@@ -6780,6 +6879,21 @@ class VirtualChassisTestCase(ViewTestCases.PrimaryObjectViewTestCase):
 
         vc.refresh_from_db()
         self.assertEqual(vc.master, member)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_add_member_add_another(self):
+        """With `_addanother`, adding a member redirects back to the add-member form, keeping its query string."""
+        self.add_permissions("dcim.change_virtualchassis", "dcim.change_device")
+        vc = VirtualChassis.objects.get(name="VC1")
+        device = self.devices[9]
+        url = f"{reverse('dcim:virtualchassis_add_member', kwargs={'pk': vc.pk})}?location={device.location.pk}"
+        response = self.client.post(
+            url, data={"device": device.pk, "vc_position": 4, "vc_priority": "", "_addanother": ""}
+        )
+        self.assertHttpStatus(response, 302)
+        self.assertEqual(response.url, url)
+        device.refresh_from_db()
+        self.assertEqual(device.virtual_chassis, vc)
 
 
 class PowerPanelTestCase(ViewTestCases.PrimaryObjectViewTestCase):

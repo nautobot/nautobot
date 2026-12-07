@@ -38,7 +38,7 @@ from nautobot.core.utils.config import get_settings_or_config
 from nautobot.core.utils.requests import normalize_querydict
 from nautobot.core.views import mixins as view_mixins
 from nautobot.core.views.paginator import EnhancedPaginator, get_paginate_count
-from nautobot.core.views.utils import get_obj_from_context, handle_protectederror
+from nautobot.core.views.utils import get_add_another_url, get_obj_from_context, handle_protectederror
 from nautobot.core.views.viewsets import NautobotUIViewSet
 from nautobot.dcim.models import Device, Interface, VirtualDeviceContext
 from nautobot.extras.models import Role, SavedView, Status, Tag
@@ -1036,7 +1036,7 @@ class IPAddressUIViewSet(NautobotUIViewSet):
                     logger.info(msg)
                     messages.success(request, msg)
                     if "_addanother" in request.POST:
-                        return redirect(request.path)
+                        return redirect(get_add_another_url(request))
                     return redirect(self.get_return_url(request))
                 except ObjectDoesNotExist:
                     form.add_error(None, "Object creation failed due to object-level permissions violation")
@@ -1292,20 +1292,22 @@ class IPAddressUIViewSet(NautobotUIViewSet):
         table = None
 
         if request.method == "POST":
+            # On error, back to this form with the same interface and search
+            retry_url = f"{reverse('ipam:ipaddress_assign')}?{request.GET.urlencode()}"
             if pks := request.POST.getlist("pk"):
                 ip_addresses = IPAddress.objects.restrict(request.user, "view").filter(pk__in=pks)
                 if ip_addresses.count() != len(pks):
                     messages.error(request, "Object update failed due to object-level permissions violation")
-                    return redirect(request.get_full_path())
+                    return redirect(retry_url)
                 try:
                     with transaction.atomic():
                         interface.ip_addresses.add(*ip_addresses)
                 except ValidationError as e:
                     messages.error(request, "; ".join(e.messages))
-                    return redirect(request.get_full_path())
+                    return redirect(retry_url)
                 return redirect(self.get_return_url(request))
             messages.error(request, "Please select at least one IP Address from the table.")
-            return redirect(request.get_full_path())
+            return redirect(retry_url)
 
         if request.GET.get("q"):
             addresses = (

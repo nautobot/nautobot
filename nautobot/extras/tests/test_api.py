@@ -5722,6 +5722,71 @@ class RelationshipTest(APIViewTestCases.APIViewTestCase, RequiredRelationshipTes
             ).exists()
         )
 
+    def test_invalid_relationship_association_on_location_create_or_update(self):
+        """An association that fails model validation is reported as a 400 error with its validation message."""
+        relationship = Relationship(
+            label="Parent campus",
+            key="parent_campus",
+            type=RelationshipTypeChoices.TYPE_ONE_TO_MANY,
+            source_type=ContentType.objects.get_for_model(Location),
+            destination_type=ContentType.objects.get_for_model(Location),
+        )
+        relationship.validated_save()
+        location_status = Status.objects.get_for_model(Location).first()
+        existing_source = Location.objects.create(
+            name="Existing source location", status=location_status, location_type=self.lt
+        )
+        other_location = Location.objects.create(
+            name="Other source location", status=location_status, location_type=self.lt
+        )
+        # A one-to-many relationship permits only one source per destination.
+        RelationshipAssociation.objects.create(
+            relationship=relationship,
+            source_type=relationship.source_type,
+            source_id=existing_source.pk,
+            destination_type=relationship.destination_type,
+            destination_id=self.location.pk,
+        )
+        relationships_data = {relationship.key: {"destination": {"objects": [str(self.location.pk)]}}}
+
+        self.add_permissions(
+            "dcim.view_location",
+            "dcim.add_location",
+            "dcim.change_location",
+            "dcim.view_locationtype",
+            "extras.view_relationship",
+            "extras.add_relationshipassociation",
+            "extras.view_status",
+        )
+        for method, url, data in (
+            (
+                self.client.post,
+                reverse("dcim-api:location-list"),
+                {
+                    "name": "New location",
+                    "status": location_status.pk,
+                    "location_type": self.lt.pk,
+                    "relationships": relationships_data,
+                },
+            ),
+            (
+                self.client.patch,
+                reverse("dcim-api:location-detail", kwargs={"pk": other_location.pk}),
+                {"relationships": relationships_data},
+            ),
+        ):
+            with self.subTest(method=method.__name__):
+                response = method(url, data=data, format="json", **self.header)
+                self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+                self.assertEqual(
+                    response.data,
+                    {
+                        "relationships": [
+                            f"Unable to create more than one {relationship} association to {self.location} (destination)"
+                        ]
+                    },
+                )
+
     def test_required_relationships(self):
         """
         1. Try creating an object when no required target object exists

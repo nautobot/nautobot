@@ -10,6 +10,7 @@ from django.core.exceptions import FieldError, ImproperlyConfigured, ValidationE
 from django.db.models import ForeignKey
 from django.http import QueryDict
 from django.template import Template
+from django.urls import reverse
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
 from django_tables2 import RequestConfig
@@ -367,6 +368,33 @@ def prepare_cloned_fields(instance):
     param_string = urllib.parse.urlencode(params)
 
     return param_string
+
+
+def get_add_another_url(request, obj=None):
+    """Return the URL to redirect to after a "Create and Add Another" form submission: the current view again.
+
+    The path is rebuilt from the route that the request resolved to, rather than taken from the request, so it can
+    only name one of this server's own views. The request's query string is kept, so that whatever the form was
+    opened with, such as a parent object to add components to or a `return_url`, applies to the next object too.
+
+    Args:
+        request (HttpRequest): The form submission.
+        obj (Model): The object just created. If it has `clone_fields`, their values are applied over the query
+            string, to pre-populate the next form.
+
+    Returns:
+        (str): The URL path and query string.
+    """
+    match = request.resolver_match
+    url = reverse(match.view_name, args=match.args, kwargs=match.kwargs)
+    params = request.GET.copy()
+    if obj is not None and hasattr(obj, "clone_fields"):
+        cloned = QueryDict(prepare_cloned_fields(obj))
+        for key in cloned:
+            params.setlist(key, cloned.getlist(key))
+    if params:
+        url = f"{url}?{params.urlencode()}"
+    return url
 
 
 def view_changes_not_saved(request, view, current_saved_view):

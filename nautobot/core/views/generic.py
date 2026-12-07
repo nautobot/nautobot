@@ -64,12 +64,12 @@ from nautobot.core.views.utils import (
     borrow_extras_fields,
     check_filter_for_display,
     common_detail_view_context,
+    get_add_another_url,
     get_bulk_queryset_from_view,
     get_csv_form_fields_from_serializer_class,
     get_saved_views_for_user,
     handle_protectederror,
     import_csv_helper,
-    prepare_cloned_fields,
     view_changes_not_saved,
 )
 from nautobot.extras.models import SavedView, UserSavedViewAssociation
@@ -562,11 +562,7 @@ class ObjectEditView(UIComponentsMixin, GetReturnURLMixin, ObjectPermissionRequi
                     return redirect(reverse(get_route_for_model(obj, "detail", api=True), args=[obj.pk]))
 
                 if "_addanother" in request.POST:
-                    return_url = reverse(get_route_for_model(obj, "add"))
-                    # If the object has clone_fields, pre-populate a new instance of the form
-                    if hasattr(obj, "clone_fields"):
-                        return_url = f"{return_url}?{prepare_cloned_fields(obj)}"
-                    return redirect(return_url)
+                    return redirect(get_add_another_url(request, obj))
 
                 return_url = form.cleaned_data.get("return_url")
                 if url_has_allowed_host_and_scheme(url=return_url, allowed_hosts=request.get_host()):
@@ -769,7 +765,7 @@ class BulkCreateView(UIComponentsMixin, GetReturnURLMixin, ObjectPermissionRequi
                     messages.success(request, msg)
 
                     if "_addanother" in request.POST:
-                        return redirect(reverse(get_route_for_model(model, "bulk_add")))
+                        return redirect(get_add_another_url(request))
                     return redirect(self.get_return_url(request))
 
             except IntegrityError:
@@ -909,7 +905,7 @@ class ObjectImportView(UIComponentsMixin, GetReturnURLMixin, ObjectPermissionReq
                 )
 
                 if "_addanother" in request.POST:
-                    return redirect(reverse(get_route_for_model(obj, "import")))
+                    return redirect(get_add_another_url(request))
 
                 return_url = form.cleaned_data.get("return_url")
                 if url_has_allowed_host_and_scheme(url=return_url, allowed_hosts=request.get_host()):
@@ -1506,7 +1502,7 @@ class ComponentCreateView(UIComponentsMixin, GetReturnURLMixin, ObjectPermission
                         f"Added {len(new_components)} {self.queryset.model._meta.verbose_name_plural}",
                     )
                     if "_addanother" in request.POST:
-                        return redirect(reverse(get_route_for_model(self.queryset.model, "add")))
+                        return redirect(get_add_another_url(request))
                     else:
                         return redirect(self.get_return_url(request))
 

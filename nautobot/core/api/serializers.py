@@ -1087,7 +1087,7 @@ class RelationshipModelSerializerMixin(ValidatedModelSerializer):
             try:
                 self._save_relationships(instance, relationships_data)
             except DjangoValidationError as error:
-                raise ValidationError(str(error.messages)) from error
+                raise ValidationError({"relationships": error.messages}) from error
         return instance
 
     def update(self, instance, validated_data):
@@ -1108,7 +1108,7 @@ class RelationshipModelSerializerMixin(ValidatedModelSerializer):
             try:
                 self._save_relationships(instance, relationships_data)
             except DjangoValidationError as error:
-                raise ValidationError(str(error.messages)) from error
+                raise ValidationError({"relationships": error.messages}) from error
         return instance
 
     def _save_relationships(self, instance, relationships):

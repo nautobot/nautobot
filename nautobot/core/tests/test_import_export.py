@@ -10,7 +10,7 @@ permission, saved-view and export-template behavior is in `test_jobs.ExportObjec
 
 import codecs
 import csv
-from io import StringIO
+from io import BytesIO, StringIO
 import json
 from pathlib import Path
 import re
@@ -52,6 +52,7 @@ from nautobot.core.api.parsers import (
     ImportDocumentParserMixin,
     NautobotCSVParser,
     NautobotJSONImportParser,
+    NautobotYAMLImportParser,
     validate_import_version,
 )
 from nautobot.core.api.renderers import NautobotCSVRenderer
@@ -3022,6 +3023,18 @@ class ImportDocumentTests(SimpleTestCase):
     def test_core_document__unwrap_records_not_a_list(self):
         with self.assertRaises(ParseError):
             ImportDocumentParserMixin.unwrap_document({"records": {"not": "a list"}})
+
+    def test_core_document__malformed_data(self):
+        """A document that fails to load raises a generic ParseError rather than echoing the underlying exception."""
+        for parser_class, content in (
+            (NautobotJSONImportParser, b'{"records": [{"name": '),
+            (NautobotYAMLImportParser, b"records: [{name: x\n"),
+        ):
+            with self.subTest(parser=parser_class.__name__):
+                with self.assertRaises(ParseError) as cm:
+                    parser_class().parse(BytesIO(content), parser_context={"serializer_class": StatusSerializer})
+                self.assertEqual(str(cm.exception), "Unable to parse the data!")
+                self.assertIsNotNone(cm.exception.__cause__)
 
 
 class DetectImportFormatTests(SimpleTestCase):

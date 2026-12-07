@@ -1,10 +1,12 @@
 from unittest import mock
 import urllib.parse
+import uuid
 
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.contenttypes.models import ContentType
 from django.db import ProgrammingError
-from django.test import tag
+from django.test import RequestFactory, tag
+from django.urls import resolve, reverse
 
 from nautobot.core.models.querysets import count_related
 from nautobot.core.testing import TestCase
@@ -13,6 +15,7 @@ from nautobot.core.ui.object_detail import ObjectDetailContent, ObjectFieldsPane
 from nautobot.core.views.mixins import ObjectOverviewViewMixin
 from nautobot.core.views.utils import (
     check_filter_for_display,
+    get_add_another_url,
     get_all_saved_views_for_user,
     get_bulk_queryset_from_view,
     get_saved_views_for_user,
@@ -20,7 +23,15 @@ from nautobot.core.views.utils import (
     prepare_cloned_fields,
 )
 from nautobot.dcim.filters import DeviceFilterSet
-from nautobot.dcim.models import Device, DeviceRedundancyGroup, DeviceType, InventoryItem, Location, Manufacturer
+from nautobot.dcim.models import (
+    Device,
+    DeviceRedundancyGroup,
+    DeviceType,
+    InventoryItem,
+    Location,
+    LocationType,
+    Manufacturer,
+)
 from nautobot.extras.models import Role, SavedView, Status
 from nautobot.ipam.models import Namespace, VRF
 from nautobot.users.models import ObjectPermission, User
@@ -201,6 +212,38 @@ class CheckPrepareClonedFields(TestCase):
                 self.assertTrue(isinstance(query_params["description"], list))
                 self.assertTrue(len(query_params["description"]) == 1)
                 self.assertTrue(query_params["description"][0] == description)
+
+
+class GetAddAnotherURLTest(TestCase):
+    def make_request(self, path, route):
+        request = RequestFactory().post(path)
+        request.resolver_match = resolve(route)
+        return request
+
+    def test_path_is_that_of_the_resolved_route(self):
+        """The path names the route the request resolved to, whatever path the request itself carries."""
+        route = reverse("dcim:virtualchassis_add_member", kwargs={"pk": uuid.uuid4()})
+        request = self.make_request("//evil.example.com/", route)
+        self.assertEqual(get_add_another_url(request), route)
+
+    def test_query_string_is_kept(self):
+        route = reverse("dcim:consoleport_add")
+        request = self.make_request(f"{route}?device=1234&return_url=/foo/", route)
+        self.assertEqual(get_add_another_url(request), f"{route}?device=1234&return_url=%2Ffoo%2F")
+
+    def test_clone_fields_apply_over_query_string(self):
+        route = reverse("dcim:locationtype_add")
+        request = self.make_request(f"{route}?nestable=&name=First&return_url=/foo/", route)
+        instance = LocationType.objects.create(name="Add Another Location Type", nestable=True)
+
+        url = get_add_another_url(request, instance)
+
+        path, query = url.split("?")
+        self.assertEqual(path, route)
+        self.assertEqual(
+            urllib.parse.parse_qs(query, keep_blank_values=True),
+            {"nestable": ["True"], "name": ["First"], "return_url": ["/foo/"]},
+        )
 
 
 class SavedViewsForUserTestCase(TestCase):

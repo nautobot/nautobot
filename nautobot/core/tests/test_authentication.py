@@ -21,6 +21,7 @@ from nautobot.core.authentication import assign_permissions_to_user
 from nautobot.core.models.querysets import (
     _is_natural_key_lookup,
     get_related_paths,
+    LookupNotPermitted,
     restrict_queryset,
     restrict_related_lookups,
 )
@@ -1022,6 +1023,19 @@ class RelatedLookupRulesTestCase(TestCase):
         ):
             with self.subTest(model=model, lookup=lookup_):
                 self.assertEqual(get_related_paths(model, lookup_), related_paths)
+
+    def test_lookup_naming_no_field_is_rejected(self):
+        """A lookup segment that is not a field of the model it is applied to is rejected, naming that segment."""
+        for lookup_, segment in (
+            ("no_such_field", "no_such_field"),
+            ("rack_group__no_such_field", "no_such_field"),
+        ):
+            with self.subTest(lookup=lookup_):
+                with self.assertRaises(LookupNotPermitted) as cm:
+                    get_related_paths(Rack, lookup_)
+                self.assertEqual(
+                    cm.exception.args[0], f'"{lookup_}" is not a permitted lookup: "{segment}" is not a field'
+                )
 
     def test_natural_key_of_any_depth(self):
         """A natural key through a tree names as many ancestors as the tree is deep, however deep that is."""

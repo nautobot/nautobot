@@ -2256,6 +2256,32 @@ class ContactTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         self.assertEqual(contact_association.role.pk, self.form_data["role"])
         self.assertEqual(contact_association.status.pk, self.form_data["status"])
 
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_create_new_contact_add_another(self):
+        """With `_addanother`, creating and assigning a contact redirects back to the form, keeping the query string
+        that identifies the object to assign the next contact to."""
+        self.add_permissions("extras.add_contact", "extras.add_contactassociation")
+        circuit = Circuit.objects.first()
+        circuit_type = ContentType.objects.get_for_model(Circuit)
+        url = (
+            f"{reverse('extras:object_contact_add')}"
+            f"?associated_object_type={circuit_type.pk}&associated_object_id={circuit.pk}"
+        )
+        data = {
+            **self.form_data,
+            "associated_object_type": circuit_type.pk,
+            "associated_object_id": circuit.pk,
+            "role": Role.objects.get_for_model(ContactAssociation).first().pk,
+            "status": Status.objects.get_for_model(ContactAssociation).first().pk,
+            "_addanother": "",
+        }
+        response = self.client.post(url, data=post_data(data))
+        self.assertHttpStatus(response, 302)
+        self.assertEqual(response.url, url)
+        self.assertTrue(
+            ContactAssociation.objects.filter(contact__name="new contact", associated_object_id=circuit.pk).exists()
+        )
+
 
 class ContactAssociationTestCase(
     ViewTestCases.BulkDeleteObjectsViewTestCase,
