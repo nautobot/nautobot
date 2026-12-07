@@ -369,8 +369,10 @@ class PrefixQuerySet(LocationToLocationsQuerySetMixin, BaseNetworkQuerySet):
 
         try:
             shortest_prefix_length = int(shortest_prefix_length)
-        except ValueError:
-            raise ValidationError({"shortest_prefix_length": f"Invalid prefix_length: {shortest_prefix_length}."})
+        except ValueError as err:
+            raise ValidationError(
+                {"shortest_prefix_length": f"Invalid prefix_length: {shortest_prefix_length}."}
+            ) from err
 
         # Prepare the queryset filter
         lookup_kwargs = {
@@ -389,8 +391,8 @@ class PrefixQuerySet(LocationToLocationsQuerySetMixin, BaseNetworkQuerySet):
         # If we've got any matches, the first one is our closest parent.
         try:
             return possible_ancestors[0]
-        except IndexError:
-            raise self.model.DoesNotExist(f"Could not determine parent Prefix for {cidr}")
+        except IndexError as err:
+            raise self.model.DoesNotExist(f"Could not determine parent Prefix for {cidr}") from err
 
 
 class IPAddressQuerySet(BaseNetworkQuerySet):
@@ -515,6 +517,33 @@ class IPAddressQuerySet(BaseNetworkQuerySet):
             q |= Q(pk__in=pk_values)
 
         return super().filter(q)
+
+
+class IPAddressRangeQuerySet(RestrictedQuerySet):
+    """Queryset for `IPAddressRange` objects."""
+
+    @staticmethod
+    def _address_kwargs_to_host_kwargs(kwargs, start_address, end_address):
+        """Translate the `start_address`/`end_address` model properties to the `start_host`/`end_host` fields."""
+        hosts = {}
+        # `is not None`, not truthiness: netaddr treats 0.0.0.0 and :: as false
+        if start_address is not None:
+            hosts["start_host"] = netaddr.IPAddress(str(start_address))
+        if end_address is not None:
+            hosts["end_host"] = netaddr.IPAddress(str(end_address))
+        return merge_dicts_without_collision(kwargs, hosts)
+
+    def filter(self, *args, start_address=None, end_address=None, **kwargs):
+        """
+        Provide a convenience for `.filter(start_address=<address>, end_address=<address>)`
+        """
+        return super().filter(*args, **self._address_kwargs_to_host_kwargs(kwargs, start_address, end_address))
+
+    def exclude(self, *args, start_address=None, end_address=None, **kwargs):
+        """
+        Provide a convenience for `.exclude(start_address=<address>, end_address=<address>)`
+        """
+        return super().exclude(*args, **self._address_kwargs_to_host_kwargs(kwargs, start_address, end_address))
 
 
 class VLANQuerySet(LocationToLocationsQuerySetMixin, RestrictedQuerySet):

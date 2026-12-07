@@ -387,6 +387,8 @@ nav:
               - "user-guide/administration/configuration/index.md"
               - Settings: "user-guide/administration/configuration/settings.md"
               - Redis: "user-guide/administration/configuration/redis.md"
+              - Rate Limiting: "user-guide/administration/configuration/rate-limiting.md"
+              - Request Performance Measurements: "user-guide/administration/configuration/request-performance-measurements.md"
               - Time Zones: "user-guide/administration/configuration/time-zones.md"
               - External Authentication:
                   - LDAP: "user-guide/administration/configuration/authentication/ldap.md"
@@ -424,6 +426,7 @@ nav:
               - The Search Bar: "user-guide/feature-guides/getting-started/search-bar.md"
               - Homepage Panels: "user-guide/feature-guides/getting-started/homepage-panels.md"
           - Breakout Cables: "user-guide/feature-guides/breakout-cables.md"
+          - Conditions: "user-guide/feature-guides/conditions.md"
           - Data Compliance: "user-guide/feature-guides/data-compliance.md"
           - Contacts and Teams: "user-guide/feature-guides/contacts-and-teams.md"
           - Custom Fields:
@@ -431,6 +434,7 @@ nav:
               - Custom Fields Cleanup: "user-guide/feature-guides/custom-fields-behavior.md"
           - Git as a Data Source: "user-guide/feature-guides/git-data-source.md"
           - GraphQL: "user-guide/feature-guides/graphql.md"
+          - Importing and Exporting Objects: "user-guide/feature-guides/import-and-export.md"
           - IP Address Merge Tool: "user-guide/feature-guides/ip-address-merge-tool.md"
           - Load Balancers: "user-guide/feature-guides/load-balancers.md"
           - Relationships: "user-guide/feature-guides/relationships.md"
@@ -570,6 +574,7 @@ nav:
       - Platform Functionality:
           - Approval Workflows: "user-guide/platform-functionality/approval-workflow.md"
           - Change Logging: "user-guide/platform-functionality/change-logging.md"
+          - Change Log and Job Result Archiving: "user-guide/platform-functionality/log-archival.md"
           - Computed Fields: "user-guide/platform-functionality/computedfield.md"
           - Custom Fields: "user-guide/platform-functionality/customfield.md"
           - Custom Links: "user-guide/platform-functionality/customlink.md"
@@ -614,9 +619,11 @@ nav:
           - Template Filters: "user-guide/platform-functionality/template-filters.md"
           - User Interface:
               - Configurable Columns: "user-guide/platform-functionality/user-interface/configurablecolumns.md"
+              - Favorites: "user-guide/platform-functionality/user-interface/favorites.md"
               - Saved Views: "user-guide/platform-functionality/user-interface/savedview.md"
               - Search: "user-guide/platform-functionality/user-interface/search.md"
               - Searchable Fields: "user-guide/platform-functionality/user-interface/searchable-fields.md"
+              - Table Sticky Headers: "user-guide/platform-functionality/user-interface/table-sticky-headers.md"
           - Users:
               - Groups: "user-guide/platform-functionality/users/groups.md"
               - Object Permission: "user-guide/platform-functionality/users/objectpermission.md"
@@ -682,6 +689,7 @@ nav:
               - Links in the Installed Apps View: "development/apps/api/configuration-view.md"
               - Navigation: "development/apps/api/ui-extensions/navigation.md"
               - Object Detail & List Views: "development/apps/api/ui-extensions/object-views.md"
+              - User Facing Messages: "development/apps/api/ui-extensions/user-facing-messages.md"
           - Testing: "development/apps/api/testing.md"
           - Code Reference:
               - nautobot.apps: "code-reference/nautobot/apps/__init__.md"
@@ -759,11 +767,14 @@ nav:
           - Sensitive Model Fields: "development/core/sensitive-fields.md"
           - Style Guide: "development/core/style-guide.md"
           - Testing: "development/core/testing.md"
+          - Playwright Testing: "development/core/playwright-testing.md"
+          - Writing Playwright Tests: "development/core/playwright-writing-tests.md"
           - User Preferences: "development/core/user-preferences.md"
           - UI Component Framework: "development/core/ui-component-framework.md"
           - Release Checklist: "development/core/release-checklist.md"
   - Release Notes:
       - "release-notes/index.md"
+      - Version 3.3: "release-notes/version-3.3.md"
       - Version 3.2: "release-notes/version-3.2.md"
       - Version 3.1: "release-notes/version-3.1.md"
       - Version 3.0: "release-notes/version-3.0.md"

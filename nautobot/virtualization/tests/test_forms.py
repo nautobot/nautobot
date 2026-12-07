@@ -1,3 +1,4 @@
+from constance.test import override_config
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
 
@@ -51,7 +52,7 @@ class VirtualMachineFormTestCase(TestCase):
         virtual_machine = self._virtual_machine_with_interface_ips("VM with IPs", 2)
         form = VirtualMachineForm(instance=virtual_machine)
         ipv4_choices = form.fields["primary_ip4"].choices
-        self.assertEqual(ipv4_choices[0], (None, "---------"))
+        self.assertEqual(ipv4_choices[0], (None, "—"))
         self.assertEqual(ipv4_choices[1][0], "Interface IPs")
         self.assertCountEqual([label for _, label in ipv4_choices[1][1]], ["10.0.0.1/16 (eth1)", "10.0.0.2/16 (eth2)"])
         self.assertEqual(ipv4_choices[2][0], "NAT IPs")
@@ -61,3 +62,28 @@ class VirtualMachineFormTestCase(TestCase):
             [label for _, label in ipv6_choices[1][1]], ["2001:db8::1/64 (eth1)", "2001:db8::2/64 (eth2)"]
         )
         self.assertEqual(ipv6_choices[2], ("NAT IPs", []))
+
+    @override_config(PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT=False)
+    def test_create_virtual_machine_with_unassigned_primary_ip(self):
+        namespace = Namespace.objects.create(name="Primary IP Test Namespace")
+        Prefix.objects.create(
+            prefix="198.51.100.0/24", namespace=namespace, status=Status.objects.get_for_model(Prefix).first()
+        )
+        ip = IPAddress.objects.create(
+            address="198.51.100.1/24", namespace=namespace, status=Status.objects.get_for_model(IPAddress).first()
+        )
+        cluster = Cluster.objects.create(
+            name="Primary IP Test Cluster", cluster_type=ClusterType.objects.create(name="Primary IP Test Type")
+        )
+        form = VirtualMachineForm(
+            data={
+                "name": "Primary IP Test VM",
+                "status": Status.objects.get_for_model(VirtualMachine).first().pk,
+                "cluster": cluster.pk,
+                "unassigned_primary_ip4": ip.pk,
+            }
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        virtual_machine = form.save()
+        virtual_machine.refresh_from_db()
+        self.assertEqual(virtual_machine.primary_ip4, ip)

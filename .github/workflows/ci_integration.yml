@@ -9,6 +9,9 @@ on:  # yamllint disable
       - "next"
   workflow_call:
   workflow_dispatch:
+permissions:
+  contents: "read"
+  packages: "read"
 
 jobs:
   security-tooling:
@@ -91,11 +94,7 @@ jobs:
             exit 1
           fi
   tests-postgres:
-    # Sticking with Python 3.13 rather than 3.14 here for now, because Django 5.2's test runner doesn't
-    # support parallel execution under 3.14's default multiprocessing start method. Relevant references:
-    # https://docs.python.org/3/library/multiprocessing.html#multiprocessing-start-methods
-    # https://code.djangoproject.com/ticket/36531
-    name: "Unit tests (PostgreSQL and Python 3.13)"
+    name: "Unit tests (PostgreSQL and Python 3.14)"
     runs-on: "ubuntu-24.04"
     env:
       INVOKE_NAUTOBOT_LOCAL: "True"
@@ -123,13 +122,9 @@ jobs:
         with:
           poetry-install-options: "--extras=remote_storage"
           poetry-version: "2.1.4"
-          # Sticking with Python 3.13 rather than 3.14 here for now, because Django 5.2's test runner doesn't
-          # support parallel execution under 3.14's default multiprocessing start method. Relevant references:
-          # https://docs.python.org/3/library/multiprocessing.html#multiprocessing-start-methods
-          # https://code.djangoproject.com/ticket/36531
-          python-version: "3.13"
+          python-version: "3.14"
       - name: "Run unittest"
-        run: "poetry run invoke tests --failfast --no-keepdb --no-cache-test-fixtures --parallel"
+        run: "poetry run invoke tests --failfast --no-keepdb --no-cache-test-fixtures --no-color --parallel"
   tests-mysql:
     name: "Unit tests (MySQL and Python 3.11)"
     runs-on: "ubuntu-24.04"
@@ -165,7 +160,7 @@ jobs:
           poetry-version: "2.1.4"
           python-version: "3.11"
       - name: "Run unittest"
-        run: "poetry run invoke tests --failfast --no-keepdb --no-cache-test-fixtures --parallel"
+        run: "poetry run invoke tests --failfast --no-keepdb --no-cache-test-fixtures --no-color --parallel"
   migration-tests-mysql:
     name: "Run migrations against test dataset (MySQL and Python 3.11)"
     runs-on: "ubuntu-24.04"
@@ -241,7 +236,7 @@ jobs:
       NAUTOBOT_SELENIUM_URL: "http://localhost:4444/wd/hub"
     services:
       postgres:
-        image: "postgres:14-alpine"
+        image: "postgres:18-alpine"
         env:
           POSTGRES_USER: "nautobot"
           POSTGRES_PASSWORD: "decinablesprewad"
@@ -264,14 +259,10 @@ jobs:
         with:
           poetry-install-options: ""  # override default "--only dev"
           poetry-version: "2.1.4"
-          # Sticking with Python 3.13 rather than 3.14 here for now, because Django 5.2's test runner doesn't
-          # support parallel execution under 3.14's default multiprocessing start method. Relevant references:
-          # https://docs.python.org/3/library/multiprocessing.html#multiprocessing-start-methods
-          # https://code.djangoproject.com/ticket/36531
-          python-version: "3.13"
+          python-version: "3.14"
       - name: "Run Integration Tests"
         # If NAUTOBOT_SELENIUM_HOST is set to 'localhost' or '127.0.0.1' the connection does not work
-        run: "NAUTOBOT_SELENIUM_HOST=`hostname -f` poetry run invoke tests --tag integration --no-keepdb"
+        run: "NAUTOBOT_SELENIUM_HOST=`hostname -f` poetry run invoke tests --tag integration --no-keepdb --no-color"
   container-build:
     name: "Build Container Images (GHCR Only)"
     if: |

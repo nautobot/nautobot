@@ -6,6 +6,7 @@ import logging
 import re
 from typing import Literal
 from urllib.parse import parse_qs, quote_plus
+import uuid
 
 from django import template
 from django.apps import apps
@@ -173,7 +174,7 @@ def linebreaksbr_exclude_pre(value, autoescape=True):
         value = escape(value)
     # re.split() with a capturing group puts the `<pre>` blocks at the odd indices
     parts = re.split(r"(<pre\b.*?</pre>)", value, flags=re.DOTALL | re.IGNORECASE)
-    return mark_safe(  # noqa: S308  # suspicious-mark-safe-usage, value was escaped above unless already safe
+    return mark_safe(  # ruff: ignore[suspicious-mark-safe-usage]  # value was escaped above unless already safe
         "".join(part if index % 2 else part.replace("\n", "<br>") for index, part in enumerate(parts))
     )
 
@@ -199,7 +200,7 @@ def add_html_id(element_str, id_str):
     match = re.match(r"^(.*?<\w+) ?(.*)$", element_str, flags=re.DOTALL)
     if not match:
         return element_str
-    return mark_safe(match.group(1) + format_html(' id="{}" ', id_str) + match.group(2))  # noqa: S308  # suspicious-mark-safe-usage
+    return mark_safe(match.group(1) + format_html(' id="{}" ', id_str) + match.group(2))  # ruff: ignore[suspicious-mark-safe-usage]
 
 
 @library.filter()
@@ -255,7 +256,7 @@ def render_markdown(value):
     # Sanitize rendered HTML
     html = nautobot_logging.clean_html(html)
 
-    return mark_safe(html)  # noqa: S308  # suspicious-mark-safe-usage, OK here since we sanitized the string earlier
+    return mark_safe(html)  # ruff: ignore[suspicious-mark-safe-usage]  # OK here since we sanitized the string earlier
 
 
 @library.filter()
@@ -458,6 +459,39 @@ def bettertitle(value):
         "IP Address"
     """
     return " ".join([w[0].upper() + w[1:] for w in value.split()])
+
+
+@library.filter()
+@register.filter()
+def humanize_duration(value):
+    """
+    Humanize a `datetime.timedelta` at a readable granularity. Examples:
+
+        timedelta(milliseconds=340) => "<1s"
+        timedelta(seconds=9) => "9s"
+        timedelta(seconds=192) => "3m 12s"
+        timedelta(seconds=31300) => "8h 41m"
+        timedelta(days=1, seconds=10800) => "1d 3h"
+    """
+    if value is None:
+        return ""
+
+    total_seconds = int(value.total_seconds())
+    if total_seconds < 1:
+        return "<1s"
+    if total_seconds < 60:
+        return f"{total_seconds}s"
+
+    minutes, seconds = divmod(total_seconds, 60)
+    if minutes < 60:
+        return f"{minutes}m {seconds}s"
+
+    hours, minutes = divmod(minutes, 60)
+    if hours < 24:
+        return f"{hours}h {minutes}m"
+
+    days, hours = divmod(hours, 24)
+    return f"{days}d {hours}h"
 
 
 @library.filter()
@@ -1388,6 +1422,91 @@ def advanced_filter_indicator(basic_filter_form, filter_params):
     return {"is_visible": is_visible}
 
 
+@register.inclusion_tag("utilities/templatetags/toast.html")
+def toast(
+    content,
+    autohide=None,
+    buttons=None,
+    delay=5000,
+    dismissible=True,
+    html_id=None,
+    icon=None,
+    status=None,
+    title="",
+):
+    """Render a toast notification.
+
+    It is recommended to append toasts to the `#toast-messages` container, which is how the notifications created
+    using the Django messages framework behave. This toast container is out-of-the-box marked as the page's live
+    region, and automatically shows and dismisses toasts via `messages.js` frontend scripting.
+
+    All markup-bearing arguments (`buttons`, `content`, `icon`, `title`) are rendered with Django autoescaping, so
+    plain strings are escaped and only `SafeString` values are treated as HTML. Preferably, build them with
+    `format_html` in Python.
+
+    Args:
+        content (str): Toast body. Escaped unless it is a `SafeString`.
+        autohide (Optional[bool]): Whether the toast dismisses itself after `delay`. Defaults to `True`, except
+            when `buttons` are given, so toasts requiring a response are not dismissed before they can be acted on.
+        buttons (Optional[str]): Markup for the toast footer, typically call-to-action buttons. Escaped unless it
+            is a `SafeString`.
+        delay (int): Milliseconds before an autohiding toast dismisses itself. Defaults to `5000`.
+        dismissible (bool): Whether to render a close button. Defaults to `True`.
+        html_id (Optional[str]): HTML `id` of the toast. Generated if not given.
+        icon (Optional[str]): Markup for the toast header icon. Escaped unless it is a `SafeString`.
+            Defaults to an icon derived from `status`.
+        status (Optional[str]): Contextual status: one of `danger`, `info`, `primary`, `secondary`, `success`,
+            or `warning`. Selects both the toast styling and the default `icon`.
+        title (str): Toast header text. Escaped unless it is a `SafeString`.
+
+    Returns:
+        (dict): Template context for `utilities/templatetags/toast.html`.
+
+    Example:
+        {% toast content="Device created." status="success" title="Success" %}
+    """
+    if autohide is None:
+        autohide = not buttons
+
+    if not html_id:
+        html_id = f"toast_{uuid.uuid4()}"
+
+    if not icon:
+        if status == "primary":
+            icon = format_html(
+                """
+                    <img
+                        aria-hidden="true"
+                        alt=""
+                        class="flex-grow-0 flex-shrink-0 my-n2"
+                        src="{}"
+                        style="width: 1.25rem;"
+                    >
+                """,
+                static("img/nautobot_chevron.svg"),
+            )
+        else:
+            mdi = {
+                "danger": "mdi-alert-circle-outline",
+                "info": "mdi-information-outline",
+                "success": "mdi-check-circle-outline",
+                "warning": "mdi-alert-outline",
+            }.get(status, "mdi-lightbulb-on-outline")
+            icon = format_html('<span aria-hidden="true" class="mdi {}"></span>', mdi)
+
+    return {
+        "autohide": autohide,
+        "buttons": buttons,
+        "content": content,
+        "delay": delay,
+        "dismissible": dismissible,
+        "html_id": html_id,
+        "icon": icon,
+        "status": status,
+        "title": title,
+    }
+
+
 @register.simple_tag
 def custom_branding_or_static(branding_asset, static_asset=None):
     """
@@ -1457,7 +1576,7 @@ def tree_hierarchy_ui_representation(tree_depth, hide_hierarchy_ui, base_depth=0
     if isinstance(base_depth, int):  # may be an empty string
         tree_depth = tree_depth[base_depth:]
     ui_representation = " ".join(['<i class="mdi mdi-circle-small"></i>' for _ in tree_depth])
-    return mark_safe(ui_representation)  # noqa: S308 # suspicious-mark-safe-usage, OK here since its just the `i` tag
+    return mark_safe(ui_representation)  # ruff: ignore[suspicious-mark-safe-usage]  # OK here since its just the `i` tag
 
 
 @library.filter()
@@ -1612,8 +1731,8 @@ def render_echart(chart, chart_config, chart_container_id, chart_width="100%", c
 def do_captureas(parser, token):
     try:
         _, args = token.contents.split(None, 1)
-    except ValueError:
-        raise template.TemplateSyntaxError("'captureas' node requires a variable name.")
+    except ValueError as err:
+        raise template.TemplateSyntaxError("'captureas' node requires a variable name.") from err
     nodelist = parser.parse(("endcaptureas",))
     parser.delete_first_token()
     return CaptureasNode(nodelist, args)
@@ -1627,5 +1746,5 @@ class CaptureasNode(template.Node):
     def render(self, context):
         output = self.nodelist.render(context)
         output = output.strip()
-        context[self.varname] = mark_safe(output)  # noqa: S308  # we already rendered it, so it's 'safe' now?
+        context[self.varname] = mark_safe(output)  # ruff: ignore[suspicious-mark-safe-usage]  # we already rendered it, so it's 'safe' now?
         return ""
