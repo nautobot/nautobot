@@ -383,8 +383,8 @@ class ApprovalWorkflowStageViewSet(NautobotModelViewSet):
     filterset_class = filters.ApprovalWorkflowStageFilterSet
 
     def _validate_stage(self, stage):
-        """Checks if a workflow has an active stage."""
-        return stage.state == ApprovalWorkflowStateChoices.PENDING
+        """Checks that the stage is the workflow's current pending stage, so stages are decided in sequence order."""
+        return stage.is_active_stage
 
     def _has_change_permission(self, user, workflow):
         """Checks whether the user has 'change' permission on the model under review."""
