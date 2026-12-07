@@ -683,6 +683,41 @@ class ApprovalWorkflowStageTest(
                 self.assertEqual(scheduled_job.decision_date, approval_workflow.decision_date)
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_approve_or_deny_later_stage_before_earlier_stage_is_decided(self):
+        approval_workflow = self.approval_workflows[0]
+        approval_workflow_stage_1 = self.approval_workflow_stages[0]
+        approval_workflow_stage_definition_2 = ApprovalWorkflowStageDefinition.objects.create(
+            approval_workflow_definition=approval_workflow.approval_workflow_definition,
+            sequence=200,
+            name="Approval Workflow Stage Definition 2",
+            min_approvers=1,
+            denial_message="Stage 2 Denial Message",
+            approver_group=self.approver_group_1,
+        )
+        approval_workflow_stage_2 = ApprovalWorkflowStage.objects.create(
+            approval_workflow=approval_workflow,
+            approval_workflow_stage_definition=approval_workflow_stage_definition_2,
+            state=ApprovalWorkflowStateChoices.PENDING,
+        )
+        self.add_permissions("extras.change_approvalworkflowstage", "extras.change_scheduledjob")
+        self.user.groups.add(self.approver_group_1)
+
+        for action in ("approve", "deny"):
+            with self.subTest(action=action):
+                url = reverse(f"extras-api:approvalworkflowstage-{action}", kwargs={"pk": approval_workflow_stage_2.pk})
+                response = self.client.post(url, **self.header)
+                self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+                self.assertEqual(response.data["detail"], "Approval workflow stage is not active.")
+
+        approval_workflow_stage_2.refresh_from_db()
+        self.assertEqual(approval_workflow_stage_2.approval_workflow_stage_responses.count(), 0)
+        self.assertEqual(approval_workflow_stage_2.state, ApprovalWorkflowStateChoices.PENDING)
+        approval_workflow_stage_1.refresh_from_db()
+        self.assertEqual(approval_workflow_stage_1.state, ApprovalWorkflowStateChoices.PENDING)
+        approval_workflow.refresh_from_db()
+        self.assertEqual(approval_workflow.current_state, ApprovalWorkflowStateChoices.PENDING)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_deny_with_approval_workflow_stage_in_approval_workflow_with_one_stage(self):
         for case in self.approval_workflow_content_type_cases:
             content_type = case["content_type"]
