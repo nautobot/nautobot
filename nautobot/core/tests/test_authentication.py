@@ -1025,7 +1025,8 @@ class RelatedLookupRulesTestCase(TestCase):
                 self.assertEqual(get_related_paths(model, lookup_), related_paths)
 
     def test_lookup_naming_no_field_is_rejected(self):
-        """A lookup segment that is not a field of the model it is applied to is rejected, naming that segment."""
+        """A lookup segment that is not a field of the model it is applied to is rejected, and the error message
+        identifies that segment."""
         for lookup_, segment in (
             ("no_such_field", "no_such_field"),
             ("rack_group__no_such_field", "no_such_field"),

@@ -1805,8 +1805,8 @@ class ErrorPagesTestCase(TestCase):
 
     @override_settings(DEBUG=False)
     def test_500_api_response(self):
-        """A REST API request that fails with an unhandled exception gets a JSON 500 response that names the
-        exception type but not its message, whatever the exception's arguments."""
+        """A REST API request that fails with an unhandled exception gets a JSON 500 response that includes the
+        exception's type but not its message, whatever arguments the exception was raised with."""
         self.client.raise_request_exception = False
         for exception in (RuntimeError(), RuntimeError("internal detail"), OSError(2, "No such file")):
             with self.subTest(exception=repr(exception)):

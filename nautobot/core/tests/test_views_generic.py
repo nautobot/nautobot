@@ -84,7 +84,8 @@ class TestViewsGeneric(TestCase):
 class GenericViewAddAnotherRedirectTest(TestCase):
     """With `_addanother`, each generic create view redirects back to itself, keeping its query string.
 
-    No core route serves these generic views directly, so each is a subclass posted to as if at a route of its model.
+    No core route uses these generic views directly, so each test defines a subclass and posts to it as if it were
+    served at a route of its model.
     """
 
     def post(self, view, route, data):

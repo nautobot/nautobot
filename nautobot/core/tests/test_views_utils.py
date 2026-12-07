@@ -221,7 +221,7 @@ class GetAddAnotherURLTest(TestCase):
         return request
 
     def test_path_is_that_of_the_resolved_route(self):
-        """The path names the route the request resolved to, whatever path the request itself carries."""
+        """The returned path is that of the route the request resolved to, regardless of the path in the request."""
         route = reverse("dcim:virtualchassis_add_member", kwargs={"pk": uuid.uuid4()})
         request = self.make_request("//evil.example.com/", route)
         self.assertEqual(get_add_another_url(request), route)

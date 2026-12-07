@@ -373,8 +373,8 @@ def prepare_cloned_fields(instance):
 def get_add_another_url(request, obj=None):
     """Return the URL to redirect to after a "Create and Add Another" form submission: the current view again.
 
-    The path is rebuilt from the route that the request resolved to, rather than taken from the request, so it can
-    only name one of this server's own views. For that reason, the view must be served from a named URL pattern.
+    The path is rebuilt from the route that the request resolved to, rather than taken from the request, so the URL
+    can only point to one of this server's own views. For that reason, the view must be served from a named URL pattern.
     The request's query string is kept, so that whatever the form was opened with, such as a parent object to add
     components to or a `return_url`, applies to the next object too.
 

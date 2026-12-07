@@ -3045,8 +3045,8 @@ class ImportDocumentTests(SimpleTestCase):
                 self.assertIsNotNone(cm.exception.__cause__)
 
     def test_core_document__malformed_data(self):
-        """A document that fails to load other than by a syntax error raises a generic ParseError rather than
-        echoing the underlying exception."""
+        """A document that fails to load for a reason other than a syntax error raises a generic ParseError, rather
+        than repeating the message of the underlying exception."""
         for parser_class in (NautobotJSONImportParser, NautobotYAMLImportParser):
             with self.subTest(parser=parser_class.__name__):
                 with self.assertRaises(ParseError) as cm:

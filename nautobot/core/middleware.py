@@ -289,8 +289,9 @@ class ExceptionHandlingMiddleware:
                 )
                 return rest_api_server_error(request)
 
-            # The response doesn't include the exception's message, so log it with its traceback, as Django would
-            # for an exception it handled itself. This also keeps Django from logging the response again without one.
+            # The response doesn't include the exception's message, so log the exception with its traceback, as
+            # Django does when it handles an exception itself. Logging the response here also prevents Django from
+            # logging it a second time without the traceback.
             response = rest_api_server_error(request)
             log_response(
                 "Internal Server Error: %s", request.path, response=response, request=request, exception=exception

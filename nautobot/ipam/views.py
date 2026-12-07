@@ -1292,7 +1292,7 @@ class IPAddressUIViewSet(NautobotUIViewSet):
         table = None
 
         if request.method == "POST":
-            # On error, back to this form with the same interface and search
+            # If the assignment fails, redirect back to this form with the same interface and search query
             retry_url = f"{reverse('ipam:ipaddress_assign')}?{request.GET.urlencode()}"
             if pks := request.POST.getlist("pk"):
                 ip_addresses = IPAddress.objects.restrict(request.user, "view").filter(pk__in=pks)
