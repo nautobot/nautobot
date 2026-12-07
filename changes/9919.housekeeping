@@ -1,0 +1,1 @@
+Ported the Import Objects UI tests from Selenium to Playwright and added an `ImportObjectsPage` page object.
