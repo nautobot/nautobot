@@ -28,6 +28,7 @@ from graphql.execution import ExecutionResult
 from graphql.execution.middleware import MiddlewareManager
 from graphql.type.schema import GraphQLSchema
 from graphql.validation import validate
+import jinja2
 import redis.exceptions
 from rest_framework import routers, serializers as drf_serializers, status
 from rest_framework.exceptions import APIException, ParseError, PermissionDenied
@@ -1070,8 +1071,15 @@ class RenderJinjaView(NautobotAPIVersionMixin, GenericAPIView):
         context = data.validated_data["context"]
         try:
             rendered_template = render_jinja2(template_code, context)
+        except jinja2.TemplateError as exc:
+            # Syntax errors, undefined variables and sandbox violations describe the user's own template.
+            if exc.message:
+                raise RenderJinjaError(f"Failed to render Jinja template: {exc.message}") from exc
+            raise RenderJinjaError() from exc
         except Exception as exc:
-            raise RenderJinjaError(f"Failed to render Jinja template: {exc.args[0]}") from exc
+            # Anything else was raised by a filter or other code that the template called into.
+            logger.debug("Failed to render Jinja template", exc_info=True)
+            raise RenderJinjaError() from exc
         return Response(
             {
                 "rendered_template": rendered_template,

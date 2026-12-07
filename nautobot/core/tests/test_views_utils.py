@@ -245,6 +245,16 @@ class GetAddAnotherURLTest(TestCase):
             {"nestable": ["True"], "name": ["First"], "return_url": ["/foo/"]},
         )
 
+    def test_clone_fields_left_empty_are_removed_from_query_string(self):
+        route = reverse("dcim:locationtype_add")
+        parent = LocationType.objects.first()
+        request = self.make_request(f"{route}?nestable=True&parent={parent.pk}&return_url=/foo/", route)
+        instance = LocationType.objects.create(name="Add Another Location Type", nestable=False, parent=None)
+
+        url = get_add_another_url(request, instance)
+
+        self.assertEqual(url, f"{route}?return_url=%2Ffoo%2F")
+
 
 class SavedViewsForUserTestCase(TestCase):
     """

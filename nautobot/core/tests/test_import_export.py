@@ -3024,17 +3024,35 @@ class ImportDocumentTests(SimpleTestCase):
         with self.assertRaises(ParseError):
             ImportDocumentParserMixin.unwrap_document({"records": {"not": "a list"}})
 
-    def test_core_document__malformed_data(self):
-        """A document that fails to load raises a generic ParseError rather than echoing the underlying exception."""
-        for parser_class, content in (
-            (NautobotJSONImportParser, b'{"records": [{"name": '),
-            (NautobotYAMLImportParser, b"records: [{name: x\n"),
+    def test_core_document__syntax_error(self):
+        """A document with a syntax error raises a ParseError saying what the error is and where."""
+        for parser_class, content, message in (
+            (
+                NautobotJSONImportParser,
+                b'{"records": [{"name": ',
+                "Unable to parse the data as JSON: Expecting value at line 1, column 23",
+            ),
+            (
+                NautobotYAMLImportParser,
+                b"records: [{name: x\n",
+                "Unable to parse the data as YAML: expected ',' or '}', but got '<stream end>' at line 2, column 1",
+            ),
         ):
             with self.subTest(parser=parser_class.__name__):
                 with self.assertRaises(ParseError) as cm:
                     parser_class().parse(BytesIO(content), parser_context={"serializer_class": StatusSerializer})
-                self.assertEqual(str(cm.exception), "Unable to parse the data!")
+                self.assertEqual(str(cm.exception), message)
                 self.assertIsNotNone(cm.exception.__cause__)
+
+    def test_core_document__malformed_data(self):
+        """A document that fails to load other than by a syntax error raises a generic ParseError rather than
+        echoing the underlying exception."""
+        for parser_class in (NautobotJSONImportParser, NautobotYAMLImportParser):
+            with self.subTest(parser=parser_class.__name__):
+                with self.assertRaises(ParseError) as cm:
+                    parser_class().parse(BytesIO(b"\xff\xfe\n"), parser_context={"serializer_class": StatusSerializer})
+                self.assertEqual(str(cm.exception), "Unable to parse the data!")
+                self.assertIsInstance(cm.exception.__cause__, UnicodeDecodeError)
 
 
 class DetectImportFormatTests(SimpleTestCase):

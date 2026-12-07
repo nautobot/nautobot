@@ -608,6 +608,18 @@ class ImportDocumentParserMixin:
                 self.record_to_data(counter, record, serializer, strict=strict, custom_field_keys=custom_field_keys)
                 for counter, record in enumerate(records, start=1)
             ]
+        # Syntax errors describe the user's own file, so say what and where, built from the exception's attributes.
+        except json.JSONDecodeError as exc:
+            raise ParseError(
+                f"Unable to parse the data as JSON: {exc.msg} at line {exc.lineno}, column {exc.colno}"
+            ) from exc
+        except yaml.MarkedYAMLError as exc:
+            if exc.problem is None or exc.problem_mark is None:
+                raise ParseError("Unable to parse the data as YAML") from exc
+            raise ParseError(
+                f"Unable to parse the data as YAML: {exc.problem} "
+                f"at line {exc.problem_mark.line + 1}, column {exc.problem_mark.column + 1}"
+            ) from exc
         except MALFORMED_DATA_EXCEPTIONS as exc:
             raise ParseError("Unable to parse the data!") from exc
 

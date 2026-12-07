@@ -84,6 +84,10 @@
                     for (var iface of Object.keys(interfaces)) {
                         const neighbor = interfaces[iface][0];
                         const row = document.querySelector(`tr[data-interface-name="${CSS.escape(iface.split('.')[0])}"]`);
+                        if (row === null) {
+                // A neighbor reported on an interface that isn't in the table
+                            continue;
+                        }
 
             // Glean configured hostnames/interfaces from the DOM
                         const configured_device = getAttribute(row, 'td.configured_device', 'data');

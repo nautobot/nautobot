@@ -74,11 +74,14 @@ _MULTIPLE_OBJECTS_COUNT_PATTERN = re.compile(r"it returned (\d+|more than \d+)!$
 
 
 def _matched_count_from_exception(exc_str):
-    """Recover how many records matched from a `MultipleObjectsReturned`, without re-querying.
+    """Recover how many records matched from a `MultipleObjectsReturned` message, without re-querying.
 
     `QuerySet.get()` raises with "get() returned more than one {Model} -- it returned {count}!", where
     count is exact up to Django's `MAX_GET_RESULTS` limit and "more than 20" beyond it. Reading it off the
     exception saves a second COUNT query on an already-failing request.
+
+    Args:
+        exc_str (str): The message of the `MultipleObjectsReturned` exception, i.e. its first argument.
 
     Returns:
         str: The count phrase, or None if the message is not in Django's expected form (in which case
@@ -305,10 +308,12 @@ def get_view_name(view):
 def rest_api_server_error(request, *args, **kwargs):
     """
     Handle exceptions and return a useful error message for REST API requests.
+
+    The exception's own message is not included, as it may reveal internal details.
     """
-    type_, error, _traceback = sys.exc_info()
+    type_, _error, _traceback = sys.exc_info()
     data = {
-        "error": error.args[0],
+        "error": "Internal server error",
         "exception": type_.__name__,
         "nautobot_version": settings.VERSION,
         "python_version": platform.python_version(),

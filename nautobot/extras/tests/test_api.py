@@ -112,6 +112,7 @@ from nautobot.extras.models import (
     Webhook,
 )
 from nautobot.extras.models.jobs import JobButton, JobHook
+from nautobot.extras.registry import registry
 from nautobot.extras.tests.constants import BIG_GRAPHQL_DEVICE_QUERY
 from nautobot.extras.tests.test_relationships import RequiredRelationshipTestMixin
 from nautobot.extras.utils import TaggableClassesQuery
@@ -6503,6 +6504,17 @@ class SecretTest(APIViewTestCases.APIViewTestCase):
             self.assertHttpStatus(response, status.HTTP_200_OK)
             self.assertEqual(response.data["result"], False)
             self.assertIn("not found", response.data["message"])
+
+        with self.subTest("Secret check failed with an error the provider did not anticipate"):
+            provider = registry["secrets_providers"]["text-file"]
+            with mock.patch.object(provider, "get_value_for_secret", side_effect=RuntimeError("internal detail")):
+                response = self.client.get(
+                    reverse("extras-api:secret-check", kwargs={"pk": test_secret.pk}), **self.header
+                )
+            self.assertHttpStatus(response, status.HTTP_200_OK)
+            self.assertEqual(response.data["result"], False)
+            self.assertIn("RuntimeError raised while retrieving the secret value", response.data["message"])
+            self.assertNotIn("internal detail", response.data["message"])
 
 
 class SecretsGroupTest(APIViewTestCases.APIViewTestCase):

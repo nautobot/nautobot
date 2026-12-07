@@ -49,6 +49,18 @@ class MiddlewareTestCase(TestCase):
         # This is the assertion that is actually testing our behaviour
         signal.send.assert_called()
 
+    @override_settings(DEBUG=False)
+    def test_exception_handling_middleware_without_structlog(self):
+        """Without django_structlog, an API view 500 is logged once, with its traceback, to `django.request`."""
+        self.assertNotIn(django_structlog_middleware, settings.MIDDLEWARE)
+        with self.assertLogs("django.request", level="ERROR") as logs:
+            result = self.client.get("/api/plugins/example-app/error/")
+        self.assertEqual(result.status_code, 500)
+        self.assertEqual(len(logs.records), 1)
+        self.assertEqual(logs.records[0].getMessage(), "Internal Server Error: /api/plugins/example-app/error/")
+        self.assertIsNotNone(logs.records[0].exc_info)
+        self.assertEqual(str(logs.records[0].exc_info[1]), "Oh no!")
+
 
 class HtmxLoginRedirectMiddlewareTestCase(TestCase):
     def setUp(self):

@@ -2,7 +2,7 @@ import csv
 from io import BytesIO, StringIO
 import json
 import os
-from unittest import skip
+from unittest import mock, skip
 import uuid
 
 from constance import config
@@ -1606,7 +1606,21 @@ class RenderJinjaViewTest(testing.APITestCase):
             **self.header,
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(response.data["detail"], "Failed to render Jinja template: SECRET_KEY")
+        self.assertEqual(response.data["detail"], "Failed to render Jinja template.")
+
+    def test_render_jinja_template_failure_outside_jinja(self):
+        """An exception raised by code the template calls into is reported generically, whatever its arguments."""
+        for exception in (RuntimeError(), RuntimeError("internal detail"), OSError(2, "No such file")):
+            with self.subTest(exception=repr(exception)):
+                with mock.patch("nautobot.core.api.views.render_jinja2", side_effect=exception):
+                    response = self.client.post(
+                        reverse("core-api:render_jinja_template"),
+                        {"template_code": "{{ foo }}", "context": {}},
+                        format="json",
+                        **self.header,
+                    )
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertEqual(response.data["detail"], "Failed to render Jinja template.")
 
     def test_render_jinja_template_failures(self):
         """

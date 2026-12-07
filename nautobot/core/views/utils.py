@@ -374,21 +374,29 @@ def get_add_another_url(request, obj=None):
     """Return the URL to redirect to after a "Create and Add Another" form submission: the current view again.
 
     The path is rebuilt from the route that the request resolved to, rather than taken from the request, so it can
-    only name one of this server's own views. The request's query string is kept, so that whatever the form was
-    opened with, such as a parent object to add components to or a `return_url`, applies to the next object too.
+    only name one of this server's own views. For that reason, the view must be served from a named URL pattern.
+    The request's query string is kept, so that whatever the form was opened with, such as a parent object to add
+    components to or a `return_url`, applies to the next object too.
 
     Args:
         request (HttpRequest): The form submission.
-        obj (Model): The object just created. If it has `clone_fields`, their values are applied over the query
-            string, to pre-populate the next form.
+        obj (Model): The object just created. If it has `clone_fields`, their values replace any values for those
+            fields in the query string, to pre-populate the next form. A field the new object left empty is removed
+            from the query string, rather than keeping the value the form was opened with.
 
     Returns:
         (str): The URL path and query string.
+
+    Raises:
+        NoReverseMatch: if the view is served from a URL pattern that has no name.
     """
     match = request.resolver_match
     url = reverse(match.view_name, args=match.args, kwargs=match.kwargs)
     params = request.GET.copy()
     if obj is not None and hasattr(obj, "clone_fields"):
+        # `prepare_cloned_fields` omits empty values, so clear every field it may set before applying its output.
+        for key in [*obj.clone_fields, *(["tags"] if is_taggable(obj) else [])]:
+            params.pop(key, None)
         cloned = QueryDict(prepare_cloned_fields(obj))
         for key in cloned:
             params.setlist(key, cloned.getlist(key))

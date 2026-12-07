@@ -1803,6 +1803,21 @@ class ErrorPagesTestCase(TestCase):
         self.assertNotContains(response, "Network to Code", status_code=500)
         self.assertBodyContains(response, "Hello world!", status_code=500)
 
+    @override_settings(DEBUG=False)
+    def test_500_api_response(self):
+        """A REST API request that fails with an unhandled exception gets a JSON 500 response that names the
+        exception type but not its message, whatever the exception's arguments."""
+        self.client.raise_request_exception = False
+        for exception in (RuntimeError(), RuntimeError("internal detail"), OSError(2, "No such file")):
+            with self.subTest(exception=repr(exception)):
+                with mock.patch("nautobot.core.api.views.APIRootView.get", side_effect=exception):
+                    response = self.client.get(reverse("api-root"))
+                self.assertHttpStatus(response, 500)
+                data = response.json()
+                self.assertEqual(data["error"], "Internal server error")
+                self.assertEqual(data["exception"], type(exception).__name__)
+                self.assertNotIn("internal detail", response.content.decode())
+
 
 class DBFileStorageViewTestCase(TestCase):
     """Test authentication/permission enforcement for django_db_file_storage views."""

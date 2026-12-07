@@ -20,6 +20,7 @@ from django.utils import timezone
 from django.utils.cache import patch_vary_headers
 from django.utils.deprecation import MiddlewareMixin
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.log import log_response
 from django_structlog.middlewares import RequestMiddleware
 from django_structlog.signals import bind_extra_request_failed_metadata
 from opentelemetry import trace
@@ -286,7 +287,15 @@ class ExceptionHandlingMiddleware:
                     "request_failed",
                     **log_kwargs,
                 )
-            return rest_api_server_error(request)
+                return rest_api_server_error(request)
+
+            # The response doesn't include the exception's message, so log it with its traceback, as Django would
+            # for an exception it handled itself. This also keeps Django from logging the response again without one.
+            response = rest_api_server_error(request)
+            log_response(
+                "Internal Server Error: %s", request.path, response=response, request=request, exception=exception
+            )
+            return response
 
         # Determine the type of exception. If it's a common issue, return a custom error page with instructions.
         custom_template = None
