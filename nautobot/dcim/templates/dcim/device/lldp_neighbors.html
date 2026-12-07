@@ -83,8 +83,7 @@
                     const interfaces = data["get_lldp_neighbors_detail"];
                     for (var iface of Object.keys(interfaces)) {
                         const neighbor = interfaces[iface][0];
-                        const row = document.querySelector('*[data-interface-name="'+ iface.split(".")[0].replace(/([\/:])/g, "\\$1") + '"]');
-            // var row = $('*[data-interface-name="' + iface.split(".")[0].replace(/([\/:])/g, "\\$1") + '"]');
+                        const row = document.querySelector(`tr[data-interface-name="${CSS.escape(iface.split('.')[0])}"]`);
 
             // Glean configured hostnames/interfaces from the DOM
                         const configured_device = getAttribute(row, 'td.configured_device', 'data');
