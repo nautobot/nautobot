@@ -85,6 +85,10 @@ As in every Nautobot minor release, 3.3.0 includes updates to many of Nautobot's
 <!-- pyml disable-num-lines 2 blanks-around-headers -->
 <!-- towncrier release notes start -->
 
+## v3.3.0 (2027-12-07)
+
+No significant changes.
+
 ## v3.3.0b2 (2026-12-04)
 
 ### Added in v3.3.0b2
