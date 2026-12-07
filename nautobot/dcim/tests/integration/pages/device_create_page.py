@@ -1,12 +1,13 @@
-"""Page object for the Device create form (/dcim/devices/add/)."""
+"""Page object for the Device add and edit forms."""
 
-from nautobot.playwright.object_form_page import ObjectFormPage
+from nautobot.dcim.tests.integration.pages.software_image_summary_form_page import SoftwareImageSummaryFormPage
 
 
-class DeviceCreatePage(ObjectFormPage):
-    """The Device create form."""
+class DeviceCreatePage(SoftwareImageSummaryFormPage):
+    """The Device add and edit forms."""
 
     ADD_PATH = "/dcim/devices/add/"
+    EDIT_PATH = "/dcim/devices/{pk}/edit/"
 
     def fill_required_fields(self, name, location, device_type, role, status):
         """Fill the name and pick the required related records, given as API records."""
