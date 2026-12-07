@@ -21,10 +21,8 @@ class ApiDocsPage(BasePage):
     # has a "Code" cell with the same class, so look only in the table body.
     _RESPONSE_STATUS = ".live-responses-table tbody .response-col_status"
     # The full API schema is large and took about 25 seconds to load on a local next stack.
-    # A passing run does not wait the full timeout.
     _SCHEMA_LOAD_TIMEOUT = 60_000
-    # Swagger UI can take longer than the default 5 seconds to show the response after Execute,
-    # even when the API answers quickly. The Selenium test waited 20 seconds here.
+    # In CI, Swagger UI took longer than the default 5 seconds to show the response after Execute.
     _RESPONSE_TIMEOUT = 30_000
 
     def navigate(self):

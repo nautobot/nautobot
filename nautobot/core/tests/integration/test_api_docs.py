@@ -5,12 +5,12 @@ import pytest
 from nautobot.core.tests.integration.pages.api_docs_page import ApiDocsPage
 
 
-class ApiDocsTestCase:
-    """Sending a request to an endpoint from the API docs page."""
+class SwaggerUITestCase:
+    """Tests that send requests to REST API endpoints from the API docs page."""
 
     @pytest.mark.behavioral
     def test_location_list_endpoint_returns_200(self, auth_page, base_url):
-        """Filter to the location endpoints, send a request to the location list endpoint, and get a 200 response."""
+        """Sending a request to the location list endpoint from the API docs page returns status 200."""
         api_docs = ApiDocsPage(auth_page, base_url)
         api_docs.navigate()
 
