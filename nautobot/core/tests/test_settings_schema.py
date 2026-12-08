@@ -218,7 +218,7 @@ class SettingsJSONSchemaTestCase(TestCase):
 
         # Test that schema properties actually exist in the settings
         for key in self.settings_schema["properties"]:
-            if key in getattr(nautobot_settings, "CONSTANCE_CONFIG"):
+            if key in nautobot_settings.CONSTANCE_CONFIG:
                 # Constance settings don't have a value set by default in nautobot.core.settings,
                 # but they have a default in CONSTANCE_CONFIG
                 with self.subTest(f"Checking default value for Constance attribute {key} against the schema"):

@@ -23,10 +23,10 @@ def populate_default_vpn_profiles(apps, schema_editor):
         VPNPhase1Policy = apps.get_model("vpn.VPNPhase1Policy")
         VPNPhase2Policy = apps.get_model("vpn.VPNPhase2Policy")
         VPNProfile = apps.get_model("vpn.VPNProfile")
-    except LookupError:
+    except LookupError as err:
         raise LookupError(
             "Could not find vpn.VPNPhase1Policy and/or vpn.VPNPhase2Policy and/or vpn.VPNProfile. Please make sure the correct migration dependencies are set before using this method"
-        )
+        ) from err
     for ph1_policy, ph2_policy, profile in [
         (
             {

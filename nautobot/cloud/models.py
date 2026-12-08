@@ -1,6 +1,6 @@
-from django.db import models  # noqa: I001
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
+from django.db import models
 from jsonschema.exceptions import ValidationError as JSONSchemaValidationError
 from jsonschema.validators import Draft7Validator
 
@@ -8,7 +8,7 @@ from nautobot.core.constants import CHARFIELD_MAX_LENGTH
 from nautobot.core.models import BaseManager, BaseModel, ContentTypeRelatedQuerySet
 from nautobot.core.models.fields import ForeignKeyLimitedByContentTypes
 from nautobot.core.models.generics import PrimaryModel
-from nautobot.extras.utils import FeatureQuery, extras_features
+from nautobot.extras.utils import extras_features, FeatureQuery
 
 
 @extras_features(
@@ -121,7 +121,7 @@ class CloudResourceTypeMixin(models.Model):
                             e.message,
                         ]
                     }
-                )
+                ) from e
 
 
 @extras_features(
