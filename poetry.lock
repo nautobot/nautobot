@@ -626,7 +626,7 @@ files = [
     {file = "cffi-2.1.1-cp315-cp315t-win_arm64.whl", hash = "sha256:d18e5ac0f2f03f4f518d3e23db0f0cad7faa1da8620e9c09461d443bbf6e6692"},
     {file = "cffi-2.1.1.tar.gz", hash = "sha256:dd31f52ea1086513bb9df30f8fcee9b8918323ae067a3d5b78bc826a000712be"},
 ]
-markers = {main = "platform_python_implementation != \"PyPy\"", testing = "implementation_name != \"pypy\" and os_name == \"nt\""}
+markers = {main = "platform_python_implementation != \"PyPy\"", testing = "os_name == \"nt\" and implementation_name != \"pypy\""}
 
 [package.dependencies]
 pycparser = {version = "*", markers = "implementation_name != \"PyPy\""}
@@ -1822,7 +1822,7 @@ name = "example-app"
 version = "1.0.0"
 description = "Nautobot example app that does a whole lot of nothing."
 optional = false
-python-versions = ">=3.11,<3.15"
+python-versions = "*"
 groups = ["dev"]
 files = []
 develop = true
@@ -3782,6 +3782,7 @@ description = "Common helper functions useful in network automation."
 optional = false
 python-versions = "<3.15,>=3.10"
 groups = ["main"]
+markers = "python_version < \"3.14\""
 files = [
     {file = "netutils-1.19.3-py3-none-any.whl", hash = "sha256:f907ab4a286a99f21aae7eb1111eee995fab47674e571b45976d97233c19fca3"},
     {file = "netutils-1.19.3.tar.gz", hash = "sha256:c483c3fba965601d831f45b37f60f555cd0ae278f29dc72b2cde8a66f14f0860"},
@@ -4948,7 +4949,7 @@ files = [
     {file = "pycparser-3.12-py3-none-any.whl", hash = "sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e"},
     {file = "pycparser-3.12.tar.gz", hash = "sha256:f03387877eab82ce01bbdfd0ba7252ee55a90b1c708d5129e2ce915475cf1db6"},
 ]
-markers = {main = "implementation_name != \"PyPy\" and platform_python_implementation != \"PyPy\"", testing = "implementation_name != \"pypy\" and implementation_name != \"PyPy\" and os_name == \"nt\""}
+markers = {main = "platform_python_implementation != \"PyPy\" and implementation_name != \"PyPy\"", testing = "os_name == \"nt\" and implementation_name != \"pypy\" and implementation_name != \"PyPy\""}
 
 [[package]]
 name = "pydantic"
@@ -7693,5 +7694,4 @@ sso = ["social-auth-core"]
 
 [metadata]
 lock-version = "2.1"
-python-versions = ">=3.11,<3.15"
-content-hash = "cd1447afc52aea032760e25825ca38c65e135479fff69748b0a2908082f4853a"
+python-versions = ">=3.11,<3.16"

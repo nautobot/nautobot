@@ -114,7 +114,7 @@ namespace.configure(
     {
         "nautobot": {
             "project_name": "nautobot",  # extended automatically with Nautobot major/minor ver, see docker_compose()
-            "python_ver": "3.14",
+            "python_ver": "3.15",
             "postgres_ver": "15",
             "local": False,
             "ephemeral_ports": False,
