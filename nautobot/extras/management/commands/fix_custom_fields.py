@@ -29,12 +29,14 @@ class Command(BaseCommand):
         for name in names:
             try:
                 app_label, model_name = name.split(".")
-            except ValueError:
-                raise CommandError(f"Invalid format: {name}. Models must be specified in the form app_label.ModelName.")
+            except ValueError as err:
+                raise CommandError(
+                    f"Invalid format: {name}. Models must be specified in the form app_label.ModelName."
+                ) from err
             try:
                 content_types.append(ContentType.objects.get(app_label=app_label, model=model_name.lower()).id)
-            except ContentType.DoesNotExist:
-                raise CommandError(f"Unknown model: {name}")
+            except ContentType.DoesNotExist as err:
+                raise CommandError(f"Unknown model: {name}") from err
 
         return ContentType.objects.filter(pk__in=content_types)
 

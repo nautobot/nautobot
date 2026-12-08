@@ -438,8 +438,8 @@ class ObjectMetadata(ChangeLoggedModel, BaseModel):
             elif metadata_type_data_type == MetadataTypeDataTypeChoices.TYPE_INTEGER:
                 try:
                     value = int(value)
-                except ValueError:
-                    raise ValidationError("Value must be an integer.")
+                except ValueError as err:
+                    raise ValidationError("Value must be an integer.") from err
                 # TODO uncomment this when MetaDataType validation_minimum, validation_maximum and validation_regex fields are implemented
                 # if self.metadata_type.validation_minimum is not None and value < self.metadata_type.validation_minimum:
                 #     raise ValidationError(f"Value must be at least {self.metadata_type.validation_minimum}")
@@ -449,8 +449,8 @@ class ObjectMetadata(ChangeLoggedModel, BaseModel):
             elif metadata_type_data_type == MetadataTypeDataTypeChoices.TYPE_FLOAT:
                 try:
                     value = float(value)
-                except ValueError:
-                    raise ValidationError("Value must be a float.")
+                except ValueError as err:
+                    raise ValidationError("Value must be a float.") from err
             # Validate boolean
             elif metadata_type_data_type == MetadataTypeDataTypeChoices.TYPE_BOOLEAN:
                 try:
@@ -463,10 +463,10 @@ class ObjectMetadata(ChangeLoggedModel, BaseModel):
                 if not isinstance(value, date):
                     try:
                         datetime.strptime(value, "%Y-%m-%d")
-                    except TypeError:
-                        raise ValidationError("Value must be a date or str object.")
-                    except ValueError:
-                        raise ValidationError("Date values must be in the format YYYY-MM-DD.")
+                    except TypeError as err:
+                        raise ValidationError("Value must be a date or str object.") from err
+                    except ValueError as err:
+                        raise ValidationError("Date values must be in the format YYYY-MM-DD.") from err
             # Validate datetime
             elif metadata_type_data_type == MetadataTypeDataTypeChoices.TYPE_DATETIME:
                 if isinstance(value, datetime):
@@ -487,12 +487,12 @@ class ObjectMetadata(ChangeLoggedModel, BaseModel):
                             # No time zone info entered so assume UTC timezone
                             datetime.strptime(value, "%Y-%m-%dT%H:%M:%S")
                             value += "+0000"
-                        except ValueError:
+                        except ValueError as err:
                             raise ValidationError(
                                 f"Datetime values must be in the following formats {acceptable_datetime_formats}"
-                            )
-                    except TypeError:
-                        raise ValidationError("Value must be a datetime or str object.")
+                            ) from err
+                    except TypeError as err:
+                        raise ValidationError("Value must be a datetime or str object.") from err
             # Validate selected choice
             elif metadata_type_data_type == MetadataTypeDataTypeChoices.TYPE_SELECT:
                 if value not in self.metadata_type.choices.values_list("value", flat=True):

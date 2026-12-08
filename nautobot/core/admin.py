@@ -1,7 +1,7 @@
 from constance.admin import Config, ConstanceAdmin, ConstanceForm
 from django.contrib.admin import ModelAdmin, site as admin_site
 from django.db import models
-from django_celery_beat import admin  # noqa: F401  # unused-import -- but this import installs the beat admin
+from django_celery_beat import admin  # ruff: ignore[unused-import]  # this import installs the beat admin
 from django_celery_beat.models import (
     ClockedSchedule,
     CrontabSchedule,
@@ -9,9 +9,9 @@ from django_celery_beat.models import (
     PeriodicTask,
     SolarSchedule,
 )
-import social_django.admin  # noqa: F401  # unused-import -- but this import installs the social_django admin
+import social_django.admin  # ruff: ignore[unused-import]  # this import installs the social_django admin
 from social_django.models import Association, Nonce, UserSocialAuth
-import taggit.admin  # noqa: F401  # unused-import -- but this import installs the taggit admin
+import taggit.admin  # ruff: ignore[unused-import]  # this import installs the taggit admin
 from taggit.models import Tag
 
 from nautobot.core.forms import BootstrapMixin

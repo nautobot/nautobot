@@ -356,8 +356,8 @@ class PrefixFilterSet(
         for prefix in prefixes:
             try:
                 ipaddress.ip_network(prefix, strict=True)
-            except ValueError:
-                raise ValidationError(f"Invalid prefix_exact value as it is not a subnet boundary: {prefix}.")
+            except ValueError as err:
+                raise ValidationError(f"Invalid prefix_exact value as it is not a subnet boundary: {prefix}.") from err
         return self.filter_prefix(queryset, name, value)
 
     def search_within(self, queryset, name, value):

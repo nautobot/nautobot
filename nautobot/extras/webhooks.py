@@ -105,7 +105,7 @@ def _webhook_validate_scheme_and_extract_host(url):
         if scheme and scheme not in (s.lower() for s in allowed_schemes):
             raise ValidationError(
                 f"Webhook URL scheme {scheme!r} is not permitted; allowed schemes are: {', '.join(allowed_schemes)}."
-            )
+            ) from exc
         raise exc
 
     host = urlsplit(url).hostname
@@ -166,7 +166,7 @@ def validate_webhook_url(url):
         infos = socket.getaddrinfo(bare_host, None)
     except socket.gaierror as exc:
         logger.warning("Webhook URL validation: DNS resolution failed for host %r: %s", host, exc)
-        raise ValidationError(f"Unable to resolve webhook host {host!r}.")
+        raise ValidationError(f"Unable to resolve webhook host {host!r}.") from exc
 
     chosen = None
     for info in infos:

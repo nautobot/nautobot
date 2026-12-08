@@ -311,7 +311,7 @@ class SeleniumTestCase(StaticLiveServerTestCase, testing.NautobotTestCaseMixin):
     so there is no need to run `collectstatic` prior to running tests.
     """
 
-    host = "0.0.0.0"  # noqa: S104  # hardcoded-bind-all-interfaces -- false positive
+    host = "0.0.0.0"  # ruff: ignore[hardcoded-bind-all-interfaces]  # false positive
     selenium_host = SELENIUM_HOST  # Docker: `nautobot`; else `host.docker.internal`
     logged_in = False
 
@@ -329,7 +329,7 @@ class SeleniumTestCase(StaticLiveServerTestCase, testing.NautobotTestCaseMixin):
     def setUp(self):
         super().setUpNautobot(populate_status=True)
 
-        self.password = "testpassword"  # noqa: S105  # hardcoded-password-string
+        self.password = "testpassword"  # ruff: ignore[hardcoded-password-string]
         self.user.set_password(self.password)
         self.user.save()
 

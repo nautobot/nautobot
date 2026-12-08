@@ -2640,7 +2640,7 @@ class DeviceTestCase(ViewTestCases.PrimaryObjectViewTestCase):
             Interface.objects.create(device=cls.devices[0], name="Interface A3", status=intf_status, role=intf_role),
         )
 
-        for device, ipaddress in zip(cls.devices, cls.ipaddresses):
+        for device, ipaddress in zip(cls.devices, cls.ipaddresses, strict=False):
             RelationshipAssociation(
                 relationship=cls.relationships[0], source=device, destination=ipaddress
             ).validated_save()
@@ -2721,7 +2721,7 @@ class DeviceTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         self.add_permissions("dcim.view_device")
         namespace = self.ipaddresses[0].parent.namespace
         Prefix.objects.create(prefix="2001:db8::/64", namespace=namespace, status=self.prefix_status)
-        for index, (device, ipaddress) in enumerate(zip(self.devices, self.ipaddresses), start=1):
+        for index, (device, ipaddress) in enumerate(zip(self.devices, self.ipaddresses, strict=False), start=1):
             interface = Interface.objects.create(
                 device=device,
                 name="Loopback0",
@@ -3546,7 +3546,7 @@ class ModuleTestCase(ViewTestCases.PrimaryObjectViewTestCase):
             Interface.objects.create(module=modules[0], name="Interface A3", status=intf_status, role=intf_role),
         )
 
-        for module, ipaddress in zip(modules, ipaddresses):
+        for module, ipaddress in zip(modules, ipaddresses, strict=False):
             RelationshipAssociation(
                 relationship=cls.relationships[0], source=module, destination=ipaddress
             ).validated_save()

@@ -906,7 +906,7 @@ class CustomLinkFilterSet(BaseFilterSet):
 #
 
 # Must be imported **after* NautobotFilterSet class is defined to avoid a circular import loop.
-from nautobot.tenancy.filter_mixins import TenancyModelFilterSetMixin  # noqa: E402
+from nautobot.tenancy.filter_mixins import TenancyModelFilterSetMixin  # ruff: ignore[module-import-not-at-top-of-file]
 
 
 class DynamicGroupFilterSet(TenancyModelFilterSetMixin, NautobotFilterSet):
