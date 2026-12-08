@@ -78,7 +78,7 @@ class Secret(PrimaryModel):
             raise
         except Exception as exc:
             # The provider didn't anticipate this error, so its message may reveal internal details.
-            logger.debug("Unexpected error retrieving the value of secret %s", self.name, exc_info=True)
+            logger.warning("Unexpected error retrieving the value of secret %s", self.name, exc_info=True)
             raise SecretError(self, provider, f"{type(exc).__name__} raised while retrieving the secret value") from exc
 
     get_value.do_not_call_in_templates = True

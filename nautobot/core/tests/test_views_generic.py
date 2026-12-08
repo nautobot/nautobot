@@ -91,7 +91,7 @@ class GenericViewAddAnotherRedirectTest(TestCase):
     def post(self, view, route, data):
         request = RequestFactory().post(f"{route}?return_url=/foo/", data=data)
         request.resolver_match = resolve(route)
-        request.user = User.objects.get(pk=self.user.pk)  # Discard the permission cache
+        request.user = User.objects.get(pk=self.user.pk)  # Regenerate the user's permission cache
         request._messages = CookieStorage(request)
         return view(request)
 
