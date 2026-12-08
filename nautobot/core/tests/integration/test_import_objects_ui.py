@@ -10,7 +10,7 @@ class ImportObjectsUITestCase:
     """The full-page Import Objects form lists the importable fields of the selected content type."""
 
     def test_import_objects_ui_population(self, auth_page, base_url):
-        """The field table follows the content type: Location fields show, clear with the content type, and change with it."""
+        """The table shows Location fields, hides them when the content type is cleared, then shows another type's fields."""
         LocationsPage(auth_page, base_url).navigate()
         import_page = ImportObjectsPage(auth_page, base_url)
         import_page.open_full_form()

@@ -2,8 +2,8 @@
 
 A list view's Actions dropdown has an "Import from file" button. The button loads the
 ImportObjects job form into the generic modal over HTMX. The modal links to the full-page
-job form, which is the only place the table of importable fields is rendered. The table is
-filled in by JavaScript each time the content type changes.
+job form, which is the only place where the table of importable fields is rendered.
+The table is filled in by JavaScript each time the content type changes.
 
     LocationsPage(auth_page, base_url).navigate()
     import_page = ImportObjectsPage(auth_page, base_url)
@@ -22,13 +22,15 @@ class ImportObjectsPage(BasePage):
     # Rendered on a list view for a user who may add or change its objects.
     _ACTIONS_DROPDOWN = "#actions-dropdown"
     _IMPORT_BUTTON = "#import-button"
-    # In the modal, below the content type field. Its query string includes the modal's content type.
+    # The link is in the modal, below the content type field.
+    # Its query string includes the content type from the modal's form.
     _FULL_FORM_LINK = "#import-full-form-link"
     # The content type field's Select2 widget. With allowClear, Select2 4.0 renders the clear "x"
     # inside the selection, and clearing an option also opens the dropdown.
     _CONTENT_TYPE_FIELD = "content_type"
     _CONTENT_TYPE_CLEAR = "#select2-id_content_type-container .select2-selection__clear"
-    # Select2 marks both the widget and its dropdown with --open, so match the dropdown itself.
+    # Select2 adds the select2-container--open class to both the widget and its dropdown,
+    # so this selector matches only the dropdown.
     _OPEN_DROPDOWN = ".select2-container--open .select2-dropdown"
     # The script hides the table when no content type is selected, but leaves the old rows in the tbody.
     _FIELDS_TABLE = "#csv-fields-table"
