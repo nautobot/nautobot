@@ -29,7 +29,10 @@ LIMITED_OBJECT_TYPES = ("dcim.location", "circuits.circuit")
 
 
 class HomeTestCase:
-    """The home page shows the panels and items the user may view, with correct counts, and remembers collapsed panels."""
+    """The home page shows the panels and items the user may view, with correct counts.
+
+    A collapsed panel stays collapsed after a reload.
+    """
 
     def test_homepage_render(self, auth_page, base_url):
         """For the admin, every panel shows each of its items, linking to the item's list view."""

@@ -28,10 +28,10 @@ def created_grouped_tenant(create_object):
 
 @pytest.fixture
 def default_homepage_layout(api):
-    """Start the session user on the default home page layout and restore the saved layout on teardown.
+    """Reset the session user's home page layout to the default layout, and restore the saved layout on teardown.
 
     Writing `null` to `homepage_layout.panels` makes the home view render the default layout, with every
-    panel expanded. The API token and the browser login must be the same user.
+    panel expanded. The API token and the browser login must belong to the same user.
     """
 
     def _set_panels(panels):

@@ -28,13 +28,14 @@ class BasePage:
     _FAVORITE_STAR = "[data-nb-favorite-current]"
     # One anchor per entry in the sidenav favorites flyout, whose `href` is the favorited link.
     _FAVORITE_ENTRY = ".nb-sidenav-favorites-container li a"
-    # One `li[data-section-name]` per sidenav tab. Lookups start from it, because the Favorites flyout uses the
-    # same group and link classes without that attribute. A tab, group or item the user may not view is not in the DOM.
+    # The sidenav has one `li[data-section-name]` per tab. Every sidenav lookup starts from this element, because the
+    # Favorites flyout uses the same group and link classes but has no `data-section-name`. A tab, group or item that
+    # the user may not view is not in the DOM.
     _NAV_TAB = "nav#sidenav li[data-section-name]"
     _NAV_TAB_BUTTON = ":scope > button.nb-sidenav-list-item"
     # Every flyout is in the DOM from page load and is hidden until its tab is clicked.
     _NAV_FLYOUT = ":scope > div.nb-sidenav-flyout"
-    # One <ul> per group: the group's label, then its item links.
+    # A flyout has one <ul> per group. Each <ul> contains the group's label, followed by the group's item links.
     _NAV_GROUP = ":scope > div.nb-sidenav-flyout > ul"
     _NAV_GROUP_LABEL = "li.nb-sidenav-link-group"
     _NAV_ITEM_LINK = "a.nb-sidenav-link"
@@ -227,7 +228,9 @@ class BasePage:
         self.expect_nav_tab_collapsed(tab_name)
 
     def _is_nav_tab_expanded(self, tab_name):
-        """Return True if the flyout of sidenav tab *tab_name* is open, read once from its button's `aria-expanded`.
+        """Return True if the flyout of sidenav tab *tab_name* is open.
+
+        Read the tab button's `aria-expanded` attribute once, without retrying.
 
         Only `expand_nav_tab()` and `collapse_nav_tab()` call it, to decide whether to click. Tests assert the
         state with `expect_nav_tab_expanded()` or `expect_nav_tab_collapsed()`, which retry.
@@ -247,7 +250,9 @@ class BasePage:
         expect(tab.locator(self._NAV_FLYOUT)).to_be_hidden()
 
     def nav_group(self, tab_name, group_name):
-        """Locator for the group labeled exactly *group_name* in sidenav tab *tab_name*: its label and its item links.
+        """Locator for the <ul> of the group labeled exactly *group_name* in sidenav tab *tab_name*.
+
+        The <ul> contains the group's label and the group's item links.
 
         Group names are not unique across tabs ("Metadata" is in both Organization and Extensibility),
         so a group is always looked up within its tab.
@@ -262,7 +267,8 @@ class BasePage:
     def nav_item_link(self, tab_name, group_name, item_name):
         """Locator for the link labeled exactly *item_name* in group *group_name* of sidenav tab *tab_name*.
 
-        The link is found while its flyout is closed, but it can be clicked only after `expand_nav_tab()`.
+        The locator matches the link even while the tab's flyout is closed, but the link can be clicked only
+        after `expand_nav_tab()`.
         """
         links = self.nav_group(tab_name, group_name).locator(self._NAV_ITEM_LINK)
         return links.and_(self.page.get_by_text(item_name, exact=True))

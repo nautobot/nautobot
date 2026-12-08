@@ -220,7 +220,8 @@ def create_view_only_user(create_object):
     the admin.
 
     Each user gets a new random password that passes Django's password validators.
-    `create_object` deletes the permission and then the user, which deletes the user's saved config with it.
+    On teardown, `create_object` deletes the permission and then the user. Deleting the user also deletes the
+    user's saved config.
     """
 
     def _create(*object_types):
