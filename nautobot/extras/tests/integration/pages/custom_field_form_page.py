@@ -9,11 +9,11 @@ from nautobot.playwright.object_form_page import ObjectFormPage
 class CustomFieldFormPage(ObjectFormPage):
     """Page object for the Custom Field add form, and for the edit form that `click_edit` opens."""
 
-    # customfield_form.js shows only the cards and fields that apply to the selected type, and disables the
-    # inputs it hides, so the browser does not submit their values.
     ADD_PATH = "/extras/custom-fields/add/"
 
     _TYPE = "#id_type"
+    # customfield_form.js shows only the cards and fields that apply to the selected type, and disables the
+    # inputs it hides, so the browser does not submit their values.
     _VALIDATION_RULES_CARD = "#nb-validation-rules-card"
     # Each validation field is wrapped in a div with its own id, which the script hides and shows.
     _VALIDATION_FIELD = "#nb-validation-{name}-field"

@@ -4,6 +4,6 @@ from nautobot.playwright.list_page import ListPage
 
 
 class CustomFieldsPage(ListPage):
-    """The Custom Fields list view. ListPage provides click_add for the Add button."""
+    """The Custom Fields list view."""
 
     LIST_PATH = "/extras/custom-fields/"

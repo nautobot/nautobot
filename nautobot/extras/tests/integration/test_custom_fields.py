@@ -196,6 +196,7 @@ class CustomFieldTestCase:
         form.submit()
 
         detail.expect_url_contains(detail_url)
+        detail.expect_url_lacks("/edit/")
         detail.expect_flash_message(f"Modified custom field {label}")
         detail.expect_choice("new_choice")
         detail.expect_no_choice("replace_me")
@@ -228,6 +229,7 @@ class CustomFieldTestCase:
         form.submit()
 
         detail.expect_url_contains(detail_url)
+        detail.expect_url_lacks("/edit/")
         detail.expect_flash_message(f"Modified custom field {label}")
         detail.expect_choice("new_choice")
         detail.expect_no_choice("delete_me")
@@ -237,7 +239,7 @@ class CustomFieldTestCase:
     def test_update_type_select_delete_saved_choice_and_fill_blank_row(
         self, auth_page, base_url, api, create_device_custom_field
     ):
-        """Adding a row, deleting the saved choice's row and filling the last blank row in one edit replaces the choice."""
+        """Adding a row, deleting the saved choice's row and filling blank row 5 in one edit replaces the choice."""
         custom_field = create_device_custom_field("select", choices=["delete_me"])
         label = custom_field["label"]
         detail = CustomFieldDetailPage(auth_page, base_url)
@@ -253,6 +255,7 @@ class CustomFieldTestCase:
         form.submit()
 
         detail.expect_url_contains(detail_url)
+        detail.expect_url_lacks("/edit/")
         detail.expect_flash_message(f"Modified custom field {label}")
         detail.expect_choice("new_choice")
         detail.expect_no_choice("delete_me")
@@ -330,12 +333,7 @@ class CustomFieldTestCase:
     def test_saving_object_after_its_custom_field_deleted(
         self, auth_page, base_url, api, created_device, create_device_custom_field
     ):
-        """A device that has a value for a deleted custom field can still be saved.
-
-        Deleting a custom field deletes the cached lists of custom fields (see `invalidate_models_cache`),
-        and the lists are built again without the deleted field. So the device's edit form no longer
-        displays the field, and saving the device does not fail validation on the leftover value.
-        """
+        """A device that had a value for a custom field can still be saved after the custom field is deleted."""
         choice = "SelectionChoice"
         device = created_device["device"]
         custom_field = create_device_custom_field("select", choices=[choice])

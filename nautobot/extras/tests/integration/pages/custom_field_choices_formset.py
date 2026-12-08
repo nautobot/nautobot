@@ -34,7 +34,7 @@ class CustomFieldChoicesFormset:
         return self.page.locator(self._ROWS).filter(has=self._field(index, "value"))
 
     def _visible_rows(self):
-        """Return the locator for the rows that are shown. The row of a deleted saved choice stays in the DOM but is hidden."""
+        """Return the locator for the rows that are shown. A deleted row that the server rendered stays in the DOM but is hidden."""
         return self.page.locator(f"{self._ROWS}:visible")
 
     # -------------------------------------------------------------------------
@@ -60,8 +60,8 @@ class CustomFieldChoicesFormset:
     def delete_row(self, index):
         """Click the delete link of the row at *index* and wait until one fewer row is shown.
 
-        A row for a saved choice is hidden and marked for deletion. A new row is removed, and the rows
-        after it are numbered again.
+        A row that the server rendered, saved or blank, is hidden and marked for deletion. A row that the Add link
+        added is removed, and the rows after it are numbered again.
         """
         shown = self._visible_rows().count()
         self._row(index).locator(self._DELETE_ROW).click()
