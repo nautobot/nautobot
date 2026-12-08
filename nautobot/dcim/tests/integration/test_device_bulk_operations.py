@@ -64,7 +64,7 @@ class DeviceBulkUrlParamTestCase:
         it, applying the form would set every selected device to that type.
         """
         device_bulk_edit_form.expect_url_contains(f"device_type={created_device['device_type']['id']}")
-        device_bulk_edit_form.expect_bulk_edit_dropdown_unset("device_type")
+        device_bulk_edit_form.expect_select2_field_unset("device_type")
 
 
 class DeviceBulkEditNullifyTestCase:

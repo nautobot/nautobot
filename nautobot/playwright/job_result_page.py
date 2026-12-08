@@ -24,5 +24,5 @@ class JobResultPage(DetailPage):
         self.expect_panel_field(self._SUMMARY_PANEL, "Job Description", description)
 
     def expect_status(self, status):
-        """Assert that the status badge shows *status* (e.g. "Completed")."""
+        """Assert (auto-retrying) that the status badge shows *status* (e.g. "Completed")."""
         expect(self.page.locator(self._STATUS)).to_have_text(status)

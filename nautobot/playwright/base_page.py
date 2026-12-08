@@ -184,6 +184,10 @@ class BasePage:
         """Assert (auto-retrying) that the Select2 widget for the dropdown field *field_name* is hidden."""
         expect(self._select2_field(field_name)).to_be_hidden()
 
+    def expect_select2_field_unset(self, field_name):
+        """Assert (auto-retrying) that the dropdown field *field_name* shows its placeholder, which Select2 renders only while nothing is selected."""
+        expect(self._select2_field(field_name).locator(".select2-selection__placeholder")).to_be_visible()
+
     # -------------------------------------------------------------------------
     # Favorites
     # -------------------------------------------------------------------------

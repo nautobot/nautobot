@@ -27,10 +27,6 @@ class BulkEditPage(BasePage):
         """IDs of the objects the bulk edit form will submit, read from its hidden pk inputs. Reads once, with no retry."""
         return [pk.get_attribute("value") for pk in self.page.locator(self._BULK_EDIT_PKS).all()]
 
-    def expect_bulk_edit_dropdown_unset(self, name):
-        """Assert (auto-retrying) that the dropdown field *name* shows its "—" placeholder, which renders only while nothing is selected."""
-        expect(self._select2_field(name).locator(".select2-selection__placeholder")).to_have_text("—")
-
     def set_null(self, name):
         """Check the Set null box of the bulk edit form's field *name*."""
         self.page.locator(f"#id_{name}_nullify").check()
