@@ -10,17 +10,16 @@ class ApiDocsPage(BasePage):
 
     PATH = "/api/docs/"
 
-    # Swagger UI adds the loading class to the filter box until the API schema has loaded.
+    # Swagger UI renders the filter box only after the API schema has loaded.
     _FILTER_INPUT = "input.operation-filter-input"
-    _FILTER_INPUT_READY = "input.operation-filter-input:not(.loading)"
     # Swagger UI gives each endpoint block the id "operations-<tag>-<operation id>".
     _OPERATION = "#operations-{tag}-{operation_id}"
-    # The clickable summary line that expands or collapses an endpoint block.
+    # Clicking this summary line expands or collapses the endpoint block.
     _OPERATION_SUMMARY = ".opblock-summary-control"
     # The status code of the response to the request sent with Execute. The header row
     # has a "Code" cell with the same class, so look only in the table body.
     _RESPONSE_STATUS = ".live-responses-table tbody .response-col_status"
-    # The full API schema is large and took about 25 seconds to load on a local next stack.
+    # The full API schema is large and took about 25 seconds to load on a local Nautobot 3.3 stack.
     _SCHEMA_LOAD_TIMEOUT = 60_000
     # In CI, Swagger UI took longer than the default 5 seconds to show the response after Execute.
     _RESPONSE_TIMEOUT = 30_000
@@ -28,10 +27,10 @@ class ApiDocsPage(BasePage):
     def navigate(self):
         """Go to the API docs page and wait until the API schema has loaded."""
         self._goto(self.PATH)
-        expect(self.page.locator(self._FILTER_INPUT_READY)).to_be_visible(timeout=self._SCHEMA_LOAD_TIMEOUT)
+        expect(self.page.locator(self._FILTER_INPUT)).to_be_visible(timeout=self._SCHEMA_LOAD_TIMEOUT)
 
     def filter_endpoints(self, text):
-        """Type *text* into the filter box, so only the endpoints whose path matches it are listed."""
+        """Fill the filter box with *text*, so only the endpoints whose tag or path contains it are listed."""
         self.page.locator(self._FILTER_INPUT).fill(text)
 
     def operation(self, tag, operation_id):
