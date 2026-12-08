@@ -2,7 +2,9 @@
 
 from django.contrib.auth.models import Group
 from django.contrib.contenttypes.models import ContentType
+from django.test import override_settings
 from django.utils.timezone import now
+from rest_framework import status
 
 from nautobot.core.jobs import BulkDeleteObjects, ExportObjectList
 from nautobot.core.testing import APITestCase, APIViewTestCases, TestCase
@@ -504,15 +506,55 @@ class ApprovalWorkflowStageDefinitionAPITest(ApprovalWorkflowTestMixin, APIViewT
             self.fail(f"Couldn't find 3 deletable objects, only found {len(instances)}!")
         return instances
 
+    # Each of these tests references an approver group, which `EXEMPT_VIEW_PERMISSIONS = ["*"]` does not make viewable.
+
+    def test_create_object(self):
+        self.add_permissions("auth.view_group")
+        super().test_create_object()
+
+    def test_bulk_create_objects(self):
+        self.add_permissions("auth.view_group")
+        super().test_bulk_create_objects()
+
+    def test_update_object(self):
+        self.add_permissions("auth.view_group")
+        super().test_update_object()
+
+    def test_get_put_round_trip(self):
+        self.add_permissions("auth.view_group")
+        super().test_get_put_round_trip()
+
+    def test_recreate_object_csv(self):
+        self.add_permissions("auth.view_group")
+        super().test_recreate_object_csv()
+
+    def test_recreate_object_document(self):
+        self.add_permissions("auth.view_group")
+        super().test_recreate_object_document()
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_approver_group_permission_constraints(self):
+        """An approver group may be referenced only if the user may view it."""
+        self.add_permissions(
+            "extras.add_approvalworkflowstagedefinition", "extras.view_approvalworkflowstagedefinition"
+        )
+        self.add_permissions("auth.view_group", constraints={"name": self.approver_group_2.name})
+        url = self._get_list_url()
+
+        response = self.client.post(url, self.create_data[0], format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("approver_group", response.data)
+
+        response = self.client.post(url, self.create_data[1], format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["approver_group"], self.approver_group_2.name)
+
 
 class ApprovalWorkflowAPITest(ApprovalWorkflowTestMixin, APIViewTestCases.APIViewTestCase):
     """ApprovalWorkflow API tests."""
 
     model = models.ApprovalWorkflow
-    choices_fields = (
-        "current_state",
-        "object_under_review_content_type",
-    )
+    choices_fields = ("object_under_review_content_type",)
 
     @classmethod
     def setUpTestData(cls):
@@ -524,25 +566,21 @@ class ApprovalWorkflowAPITest(ApprovalWorkflowTestMixin, APIViewTestCases.APIVie
                 "approval_workflow_definition": cls.approval_workflow_def_1.pk,
                 "object_under_review_content_type": "extras.scheduledjob",
                 "object_under_review_object_id": scheduled_jobs[5].pk,
-                "current_state": choices.ApprovalWorkflowStateChoices.PENDING,
             },
             {
                 "approval_workflow_definition": cls.approval_workflow_def_1.pk,
                 "object_under_review_content_type": "extras.scheduledjob",
                 "object_under_review_object_id": scheduled_jobs[6].pk,
-                "current_state": choices.ApprovalWorkflowStateChoices.PENDING,
             },
             {
                 "approval_workflow_definition": cls.approval_workflow_def_1.pk,
                 "object_under_review_content_type": "extras.scheduledjob",
                 "object_under_review_object_id": scheduled_jobs[7].pk,
-                "current_state": choices.ApprovalWorkflowStateChoices.PENDING,
             },
         ]
 
         cls.update_data = {
             "approval_workflow_definition": cls.approval_workflow_def_2.pk,
-            "current_state": choices.ApprovalWorkflowStateChoices.APPROVED,
         }
 
 
@@ -703,7 +741,7 @@ class ApprovalWorkflowStageAPITest(ApprovalWorkflowTestMixin, APIViewTestCases.A
     """ApprovalWorkflowStage API tests."""
 
     model = models.ApprovalWorkflowStage
-    choices_fields = ("state",)
+    choices_fields = ()
 
     @classmethod
     def setUpTestData(cls):
@@ -713,20 +751,28 @@ class ApprovalWorkflowStageAPITest(ApprovalWorkflowTestMixin, APIViewTestCases.A
             {
                 "approval_workflow": cls.approval_workflow_1_instance_1.pk,
                 "approval_workflow_stage_definition": cls.approval_workflow_1_stage_def_4.pk,
-                "state": choices.ApprovalWorkflowStateChoices.PENDING,
             },
             {
                 "approval_workflow": cls.approval_workflow_1_instance_1.pk,
                 "approval_workflow_stage_definition": cls.approval_workflow_1_stage_def_5.pk,
-                "state": choices.ApprovalWorkflowStateChoices.APPROVED,
             },
             {
                 "approval_workflow": cls.approval_workflow_1_instance_1.pk,
                 "approval_workflow_stage_definition": cls.approval_workflow_1_stage_def_6.pk,
-                "state": choices.ApprovalWorkflowStateChoices.DENIED,
             },
         ]
 
+        # `state` and `decision_date` are read-only and the parent FKs can't be changed on update,
+        # so PATCH the stage that `test_update_object` targets with its current FK values.
+        stage = models.ApprovalWorkflowStage.objects.first()
         cls.update_data = {
-            "state": choices.ApprovalWorkflowStateChoices.APPROVED,
+            "approval_workflow": stage.approval_workflow.pk,
+            "approval_workflow_stage_definition": stage.approval_workflow_stage_definition.pk,
         }
+
+    # None of an ApprovalWorkflowStage's fields are actually changeable via a PATCH (see self.update_data),
+    # but test_update_object expects to see a changelog created regardless.
+    # Therefore we must set CHANGELOG_SKIP_UNCHANGED_SAVES=False or modify the test.
+    @override_settings(CHANGELOG_SKIP_UNCHANGED_SAVES=False)
+    def test_update_object(self):
+        super().test_update_object()

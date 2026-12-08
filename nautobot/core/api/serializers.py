@@ -3,15 +3,13 @@ import logging
 import uuid
 
 from django.contrib.contenttypes.fields import GenericForeignKey, GenericRel
-from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import (
     FieldDoesNotExist,
-    FieldError,
-    MultipleObjectsReturned,
     ObjectDoesNotExist,
     ValidationError as DjangoValidationError,
 )
 from django.db import models
+from django.db.models.constants import LOOKUP_SEP
 from django.db.models.fields.related_descriptors import ManyToManyDescriptor, ReverseManyToOneDescriptor
 from django.db.models.functions import Cast
 from django.urls import NoReverseMatch
@@ -26,14 +24,18 @@ from rest_framework.utils.model_meta import _get_to_field, RelationInfo
 
 from nautobot.core import constants
 from nautobot.core.api.fields import LaxURLField, NautobotHyperlinkedRelatedField, ObjectTypeField
+from nautobot.core.api.import_export import natural_key_lookups_for, nest_flat_dict
 from nautobot.core.api.utils import (
     dict_to_filter_params,
     get_brief_representation,
+    get_request_with_user,
     nested_serializer_factory,
+    resolve_related_object,
     user_can_view_object,
 )
 from nautobot.core.models.fields import LaxURLField as LaxURLModelField
 from nautobot.core.models.managers import TagsManager
+from nautobot.core.models.querysets import restrict_queryset, restrict_related_lookups
 from nautobot.core.models.utils import construct_composite_key, construct_natural_slug
 from nautobot.core.settings_funcs import is_truthy
 from nautobot.core.utils.lookup import get_route_for_model
@@ -68,6 +70,28 @@ class OptInFieldsMixin:
         super().__init__(*args, **kwargs)
         self.__pruned_fields = None
 
+    def _include_all_m2m_by_default(self):
+        """Whether an unspecified `exclude_m2m` should expose every M2M field, not just the default subset.
+
+        False keeps this mixin's own behavior: the default subset, for performance and backwards
+        compatibility. A subclass whose output has different needs overrides this to widen it.
+        """
+        return False
+
+    def _readable_m2m_sources(self, sources, params):
+        """Of the given M2M field `sources`, the ones that stay readable (visible) in this serializer's output.
+
+        If explicitly specified, `exclude_m2m` (query parameter or context) wins: truthy hides
+        every M2M field, falsy exposes them all. Otherwise, `self_include_all_m2m_by_default()` decides behavior.
+        """
+        exclude_m2m = params.get("exclude_m2m", self.context.get("exclude_m2m", None))
+        if exclude_m2m is not None:  # explicitly specified, do as instructed
+            return set() if is_truthy(exclude_m2m) else sources
+        if self._include_all_m2m_by_default():  # subclass says keep 'em all!
+            return sources
+        # Default behavior - only include fields in DEFAULT_M2M_FIELDS or Meta.default_m2m_fields, omit others
+        return sources & (set(constants.DEFAULT_M2M_FIELDS) | set(getattr(self.Meta, "default_m2m_fields", ())))
+
     @property
     def fields(self):
         """
@@ -75,8 +99,8 @@ class OptInFieldsMixin:
 
         - Removes all serializer fields specified in `Meta.opt_in_fields` list that aren't specified in the
           `include` query parameter. (applies to GET requests only)
-        - If the `exclude_m2m` query parameter is truthy, remove all many-to-many serializer fields for performance.
-          If `exclude_m2m` is not provided, only `tags`, `content_types`, and `object_types` are included by default.
+        - Possibly also removes (or marks as write-only) some or all many-to-many serializer fields (in order to
+          improve performance and reduce verbosity) -- see `_readable_m2m_sources`
 
         As an example, if the serializer specifies that `opt_in_fields = ["computed_fields"]`
         but `computed_fields` is not specified in the `?include` query parameter, `computed_fields` will be popped
@@ -113,82 +137,141 @@ class OptInFieldsMixin:
                     if field not in user_opt_in_fields:
                         fields.pop(field, None)
 
-            # If exclude_m2m is present and truthy, mark any many-to-many fields as write-only so they
-            # don't get included in the response.
-            # If exclude_m2m is not present, we include a subset of many-to-many fields by default.
-            exclude_m2m = params.get("exclude_m2m", self.context.get("exclude_m2m", None))
-            if exclude_m2m is None or is_truthy(exclude_m2m):
-                default_m2m_fields = set(constants.DEFAULT_M2M_FIELDS)
-                default_m2m_fields.update(getattr(self.Meta, "default_m2m_fields", ()))
-                for field_instance in fields.values():
-                    if isinstance(field_instance, (serializers.ManyRelatedField, serializers.ListSerializer)):
-                        if exclude_m2m is None and field_instance.source in default_m2m_fields:
-                            continue
-                        field_instance.write_only = True
+            # An explicit export field selection (e.g. from ExportObjectList) restricts the field set
+            # to exactly the selected heads. Applied here, after all get_field_names() customizations,
+            # so that mixin-injected fields (tags, custom_fields, ...) are restricted as well.
+            export_fields = self.context.get("export_fields")
+            if export_fields and not getattr(self, "is_nested", False):
+                selected_heads = {path.split(LOOKUP_SEP, 1)[0] for path in export_fields}
+                if any(head.startswith("cf_") for head in selected_heads):
+                    selected_heads.add("custom_fields")
+                fields = {name: field for name, field in fields.items() if name in selected_heads}
+
+            m2m_fields = {
+                name: instance
+                for name, instance in fields.items()
+                if isinstance(instance, (serializers.ManyRelatedField, serializers.ListSerializer))
+            }
+            readable = self._readable_m2m_sources({instance.source for instance in m2m_fields.values()}, params)
+            for name, instance in m2m_fields.items():
+                if instance.source in readable:
+                    continue
+                if instance.read_only:
+                    # A read-only M2M (the far side of a through table, e.g. `VRF.devices`) has no input to
+                    # preserve, so drop it (instead of invalidly marking it as both read-only and write-only).
+                    fields.pop(name)
+                else:
+                    # A writable M2M (e.g. `content_types`) must keep accepting input even when hidden from output.
+                    instance.write_only = True
 
             self.__pruned_fields = fields
 
         return self.__pruned_fields
 
 
-class BaseModelSerializer(OptInFieldsMixin, serializers.HyperlinkedModelSerializer):
+class NaturalKeyRepresentationMixin:
+    """Serializer mixin holding the natural-key representation machinery.
+
+    Relations are represented by their natural keys (rather than by URL or pk) whenever a caller needs a
+    self-describing, re-importable rendering: the CSV/JSON/YAML export job, and any REST request that asks
+    for `text/csv`. All of that special-case logic lives here so it stays out of the day-to-day JSON/REST
+    code path: prefetching related objects' natural-key values in bulk (`_collect_natural_key_values` and
+    its query-`Case` builders), flattening a single FK's natural key into `a__b__name` columns
+    (`_get_natural_key_lookups_value_for_field`), and rendering M2M members by natural key
+    (`_get_m2m_natural_key_values`).
+
+    Two modes share that machinery, distinguished because CSV cannot express anything but strings:
+
+    - `_use_natural_keys()` — represent relations by flattened natural keys. True for both modes.
+    - `_is_csv_request()` — additionally coerce values to strings: `None` becomes `CSV_NULL_TYPE` and
+      scalar-keyed M2M members are comma-joined. JSON/YAML skips this so it keeps real nulls and lists.
+
+    `BaseModelSerializer` mixes this in and calls these helpers from its DRF override points
+    (`__init__` priming, `get_field_names` field filtering, `to_representation`); the methods here assume
+    the host serializer provides `Meta`, `context`, `instance`, `self._force_csv` and `self._for_import_export`.
     """
-    This base serializer implements common fields and logic for all ModelSerializers.
 
-    Namely, it:
-
-    - defines the `display` field which exposes a human friendly value for the given object.
-    - ensures that `id` field is always present on the serializer as well.
-    - ensures that `created` and `last_updated` fields are always present if applicable to this model and serializer.
-    - ensures that `object_type` field is always present on the serializer which represents the content-type of this
-      serializer's associated model (e.g. "dcim.device"). This is required as the OpenAPI schema, using the
-      PolymorphicProxySerializer class defined below, relies upon this field as a way to identify to the client
-      which of several possible serializers are in use for a given attribute.
-    - supports `?depth` query parameter. It is passed in as `nested_depth` to the `build_nested_field()` function
-      to enable the dynamic generation of nested serializers.
-    """
-
-    serializer_field_mapping = {
-        **serializers.ModelSerializer.serializer_field_mapping,
-        LaxURLModelField: LaxURLField,
-    }
-
-    serializer_related_field = NautobotHyperlinkedRelatedField
-
-    id = serializers.UUIDField(read_only=False, default=serializers.CreateOnlyDefault(uuid.uuid4))
-    display = serializers.SerializerMethodField(read_only=True, help_text="Human friendly display value")
-    object_type = ObjectTypeField()
-    # composite_key = serializers.SerializerMethodField()  # TODO: Revisit if we reintroduce composite keys
     natural_keys_values = None
-    natural_slug = serializers.SerializerMethodField()
 
-    def __init__(self, *args, force_csv=False, **kwargs):
+    def _is_csv_request(self):
+        """Return True if this a CSV export request"""
+        if self._force_csv:
+            return True
+        request = self.context.get("request")
+        return hasattr(request, "accepted_media_type") and "text/csv" in request.accepted_media_type
+
+    def _use_natural_keys(self):
+        """Return True if relations should be represented by flattened natural keys (CSV or JSON/YAML)."""
+        return self._for_import_export or self._is_csv_request()
+
+    def _get_fields_omitted_from_export(self):
+        """Return the serializer fields that a default export (one with no "export_fields" selection) leaves out.
+
+        This always returns an empty set when this serializer isn't being used for import/export, when it's a nested
+        serializer, or when a specific set of "export_fields" (overriding the default) has been provided in the context.
+
+        This also returns an empty set by default even when the above conditions are _not_ met; however,
+        a serializer can declare `Meta.derived_fields_omitted_from_default_export` if it has fields that contain a
+        writable value that can be derived from other fields and is not relevant to a default export.
+
+        One example is the IPAddress serializer's `parent` field, which is computed from its `namespace` and `host`
+        if not explicitly stated. Omitting this field from the default export is desirable because a change to the
+        `namespace` (rather than an explicit change of `parent`) is the more common use case when updating an
+        IPAddress via import/export.
+
+        Returns:
+            (set): Either an empty set or the set of field names in `Meta.derived_fields_omitted_from_default_export`.
         """
-        Instantiate a BaseModelSerializer.
+        omitted_fields = []
+        # Are we a non-nested export serializer at all?
+        if self._for_import_export and not self.is_nested:
+            # Were no explicit export_fields specified, which would take precedence over the default?
+            if not self.context.get("export_fields"):
+                omitted_fields = getattr(self.Meta, "derived_fields_omitted_from_default_export", [])
+        return set(omitted_fields)
 
-        The force_csv kwarg allows you to force _is_csv_request() to evaluate True without passing a Request object,
-        which is necessary to be able to export appropriately structured CSV from a Job that doesn't have a Request.
+    def _get_query_path_from_field_path(self, lookup_field):
+        """Translate a serializer-field path to the equivalent ORM query path.
+
+        By default these are identical, but if this serializer contains related-object fields that are derived in some
+        way, it can declare a `Meta.related_field_query_paths` dict which provides a mapping of values to override
+        the default behavior.
+
+        One example is the IPAddress serializer's `namespace` field, which is a `property` rather than an actual
+        foreign key on the IPAddress model, but corresponds to a database lookup through the model's `parent` foreign
+        key.
+        This serializer therefore declares `Meta.related_field_query_paths = {"namespace": "parent__namespace"}`.
+
+        Examples:
+            >>> IPAddressSerializer()._get_query_path_from_field_path("namespace__name")
+            'parent__namespace__name'
+
+        Args:
+            lookup_field (str): A serializer field lookup, such as "name" or "namespace__name".
+
+        Returns:
+            (str): The equivalent ORM query path, such as "name" or "parent__namespace__name".
         """
-        self._force_csv = force_csv
+        head, separator, rest = lookup_field.partition(LOOKUP_SEP)
+        query_paths = getattr(self.Meta, "related_field_query_paths", {})
+        if head in query_paths:
+            return f"{query_paths[head]}{separator}{rest}"
+        return lookup_field
 
-        super().__init__(*args, **kwargs)
-        # If it is not a Nested Serializer, we should set the depth argument to whatever is in the request's context
-        if not self.is_nested:
-            self.Meta.depth = self.context.get("depth", 0)
+    def _resolve_lookup_field(self, lookup_field):
+        """Get the model field that a `__`-separated natural-key lookup ultimately refers to.
 
-        # Check if the request is related to CSV export;
-        if self._is_csv_request() and self.instance:
-            # Retrieve the natural key values of related fields in an optimized way.
-            all_related_fields_natural_key_lookups = self._get_related_fields_natural_key_field_lookups()
-            if isinstance(self.instance, models.QuerySet):
-                queryset = self.instance
-            else:
-                # We would only need to run one additional query, making this a more efficient method of
-                # obtaining all the natural key values for this instance;
-                queryset = self.Meta.model.objects.filter(pk=self.instance.pk)
-            self.natural_keys_values = self._collect_natural_key_values(
-                queryset, all_related_fields_natural_key_lookups
-            )
+        Example:
+            >>> self._resolve_lookup_field("device__location__name")
+            <django.db.models.fields.CharField: name>
+        """
+        query_path = self._get_query_path_from_field_path(lookup_field)
+        *field_names, lookup = query_path.split(LOOKUP_SEP)
+        model = self.Meta.model
+        for field_component in field_names:
+            model = model._meta.get_field(field_component).remote_field.model
+
+        return model._meta.get_field("id" if lookup == "pk" else lookup)
 
     def _get_lookup_field_name_and_output_field(self, lookup_field):
         """Get lookup field name and its corresponding output_field.
@@ -201,17 +284,13 @@ class BaseModelSerializer(OptInFieldsMixin, serializers.HyperlinkedModelSerializ
             >>> self._get_lookup_field_name_and_output_field("ipaddress__parent__network")
             ("ipaddress__parent", VarbinaryIPField)
         """
-        *field_names, lookup = lookup_field.split("__")
-        model = self.Meta.model
-        for field_component in field_names:
-            model = model._meta.get_field(field_component).remote_field.model
-
-        lookup = "id" if lookup == "pk" else lookup
-        field = model._meta.get_field(lookup)
+        field = self._resolve_lookup_field(lookup_field)
         # VarbinaryIPField needs to be handled specially in `_build_query_case_for_natural_key_field_lookup`
         output_field = field.__class__ if field.__class__ is VarbinaryIPField else models.CharField
 
-        field_name = "__".join(field_names)
+        query_path = self._get_query_path_from_field_path(lookup_field)
+        *field_names, _lookup = query_path.split(LOOKUP_SEP)
+        field_name = LOOKUP_SEP.join(field_names)
         return field_name, output_field
 
     def _build_query_case_for_natural_key_field_lookup(self, lookups):
@@ -249,11 +328,12 @@ class BaseModelSerializer(OptInFieldsMixin, serializers.HyperlinkedModelSerializ
 
             # Since VarbinaryIPField cant be cast into CharField we would have to set the output_field as
             # `VarbinaryIPField`
+            query_path = self._get_query_path_from_field_path(lookup_field)
             when_case = {
                 f"{field_name}__isnull": False,
-                "then": models.F(lookup_field)
+                "then": models.F(query_path)
                 if output_field == VarbinaryIPField
-                else Cast(models.F(lookup_field), models.CharField()),
+                else Cast(models.F(query_path), models.CharField()),
             }
             case_query[lookup_field] = models.Case(
                 models.When(**when_case),
@@ -276,10 +356,21 @@ class BaseModelSerializer(OptInFieldsMixin, serializers.HyperlinkedModelSerializ
         if not lookups:
             return natural_keys_values
 
+        # A UUID column is `char(32)` on MySQL but a native type on PostgreSQL, so casting it to a
+        # CharField above yields the unhyphenated form on the former and the canonical one on the latter.
+        # Normalize, so that a lookup such as `module__pk` reads the same on either backend and matches how
+        # the object's own `id` is rendered.
+        uuid_lookups = {
+            lookup for lookup in lookups if isinstance(self._resolve_lookup_field(lookup), models.UUIDField)
+        }
+
         for offset in range(0, len(lookups), CSV_NATURAL_KEY_QUERY_CHUNK):
             chunk = lookups[offset : offset + CSV_NATURAL_KEY_QUERY_CHUNK]
             case_query = self._build_query_case_for_natural_key_field_lookup(chunk)
             for item in queryset.annotate(**case_query).values(*chunk, "pk"):
+                for lookup in uuid_lookups.intersection(chunk):
+                    if (value := item[lookup]) != constants.CSV_NO_OBJECT:
+                        item[lookup] = str(uuid.UUID(value))
                 pk = item["pk"]
                 if pk not in natural_keys_values:
                     natural_keys_values[pk] = {}
@@ -293,25 +384,35 @@ class BaseModelSerializer(OptInFieldsMixin, serializers.HyperlinkedModelSerializ
         retrieves the natural_key_field_lookups for each related model, and prepends the field name
         to create a list of field lookups.
 
+        Returns:
+            (list): ORM field lookups (query paths) for the natural keys of relevant related models.
+
         Examples:
-            >>> # Example usage on Device
-            >>> self._get_related_fields_natural_key_field_lookups()
+            >>> DeviceSerializer()._get_related_fields_natural_key_field_lookups()
             [
-                "tenant__name",
-                "status__name",
+                "parent_bay__device__name",
+                "parent_bay__device__tenant__name",
+                "parent_bay__device_location_name",
+                ...
                 "role__name",
+                "tenant__name",
+                "platform__name",
                 "location__name",
                 "location__parent__name",
                 "location__parent__parent__name"
                 ...
+                "primary_ip4__parent__namespace__name",
+                "primary_ip4__host",
+                ...
             ]
-
         """
         model = self.Meta.model
         field_lookups = []
-        # NOTE: M2M and One2M fields field are ignored in csv export
-        fields = [
-            field
+        export_fields = self.context.get("export_fields") if not self.is_nested else None
+        selected_heads = {path.split(LOOKUP_SEP, 1)[0] for path in export_fields} if export_fields else None
+        # NOTE: one-to-many fields field are ignored in csv export
+        relations = [
+            (field.name, field.related_model)
             for field in model._meta.get_fields()
             if field.is_relation
             and not field.many_to_many
@@ -319,27 +420,205 @@ class BaseModelSerializer(OptInFieldsMixin, serializers.HyperlinkedModelSerializ
             # Ignore GenericRel since its `fk` and `content_type` would be used.
             and not isinstance(field, GenericRel)
         ]
+        # Serializers can specify `Meta.related_field_query_paths` for serializer relation fields that require
+        # a different ORM query path to resolve the releated model. Add those special cases to the relations list:
+        relations.extend(
+            (name, self._resolve_lookup_field(f"{name}__pk").model)
+            for name in getattr(self.Meta, "related_field_query_paths", {})
+        )
+        # In some cases (see `_get_fields_omitted_from_export()`) we may want to omit some fields from the export,
+        # even in the "default" case where `export_fields` is None.
+        omitted_fields = self._get_fields_omitted_from_export()
         # Get each related field model's natural_key_fields and prepend field name
-        for field in fields:
-            # ContentType and Group are not Nautobot Model hence do not have the `natural_key_field_lookups` attr.
-            # fallback to using default behavior for these fields
-            with contextlib.suppress(AttributeError):
-                field_lookups.extend(
-                    f"{field.name}__{lookup}" for lookup in field.related_model.csv_natural_key_field_lookups()
-                )
-        return field_lookups
+        for name, related_model in relations:
+            if name in omitted_fields:
+                # Implicitly excluded from the export
+                continue
+            if selected_heads is not None:
+                # Explicit `export_fields` was supplied, so skip over fields that aren't included in that list.
+                if name not in selected_heads:
+                    continue
+                # Nested paths (e.g. `device_type__manufacturer__name`) are exported as named; the relation's
+                # natural key is added only if the bare relation is selected too.
+                field_lookups.extend(path for path in export_fields if path.startswith(f"{name}__"))
+                if name not in export_fields:
+                    continue
+            # A relation with no natural-key lookups (ContentType, Group) keeps its default representation.
+            field_lookups.extend(f"{name}__{lookup}" for lookup in natural_key_lookups_for(related_model) or ())
+        # A nested path may repeat one of the natural key's lookups.
+        return list(dict.fromkeys(field_lookups))
 
-    def _is_csv_request(self):
-        """Return True if this a CSV export request"""
-        if self._force_csv:
-            return True
-        request = self.context.get("request")
-        return hasattr(request, "accepted_media_type") and "text/csv" in request.accepted_media_type
+    def _get_natural_key_lookups_value_for_field(self, field_name, natural_key_field_instance):
+        """Extract natural key field lookups for a specific field name.
+
+        Args:
+            field_name (str): The field name to extract lookups for.
+            natural_key_field_instance (dict): The dict containing natural key field values.
+
+        Example:
+            >>> natural_key_field_instance = Device.objects.values("tenant__name", "location__name", "location__parent__name", ...)
+            >>> _get_natural_key_lookups_value_for_field("location", natural_key_field_instance)
+            {
+                "location__name": "Sample Location",
+                "location__parent__name": "Sample Location Parent Name",
+                "location__parent__parent__name": "NoObject"
+                ...
+            }
+
+        """
+        data = {}
+        for key, value in natural_key_field_instance.items():
+            if key.startswith(f"{field_name}__"):
+                if isinstance(value, uuid.UUID):
+                    data[key] = str(value)
+                elif value == constants.VARBINARY_IP_FIELD_REPR_OF_CSV_NO_OBJECT:
+                    data[key] = constants.CSV_NO_OBJECT
+                elif value is None:
+                    # CSV has no null; JSON/YAML does, so only CSV needs the sentinel here.
+                    data[key] = constants.CSV_NULL_TYPE if self._is_csv_request() else None
+                else:
+                    data[key] = value
+        return data
+
+    def _get_m2m_natural_key_values(self, instance, field):
+        """
+        Represent a many-to-many field's members by their natural keys, for export.
+
+        Always a list; squeezing it into one CSV cell is the renderer's job. A member with a single-valued
+        natural key (e.g. a tag's name) is that scalar, otherwise it is a natural-key dict. Documents nest
+        that dict's lookups (`{"manufacturer": {"name": ...}}`) as `build_document_records` does for the
+        record's own relations; CSV keeps them flat (`{"manufacturer__name": ...}`), as its columns are.
+        """
+        members = getattr(instance, field.source or field.field_name).all()
+        member_keys = []
+        for member in members:
+            member_model = type(member)
+            try:
+                member_keys.append(member_model.natural_key_args_to_kwargs(member.natural_key()))
+            except (AttributeError, ValueError):
+                # No well-defined natural key for this model; fall back to the primary key
+                member_keys.append({"id": str(member.pk)})
+        if member_keys and all(len(member_key) == 1 for member_key in member_keys):
+            return [str(next(iter(member_key.values()))) for member_key in member_keys]
+        if self._is_csv_request():
+            return member_keys
+        return [nest_flat_dict(member_key) for member_key in member_keys]
+
+
+class BaseModelSerializer(OptInFieldsMixin, NaturalKeyRepresentationMixin, serializers.HyperlinkedModelSerializer):
+    """
+    This base serializer implements common fields and logic for all ModelSerializers.
+
+    Namely, it:
+
+    - defines the `display` field which exposes a human friendly value for the given object.
+    - ensures that `id` field is always present on the serializer as well.
+    - ensures that `created` and `last_updated` fields are always present if applicable to this model and serializer.
+    - ensures that `object_type` field is always present on the serializer which represents the content-type of this
+      serializer's associated model (e.g. "dcim.device"). This is required as the OpenAPI schema, using the
+      PolymorphicProxySerializer class defined below, relies upon this field as a way to identify to the client
+      which of several possible serializers are in use for a given attribute.
+    - supports `?depth` query parameter. It is passed in as `nested_depth` to the `build_nested_field()` function
+      to enable the dynamic generation of nested serializers.
+    """
+
+    serializer_field_mapping = {
+        **serializers.ModelSerializer.serializer_field_mapping,
+        LaxURLModelField: LaxURLField,
+    }
+
+    serializer_related_field = NautobotHyperlinkedRelatedField
+
+    id = serializers.UUIDField(read_only=False, default=serializers.CreateOnlyDefault(uuid.uuid4))
+    display = serializers.SerializerMethodField(read_only=True, help_text="Human friendly display value")
+    object_type = ObjectTypeField()
+    # composite_key = serializers.SerializerMethodField()  # TODO: Revisit if we reintroduce composite keys
+    natural_slug = serializers.SerializerMethodField()
+
+    def __init__(self, *args, force_csv=False, for_import_export=False, **kwargs):
+        """
+        Instantiate a BaseModelSerializer.
+
+        The two kwargs below are independent; the `ExportObjectList` job sets both for CSV and only
+        `for_import_export` for the JSON/YAML documents.
+
+        The force_csv kwarg allows you to force _is_csv_request() to evaluate True without passing a Request object,
+        which is necessary to be able to export appropriately structured CSV from a Job that doesn't have a Request.
+        Because CSV can only carry strings, it also selects the coercions the documents skip (`None` becomes
+        `CSV_NULL_TYPE`, scalar-keyed M2M members are comma-joined).
+
+        The for_import_export kwarg marks this as the import/export file representation rather than a REST
+        response, which is what makes every M2M field visible (see `_include_all_m2m_by_default()`) rather than
+        just the default subset a REST response carries.
+        """
+        self._force_csv = force_csv
+        self._for_import_export = for_import_export
+
+        super().__init__(*args, **kwargs)
+        # If it is not a Nested Serializer, we should set the depth argument to whatever is in the request's context
+        if not self.is_nested:
+            self.Meta.depth = self.context.get("depth", 0)
+
+        # Check if this is a natural-key export (CSV or JSON/YAML);
+        if self._use_natural_keys() and self.instance:
+            # Retrieve the natural key values of related fields in an optimized way.
+            all_related_fields_natural_key_lookups = self._get_related_fields_natural_key_field_lookups()
+            if isinstance(self.instance, models.QuerySet):
+                queryset = self.instance
+            else:
+                # We would only need to run one additional query, making this a more efficient method of
+                # obtaining all the natural key values for this instance;
+                queryset = self.Meta.model.objects.filter(pk=self.instance.pk)
+            self.natural_keys_values = self._collect_natural_key_values(
+                queryset, all_related_fields_natural_key_lookups
+            )
+
+    def _include_all_m2m_by_default(self):
+        """Widen `OptInFieldsMixin`'s default: an export file must carry every M2M field to be re-importable."""
+        return self._for_import_export
 
     @property
     def is_nested(self):
         """Return whether this is a nested serializer."""
         return getattr(self.Meta, "is_nested", False)
+
+    def translate_import_match_field_and_value_to_database_lookup(self, field_name, value):
+        """For a given field and value, get the queryset filter that import can use to find a matching, existing record.
+
+        By default, this method passes the field's source to `self._get_query_path_from_field_path()`, which replaces it
+        with the database lookup that the serializer maps it to in `Meta.related_field_query_paths`, if there is one.
+        The result is used as the filter lookup, which is sufficient in most cases:
+
+            >>> IPAddressSerializer().translate_import_match_field_and_value_to_database_lookup("description", "Hello world")
+            {'description': 'Hello world'}
+
+        Because `IPAddressSerializer.Meta.related_field_query_paths = {"namespace": "parent__namespace"}`:
+
+            >>> IPAddressSerializer().translate_import_match_field_and_value_to_database_lookup("namespace", global_namespace)
+            {'parent__namespace': <Namespace: Global>}
+
+        Override this method when the *value* needs to be transformed somehow to satisfy the queryset filter.
+        One example override is in the IPAddress serializer, which is often given an `address` value as a match field,
+        but ideally wants to match existing IPAddress records by the `host` portion alone. Thus, it overrides this
+        method to behave as follows for this special case:
+
+            >>> IPAddressSerializer().translate_import_match_field_and_value_to_database_lookup("address", netaddr.IPNetwork("10.0.0.1/24"))
+            {'host': netaddr.IPAddress('10.0.0.1')}
+
+        Important: any override *must* safely handle the possibility that `value` may be `None`, because this method
+        is called with `None` when validating match fields, including when determining a model's default match fields
+        during export and import.
+
+        Args:
+            field_name (str): The name of a match field of this serializer.
+            value (Any): The record's value for the field, as returned by the field's `to_internal_value()`, or None.
+
+        Returns:
+            (dict): Filter parameter(s) and corresponding value(s) to filter the model's queryset on.
+        """
+        field_path = self.fields[field_name].source.replace(".", LOOKUP_SEP)
+        query_path = self._get_query_path_from_field_path(field_path)
+        return {query_path: value}
 
     @extend_schema_field(serializers.CharField)
     def get_display(self, instance):
@@ -428,15 +707,13 @@ class BaseModelSerializer(OptInFieldsMixin, serializers.HyperlinkedModelSerializ
             ):
                 return False
 
-            # Skip M2M and reverse-FK (one-to-many) fields on CSV requests — they can't be flattened
-            # into a single CSV cell. ContentType M2M is specially handled and remains exportable.
+            # In a natural-key rendering, skip reverse-FK (one-to-many) fields. They *could* be rendered
+            # like M2M members, but the relation is owned by the child's FK, so an importer has no way to
+            # set them from this side: they would be export-only, and unbounded in size (a Device has
+            # arbitrarily many Interfaces). Export those child models as their own content-type instead.
             with contextlib.suppress(FieldDoesNotExist):
-                if self._is_csv_request():
-                    field = self.Meta.model._meta.get_field(field)
-                    if field.many_to_many and field.related_model is not ContentType:
-                        return False
-                    if field.one_to_many:
-                        return False
+                if self._use_natural_keys() and self.Meta.model._meta.get_field(field).one_to_many:
+                    return False
             return True
 
         fields = [field for field in fields if filter_field(field)]
@@ -470,39 +747,6 @@ class BaseModelSerializer(OptInFieldsMixin, serializers.HyperlinkedModelSerializ
 
         return super().build_field(field_name, info, model_class, nested_depth)
 
-    def _get_natural_key_lookups_value_for_field(self, field_name, natural_key_field_instance):
-        """Extract natural key field lookups for a specific field name.
-
-        Args:
-            field_name (str): The field name to extract lookups for.
-            natural_key_field_instance (dict): The dict containing natural key field values.
-
-        Example:
-            >>> natural_key_field_instance = Device.objects.values("tenant__name", "location__name", "location__parent__name", ...)
-            >>> _get_natural_key_lookups_value_for_field("location", natural_key_field_instance)
-            {
-                "location__name": "Sample Location",
-                "location__parent__name": "Sample Location Parent Name",
-                "location__parent__parent__name": "NoObject"
-                ...
-            }
-
-        """
-        data = {}
-        for key, value in natural_key_field_instance.items():
-            if key.startswith(f"{field_name}__"):
-                if isinstance(value, uuid.UUID):
-                    data[key] = str(value)
-                elif value == constants.VARBINARY_IP_FIELD_REPR_OF_CSV_NO_OBJECT:
-                    data[key] = constants.CSV_NO_OBJECT
-                elif value == "":
-                    data[key] = value
-                elif not value:
-                    data[key] = constants.CSV_NULL_TYPE
-                else:
-                    data[key] = value
-        return data
-
     def to_representation(self, instance):
         # For nested (depth > 0) serializers, downgrade related objects that the requesting user is not
         # permitted to view to their brief {id, object_type, url, display} representation rather than leaking
@@ -518,8 +762,26 @@ class BaseModelSerializer(OptInFieldsMixin, serializers.HyperlinkedModelSerializ
         data = super().to_representation(instance)
         altered_data = {}
 
-        if self._is_csv_request():
+        if self._use_natural_keys():
+            # CSV can only carry strings, so it represents a null as the CSV_NULL_TYPE sentinel; JSON/YAML
+            # keep the real None. Sentinels are in-band (indistinguishable from a value that happens to
+            # equal them), so they are only emitted where the format leaves no alternative.
+            def scalar(value):
+                return constants.CSV_NULL_TYPE if (value is None and self._is_csv_request()) else value
+
+            omitted_fields = self._get_fields_omitted_from_export()
             for key, value in data.items():
+                if key in omitted_fields:
+                    continue
+                field = self.fields.get(key)
+                if isinstance(field, serializers.ManyRelatedField) and isinstance(
+                    field.child_relation, NautobotHyperlinkedRelatedField
+                ):
+                    # M2M field - represent members by their natural keys.
+                    # (M2M fields with other child types, e.g. ContentTypeField or SerializedPKRelatedField,
+                    # keep their existing representations, which already round-trip through the parser.)
+                    altered_data[key] = self._get_m2m_natural_key_values(instance, field)
+                    continue
                 if cleaned_natural_key_field_instance := self.natural_keys_values.get(instance.pk):
                     # FK field with natural_field_lookups
                     if natural_key_field_lookups_for_field := self._get_natural_key_lookups_value_for_field(
@@ -528,9 +790,9 @@ class BaseModelSerializer(OptInFieldsMixin, serializers.HyperlinkedModelSerializ
                         altered_data.update(natural_key_field_lookups_for_field)
                     else:
                         # Not FK field
-                        altered_data[key] = constants.CSV_NULL_TYPE if value is None else value
+                        altered_data[key] = scalar(value)
                 else:
-                    altered_data[key] = constants.CSV_NULL_TYPE if value is None else value
+                    altered_data[key] = scalar(value)
         else:
             altered_data = data
 
@@ -631,13 +893,8 @@ class ValidatedModelSerializer(BaseModelSerializer):
                 qs = ct_model.objects
                 # Layer view permission on top of the existence check when we have an authenticated
                 # request; programmatic use without a request still gets the existence check.
-                if (
-                    "request" in self.context
-                    and self.context["request"]
-                    and self.context["request"].user
-                    and hasattr(qs, "restrict")
-                ):
-                    qs = qs.restrict(self.context["request"].user, "view")
+                if request := get_request_with_user(self.context):
+                    qs = restrict_queryset(qs, request.user)
                 try:
                     qs.get(pk=fk)
                 except ObjectDoesNotExist as e:
@@ -666,7 +923,11 @@ class WritableNestedSerializer(BaseModelSerializer):
     """
 
     def get_queryset(self):
-        return self.Meta.model.objects
+        """The objects that may be referenced, limited to those the requesting user (if any) may view."""
+        queryset = self.Meta.model.objects
+        if request := get_request_with_user(self.context):
+            queryset = restrict_queryset(queryset, request.user)
+        return queryset
 
     def to_internal_value(self, data):
         if data is None:
@@ -684,14 +945,12 @@ class WritableNestedSerializer(BaseModelSerializer):
                     del params[field_name]
 
             queryset = self.get_queryset()
-            try:
-                return queryset.get(**params)
-            except ObjectDoesNotExist:
-                raise ValidationError(f"Related object not found using the provided attributes: {params}")
-            except MultipleObjectsReturned:
-                raise ValidationError(f"Multiple objects match the provided attributes: {params}")
-            except FieldError as e:
-                raise ValidationError(e)
+            if request := get_request_with_user(self.context):
+                try:
+                    queryset = restrict_related_lookups(queryset, params, request)
+                except ValueError as e:
+                    raise ValidationError(str(e)) from e
+            return resolve_related_object(queryset, params)
 
         queryset = self.get_queryset()
         pk = None
@@ -700,11 +959,11 @@ class WritableNestedSerializer(BaseModelSerializer):
             # PK is an int for this model. This is usually the Group or Content-Type model
             try:
                 pk = int(data)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError) as err:
                 raise ValidationError(
                     "Related objects must be referenced by ID or by dictionary of attributes. Received an "
                     f"unrecognized value: {data}"
-                )
+                ) from err
 
         else:
             # We assume a type of UUIDField for all other models
@@ -713,16 +972,16 @@ class WritableNestedSerializer(BaseModelSerializer):
             try:
                 # Ensure the pk is a valid UUID
                 pk = uuid.UUID(str(data))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError) as err:
                 raise ValidationError(
                     "Related objects must be referenced by ID or by dictionary of attributes. Received an "
                     f"unrecognized value: {data}"
-                )
+                ) from err
 
         try:
             return queryset.get(pk=pk)
-        except ObjectDoesNotExist:
-            raise ValidationError(f"Related object not found using the provided ID: {pk}")
+        except ObjectDoesNotExist as err:
+            raise ValidationError(f"Related object not found using the provided ID: {pk}") from err
 
 
 class PolymorphicProxySerializer(_PolymorphicProxySerializer):
@@ -832,7 +1091,8 @@ class RelationshipModelSerializerMixin(ValidatedModelSerializer):
         return instance
 
     def update(self, instance, validated_data):
-        relationships_key_specified = "relationships" in self.context["request"].data
+        request = self.context.get("request")
+        relationships_key_specified = "relationships" in getattr(request, "data", {})
         relationships_data = validated_data.pop("relationships", {})
         required_relationships_errors = self.Meta().model.required_related_objects_errors(
             output_for="api",
@@ -886,7 +1146,7 @@ class RelationshipModelSerializerMixin(ValidatedModelSerializer):
                 add_objects = []
                 remove_assocs = []
 
-                for obj, assoc in zip(existing_objects, existing_associations):
+                for obj, assoc in zip(existing_objects, existing_associations, strict=True):
                     if obj not in expected_objects:
                         remove_assocs.append(assoc)
                 for obj in expected_objects:

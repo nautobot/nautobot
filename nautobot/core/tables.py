@@ -1,11 +1,14 @@
 import contextlib
+from enum import Enum
+import itertools
 import logging
 
 from django.conf import settings
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.contenttypes.fields import GenericForeignKey
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import FieldDoesNotExist, FieldError
-from django.db.models import Prefetch, QuerySet
+from django.db.models import Prefetch, Q, QuerySet
 from django.db.models.fields.related import ForeignKey, RelatedField
 from django.db.models.fields.reverse_related import ManyToOneRel
 from django.urls import reverse
@@ -16,7 +19,7 @@ from django.utils.text import Truncator
 import django_tables2
 from django_tables2.data import TableData, TableQuerysetData
 from django_tables2.rows import BoundRows
-from django_tables2.utils import Accessor, OrderBy, OrderByTuple
+from django_tables2.utils import Accessor
 
 from nautobot.core.models.querysets import count_related
 from nautobot.core.templatetags import helpers
@@ -41,11 +44,25 @@ class BaseTable(django_tables2.Table):
     Default table for object lists.
     """
 
+    class RowOverviewsVisibility(Enum):
+        """Whether a table renders the per-row button that expands the row to reveal the object's overview.
+
+        Attributes:
+            HIDE (str): Never render the button (value: "hide").
+            SHOW (str): Always render the button (value: "show").
+            TABLE_DEFAULT (str): Leave the decision to the table's `Meta.show_row_overviews` (value: "table_default").
+        """
+
+        HIDE = "hide"
+        SHOW = "show"
+        TABLE_DEFAULT = "table_default"
+
     class Meta:
         attrs = {
             "class": "table table-hover nb-table-headings",
         }
         default = helpers.HTML_NONE
+        show_row_overviews = True
 
     def __init__(
         self,
@@ -59,7 +76,9 @@ class BaseTable(django_tables2.Table):
         row_attrs=None,
         data_transform_callback=None,
         configurable=False,
+        sticky_headers=False,
         is_object_embedded_search_results=False,
+        row_overviews_visibility=RowOverviewsVisibility.HIDE,
         **kwargs,
     ):
         """
@@ -80,8 +99,14 @@ class BaseTable(django_tables2.Table):
                 Used for example in IPAM views to inject "fake" records for "available" Prefixes, IPAddresses, or VLANs.
             configurable (bool): Include cog wheel icon with "Table Configuration" form; this arg is ignored when
                 `is_object_embedded_search_results` is set to `True`.
+            sticky_headers (bool): Pin the table's column headers to the top of the page while the page is scrolled.
+                This arg is ignored when `is_object_embedded_search_results` is set to `True`.
             is_object_embedded_search_results (bool): When set to `True` disable table configuration and sorting, render
                 columns unaffected by any user configuration, with static order and visibility.
+            row_overviews_visibility (RowOverviewsVisibility): Whether to include a per-row button that expands the
+                row to reveal the object's overview. Defaults to `HIDE`, opting out regardless of `Meta`. Pass
+                `TABLE_DEFAULT` to defer to the table's `Meta.show_row_overviews`, which tables that expand their
+                rows to children instead set to `False`.
             **kwargs (dict, optional): Passed through to django_tables2.Table
         Warning:
             Do not modify/set the `base_columns` attribute after BaseTable class is instantiated.
@@ -135,6 +160,7 @@ class BaseTable(django_tables2.Table):
         if is_object_embedded_search_results:
             configurable = False
             orderable = False
+            sticky_headers = False
             if row_attrs is None:
                 row_attrs = {}
             row_attrs["hx-get"] = lambda record: record.get_absolute_url(api=True)
@@ -145,8 +171,27 @@ class BaseTable(django_tables2.Table):
         self.configurable = configurable
         self.is_object_embedded_search_results = is_object_embedded_search_results
 
+        if row_overviews_visibility is self.RowOverviewsVisibility.TABLE_DEFAULT:
+            show_row_overviews = getattr(self.Meta, "show_row_overviews", True)
+        else:
+            show_row_overviews = row_overviews_visibility is self.RowOverviewsVisibility.SHOW
+
+        from nautobot.core.views.utils import has_overview  # Avoid circular import through nautobot.extras.tables
+
+        # Overview toggles are relevant only for views with overview endpoints, and embedded search results tables are
+        # a special case in which `show_row_overviews` must be disabled regardless of table configuration.
+        self.show_row_overviews = show_row_overviews and not is_object_embedded_search_results and has_overview(model)
+        if self.show_row_overviews:
+            kwargs["extra_columns"] = [
+                *kwargs.get("extra_columns", []),
+                ("overview", OverviewColumn(url_name=get_route_for_model(model, "overview"))),
+            ]
+
         # Init table
         super().__init__(*args, order_by=order_by, orderable=orderable, row_attrs=row_attrs, **kwargs)
+
+        if sticky_headers:
+            self.attrs["class"] = " ".join([self.attrs.get("class", ""), "nb-table-sticky-headers"]).strip()
 
         if not isinstance(self.data, TableQuerysetData):
             # LinkedCountColumns don't work properly if the data is a list of dicts instead of a queryset,
@@ -191,13 +236,18 @@ class BaseTable(django_tables2.Table):
             if user is not None and not isinstance(user, AnonymousUser):
                 columns = user.get_config(f"tables.{self.__class__.__name__}.columns")
         if columns:
-            for name, column in self.base_columns.items():
+            for name in self.base_columns.keys():
                 if name in columns and name not in self.exclude:
                     self.columns.show(name)
                 else:
                     self.columns.hide(name)
             self.sequence = [c for c in columns if c in self.base_columns]
 
+        # Always include the overview column, if enabled on the table, right after the PK column
+        if self.show_row_overviews:
+            with contextlib.suppress(ValueError):
+                self.sequence.remove("overview")
+            self.sequence.insert(0, "overview")
         # Always include PK and actions columns, if defined on the table, as first and last columns respectively
         if pk:
             with contextlib.suppress(ValueError):
@@ -226,6 +276,7 @@ class BaseTable(django_tables2.Table):
             select_fields = []
             prefetch_fields = []
             count_fields = []
+            relationship_peer_lookups = None
             for column in self.columns:
                 if not column.visible:
                     continue
@@ -264,6 +315,41 @@ class BaseTable(django_tables2.Table):
                         )
                     continue
 
+                if isinstance(column.column, RelationshipColumn):
+                    # Prefetch the associations and their peers once for every relationship column. A peer
+                    # prefetch raises on a stale ContentType (an uninstalled App), so then prefetch only the
+                    # associations and let those peers resolve per row.
+                    if relationship_peer_lookups is None:
+                        model_ct = ContentType.objects.get_for_model(model)
+                        relationship_peer_lookups = (
+                            (
+                                "source_for_associations__source",
+                                "source_for_associations__destination",
+                                "destination_for_associations__source",
+                                "destination_for_associations__destination",
+                            )
+                            if all(
+                                ContentType.objects.get_for_id(ct_id).model_class() is not None
+                                for relationship in models.Relationship.objects.filter(
+                                    Q(source_type=model_ct) | Q(destination_type=model_ct)
+                                )
+                                for ct_id in (relationship.source_type_id, relationship.destination_type_id)
+                            )
+                            else ("source_for_associations", "destination_for_associations")
+                        )
+                    for lookup in relationship_peer_lookups:
+                        if lookup not in prefetch_fields:
+                            prefetch_fields.append(lookup)
+                    continue
+
+                # Walk the accessor, joining leading ForeignKeys and prefetching from the first to-many hop on:
+                #   "tenant__tenant_group"            -> select_related("tenant__tenant_group")
+                #   "interfaces"                      -> prefetch_related("interfaces")
+                #   "interface__ip_addresses"         -> select_related("interface"),
+                #                                        prefetch_related("interface__ip_addresses")
+                #   "interface__ip_addresses__parent" -> select_related("interface"),
+                #                                        prefetch_related("interface__ip_addresses__parent")
+                # A reverse many-to-many hop is not followed. BaseTableAccessorWalkTestCase covers each shape.
                 column_model = model
                 accessor = column.accessor
                 select_path = []
@@ -277,8 +363,10 @@ class BaseTable(django_tables2.Table):
                         # Follow ForeignKeys to the related model via select_related
                         select_path.append(field_name)
                         column_model = field.remote_field.model
-                    elif isinstance(field, (RelatedField, ManyToOneRel)) and not select_path:
-                        # Follow O2M and M2M relations to the related model via prefetch_related
+                    elif isinstance(field, (RelatedField, ManyToOneRel)):
+                        # Follow O2M and M2M relations via prefetch_related, after any ForeignKeys already walked
+                        if select_path and not prefetch_path:
+                            prefetch_path = [*select_path]
                         prefetch_path.append(field_name)
                         column_model = field.remote_field.model
                     elif isinstance(field, GenericForeignKey) and not select_path:
@@ -292,7 +380,7 @@ class BaseTable(django_tables2.Table):
                         break
                 if select_path:
                     select_fields.append("__".join(select_path))
-                elif prefetch_path:
+                if prefetch_path:
                     prefetch_fields.append("__".join(prefetch_path))
 
             if select_fields:
@@ -331,17 +419,27 @@ class BaseTable(django_tables2.Table):
             self.data.set_table(self)
             self.rows = BoundRows(data=self.data, table=self, pinned_data=self.pinned_data)
 
+    def get_row_url(self, record):
+        """Return the destination for a clickable row, or None if navigation is unavailable."""
+        return record.get_absolute_url()
+
+    def before_render(self, request):
+        # django-tables2's TemplateColumn replaces the template context's `request` with `table.request`, which is
+        # only set by RequestConfig; ensure that column templates can always use `request.path` and the like.
+        super().before_render(request)
+        self.request = request
+
     @property
     def configurable_columns(self):
         selected_columns = [
             (name, column.verbose_name)
             for name, column in self.columns.items()
-            if name in self.sequence and name not in ["pk", "actions"]
+            if name in self.sequence and name not in ["pk", "actions", "overview"]
         ]
         available_columns = [
             (name, column.verbose_name)
             for name, column in self.columns.items()
-            if name not in self.sequence and name not in ["pk", "actions"]
+            if name not in self.sequence and name not in ["pk", "actions", "overview"]
         ]
         return selected_columns + available_columns
 
@@ -349,45 +447,69 @@ class BaseTable(django_tables2.Table):
     def visible_columns(self):
         return [name for name, column in self.columns.items() if column.visible and name not in self.exclude]
 
-    @property
-    def order_by(self):
-        return self._order_by
+    # Optional per-table overrides mapping a column name to the serializer field path it exports as
+    # (or to None to exclude the column from export field selections entirely).
+    column_serializer_field_overrides = {}
 
-    @order_by.setter
-    def order_by(self, value):
+    def serializer_paths_by_visible_column(self, serializer_class):
         """
-        Order the rows of the table based on columns.
+        Map each of this table's visible data columns to its serializer field path, or to None if it has none.
 
-        Arguments:
-            value: iterable or comma separated string of order by aliases.
+        The mapping is heuristic: a column maps to `accessor.replace(".", "__")` if the head of that path
+        is a field of the given serializer, and a custom-field column maps to its own `cf_<key>` name; a
+        table may override individual columns via `column_serializer_field_overrides`. Columns with no
+        serializer counterpart (buttons, computed fields, relationships, ...) map to None, so that a
+        caller can report what it could not carry over; the non-data `pk` and `actions` columns are left
+        out of the mapping entirely.
+
+        A `LinkedCountColumn` never maps to its own name, even where the serializer declares a matching
+        field, since such a field reads an annotation this table adds for display rather than anything
+        stored on the record. It maps instead to the relation it counts, where the serializer exposes
+        that relation and `LinkedCountColumn.counted_relation()` can identify it -- so `vrf_count`
+        carries the VRFs themselves rather than dropping out. Otherwise it maps to None.
+
+        Returns:
+            (dict): `{column_name: serializer_field_path_or_None}`, in column display order.
         """
-        # The below block of code is copied from Table.order_by()
-        # due to limitations in directly calling parent class methods within a property setter.
-        # See Python bug report: https://bugs.python.org/issue14965
+        # Instantiated the way an export instantiates it, as `validate_field_paths()` also takes care to
+        # do: `for_import_export=True` is what makes the opt-in M2M fields readable (see
+        # `OptInFieldsMixin._readable_m2m_sources`), and without it every column backed by one of them --
+        # the VRFs behind `PrefixTable.vrf_count`, say -- looks unexportable.
+        serializer = serializer_class(context={"request": None, "depth": 0}, for_import_export=True)
+        serializer_fields = serializer.fields
+        paths = {}
+        for name in self.visible_columns:
+            if name in ("pk", "actions"):
+                continue
+            if name in self.column_serializer_field_overrides:
+                paths[name] = self.column_serializer_field_overrides[name] or None
+                continue
+            column = self.columns[name].column
+            if isinstance(column, LinkedCountColumn):
+                # The count itself is unexportable, so carry the relation it counts where there is one
+                relation = column.counted_relation(self._meta.model)
+                paths[name] = relation if relation in serializer_fields else None
+                continue
+            if isinstance(column, CustomFieldColumn):
+                # A custom-field column renders from the model's `_custom_field_data`, so its accessor is
+                # of no use here; an export names the custom field itself, which is the column's own name.
+                paths[name] = name
+                continue
+            accessor = str(self.columns[name].accessor).replace(".", "__")
+            head = accessor.split("__", 1)[0]
+            paths[name] = accessor if head in serializer_fields else None
+        return paths
 
-        # collapse empty values to ()
-        order_by = () if not value else value
-        # accept string
-        order_by = order_by.split(",") if isinstance(order_by, str) else order_by
-        valid = []
+    def serializer_paths_for_visible_columns(self, serializer_class):
+        """
+        The serializer field paths of this table's visible columns, for use as a default export field selection.
 
-        for alias in order_by:
-            name = OrderBy(alias).bare
-            if name in self.columns and self.columns[name].orderable:
-                valid.append(alias)
-        self._order_by = OrderByTuple(valid)
-
-        # Nautobot-specific logic begins here
-        if self._order_by:
-            self.hide_hierarchy_ui = True
-            if isinstance(self.data.data, QuerySet) and hasattr(self.data.data, "without_tree_fields"):
-                self.data.data = self.data.data.without_tree_fields()
-        elif not self.hide_hierarchy_ui:
-            if isinstance(self.data.data, QuerySet) and hasattr(self.data.data, "with_tree_fields"):
-                self.data.data = self.data.data.with_tree_fields()
-
-        # Resume base class implementation
-        self.data.order_by(self._order_by)
+        Columns with no serializer counterpart are omitted; see `serializer_paths_by_visible_column()`,
+        which additionally reports those. Duplicates are collapsed, two columns being able to map to the
+        same path, since a field selection names each field once.
+        """
+        paths = self.serializer_paths_by_visible_column(serializer_class).values()
+        return list(dict.fromkeys(path for path in paths if path))
 
     def add_conditional_prefetch(self, table_field, db_column=None, prefetch=None):
         """Conditionally prefetch the specified database column if the related table field is visible.
@@ -445,6 +567,58 @@ class ToggleColumn(django_tables2.CheckBoxColumn):
             '<input type="checkbox" class="toggle form-check-input nb-form-check-input-sm mt-2"'
             ' aria-label="Toggle all rows" title="Toggle all" />'
         )
+
+
+class OverviewColumn(django_tables2.TemplateColumn):
+    """Per-row button that expands the row to reveal the object's overview."""
+
+    template_code = """
+    <button
+        aria-expanded="false"
+        class="btn m-n2 nb-overview-toggle p-2 text-secondary"
+        data-nb-overview-row-id="overview-{{ record.pk }}"
+        data-nb-title-collapsed="Show details for {{ record }}"
+        data-nb-title-expanded="Hide details for {{ record }}"
+        hx-get="{% url overview_url_name pk=record.pk %}"
+        hx-indicator="closest .table-responsive"
+        hx-swap="afterend"
+        hx-sync="this:drop"
+        hx-target="closest tr"
+        hx-trigger="click[this.getAttribute('aria-expanded') === 'false']"
+        hx-vals='{"colspan_content": {{ colspan_content }}, "colspan_offset": {{ colspan_offset }}}'
+        title="Show details for {{ record }}"
+        type="button"
+    >
+        <span class="visually-hidden">Show details for {{ record }}</span>
+        <span aria-hidden="true" class="mdi mdi-unfold-more-horizontal"></span>
+    </button>
+    """
+
+    def __init__(self, url_name, *args, **kwargs):
+        kwargs.setdefault("attrs", {"td": {"class": "nb-w-0"}})
+        super().__init__(
+            *args,
+            template_code=self.template_code,
+            extra_context={"overview_url_name": url_name},
+            orderable=False,
+            verbose_name="",
+            **kwargs,
+        )
+
+    def get_context_data(self, *, record, table, value, bound_column, **kwargs):
+        columns = table.visible_columns
+        # `takewhile` stops at the first content column, so only the leading toggle and checkbox cells are counted
+        colspan_offset = len(list(itertools.takewhile(lambda name: name in ("overview", "pk"), columns)))
+        colspan_content = len(columns) - colspan_offset
+        # A configurable table renders an extra cell for the config button, unless the last column is `actions` and
+        # hosts the button itself, as in `inc/table.html`
+        if table.configurable and columns[-1] != "actions":
+            colspan_content += 1
+        return {
+            **super().get_context_data(record=record, table=table, value=value, bound_column=bound_column, **kwargs),
+            "colspan_content": colspan_content,
+            "colspan_offset": colspan_offset,
+        }
 
 
 class BooleanColumn(django_tables2.Column):
@@ -550,7 +724,7 @@ class ButtonsColumn(django_tables2.TemplateColumn):
             prepend_template=prepend_template,
         )
 
-        super().__init__(template_code=template_code, *args, **kwargs)
+        super().__init__(*args, template_code=template_code, **kwargs)
 
         self.extra_context.update(
             {
@@ -590,7 +764,7 @@ class ApprovalButtonsColumn(django_tables2.TemplateColumn):
         comment_route = "extras:approvalworkflowstage_comment"
         deny_route = "extras:approvalworkflowstage_deny"
 
-        super().__init__(template_name=self.template_name, *args, **kwargs)
+        super().__init__(*args, template_name=self.template_name, **kwargs)
 
         self.extra_context.update(
             {
@@ -665,7 +839,7 @@ class ColoredLabelColumn(django_tables2.TemplateColumn):
     """
 
     def __init__(self, *args, **kwargs):
-        super().__init__(template_code=self.template_code, *args, **kwargs)
+        super().__init__(*args, template_code=self.template_code, **kwargs)
 
 
 class LinkedCountColumn(django_tables2.Column):
@@ -744,6 +918,46 @@ class LinkedCountColumn(django_tables2.Column):
         self.model = get_model_for_view_name(self.viewname)
         super().__init__(*args, default=default, **kwargs)
 
+    def counted_relation(self, model):
+        """The name of `model`'s own relation to the objects this column counts, or None if it is not one field.
+
+        A count column stands in for a relation: `PrefixTable.vrf_count` counts what `Prefix.vrfs` holds.
+        That makes the relation the natural thing to carry in the column's place where a count itself
+        cannot be carried -- an export, whose queryset has no `annotate()` behind the count.
+
+        Returns None unless the relation is a single field of `model`, which rules out a count reached
+        through an intermediate model (`CloudNetworkTable.circuit_count`, via circuit terminations) or
+        through the static group association machinery (`dynamic_group_count`): there is then no one
+        relation for a column to hold.
+        """
+        lookup = self.lookup or self._derived_lookup(model)
+        if not lookup or "__" in lookup:
+            return None
+        try:
+            # The far end of the relation, as the counted model names it: the reverse query name of a
+            # forward field, or the field's own name where `lookup` is itself a reverse accessor.
+            far_end = model._meta.get_field(lookup).remote_field.name
+        except (FieldDoesNotExist, AttributeError):
+            return None
+        # The two ends must describe the *same* relation. Without this check, a coincidental relation to
+        # the counted model gets mistaken for the counted one: `VpnTunnelEndpoint.dynamic_group_count`
+        # counts through static group associations, and `get_related_field_for_models()` offers its
+        # unrelated `protected_prefixes_dg` M2M, whose members are something else entirely.
+        if self.reverse_lookup and self.reverse_lookup != far_end:
+            return None
+        return lookup
+
+    def _derived_lookup(self, model):
+        """The relation from `model` to the counted model, where `lookup` was not given explicitly."""
+        if self.model is None:
+            return None
+        try:
+            # Raises if the two models have more than one relation, i.e. if which one is counted is ambiguous
+            related_field = get_related_field_for_models(model, self.model)
+        except AttributeError:
+            return None
+        return related_field.name if related_field is not None else None
+
     def render(self, *, bound_column, record, value):  # pylint: disable=arguments-differ  # tables2 varies its kwargs
         related_record = None
         try:
@@ -797,10 +1011,6 @@ class ContentTypesColumn(django_tables2.ManyToManyColumn):
     """
     Display a list of `content_types` m2m assigned to an object.
 
-    Default sorting of content-types is by pk. This sorting comes at a per-row
-    performance hit to querysets for table views. If this becomes an issue,
-    set `sort_items=False`.
-
     Args:
         sort_items (bool): Whether to sort by `(app_label, name)`.
         truncate_words (Optional[int]): Number of words at which to truncate, or `None` to disable.
@@ -812,9 +1022,12 @@ class ContentTypesColumn(django_tables2.ManyToManyColumn):
         self.truncate_words = truncate_words
 
     def filter(self, qs):
-        """Overload filter to optionally sort items."""
+        """Overload filter to optionally sort items.
+
+        Sorts in Python, since `qs.order_by()` would discard the prefetched content types and query once per row.
+        """
         if self.sort_items:
-            qs = qs.order_by("app_label", "model")
+            return sorted(qs.all(), key=lambda content_type: (content_type.app_label, content_type.model))
         return qs.all()
 
     def render(self, value):
@@ -899,12 +1112,13 @@ class RelationshipColumn(django_tables2.Column):
         self.peer_side = choices.RelationshipSideChoices.OPPOSITE[side]
         kwargs.setdefault("verbose_name", relationship.get_label(side))
         kwargs.setdefault("accessor", Accessor("associations"))
-        super().__init__(orderable=False, *args, **kwargs)
+        super().__init__(*args, orderable=False, **kwargs)
 
     def render(self, *, record, value):  # pylint: disable=arguments-differ  # tables2 varies its kwargs
         # Filter the relationship associations by the relationship instance.
         # Since associations accessor returns all the relationship associations regardless of the relationship.
-        value = [v for v in value if v.relationship == self.relationship]
+        # Compare by id, since `v.relationship` would fetch the Relationship for each association.
+        value = [v for v in value if v.relationship_id == self.relationship.pk]
         if not self.relationship.symmetric:
             if self.side == choices.RelationshipSideChoices.SIDE_SOURCE:
                 value = [v for v in value if v.source_id == record.id]

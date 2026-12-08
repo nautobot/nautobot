@@ -1,3 +1,5 @@
+import datetime
+import decimal
 import os
 import re
 import sys
@@ -12,9 +14,14 @@ from django.contrib.auth.models import Group
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.db.models import Q
+from django.core.files.base import ContentFile
+from django.db import connection
+from django.db.models import CharField, DateField, DateTimeField, FileField, GeneratedField, Q, TimeField, Value
 from django.http import QueryDict
-from django.test import override_settings, tag
+from django.test import override_settings, SimpleTestCase, tag
+from kombu.utils.url import url_to_parts
+import redis.connection
+import redis.exceptions
 
 from nautobot.circuits import models as circuits_models
 from nautobot.core import exceptions, forms, settings_funcs
@@ -24,7 +31,13 @@ from nautobot.core.forms.utils import compress_range
 from nautobot.core.models import fields as core_fields, utils as models_utils, validators
 from nautobot.core.testing import TestCase
 from nautobot.core.utils import data as data_utils, deprecation, filtering, lookup, querysets, requests
-from nautobot.core.utils.cache import cache_get_or_set, construct_cache_key, get_request_cache, request_cache
+from nautobot.core.utils.cache import (
+    cache_get_or_set,
+    construct_cache_key,
+    get_request_cache,
+    invalidate_cache,
+    request_cache,
+)
 from nautobot.core.utils.migrations import update_object_change_ct_for_replaced_models
 from nautobot.core.utils.module_loading import (
     check_name_safe_to_import_privately,
@@ -51,6 +64,7 @@ from nautobot.extras.filters import StatusFilterSet
 from nautobot.extras.forms import StatusForm
 from nautobot.extras.models import ObjectChange
 from nautobot.ipam import models as ipam_models
+from nautobot.tenancy import models as tenancy_models
 
 
 class ConstructCacheKeyTest(TestCase):
@@ -239,6 +253,37 @@ class CacheGetOrSetTest(TestCase):
         cache_hit_callback.reset_mock()
         cache_get_or_set(self.cache_key, compute, timeout=None, cache_hit_callback=cache_hit_callback)
         cache_hit_callback.assert_called_once_with(True)
+
+
+class InvalidateCacheTest(TestCase):
+    """
+    Validate the operation of `invalidate_cache()`.
+    """
+
+    def setUp(self):
+        super().setUp()
+        self.cache_key = f"nautobot.core.tests.invalidate_cache.{uuid.uuid4()}"
+        self.pattern_key = f"{self.cache_key}.pattern(model=dcim.location)"
+        self.addCleanup(cache.delete_many, [self.cache_key, self.pattern_key])
+
+    def test_invalidates_immediately_and_again_on_commit(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            cache.set(self.cache_key, "old value")
+            cache.set(self.pattern_key, "old value")
+            invalidate_cache(keys=[self.cache_key], patterns=[f"{self.cache_key}.pattern(*)"])
+            # The writer's own transaction must not see the old value.
+            self.assertIsNone(cache.get(self.cache_key))
+            self.assertIsNone(cache.get(self.pattern_key))
+            # A concurrent reader that queried the database before the commit re-caches the old value.
+            cache.set(self.cache_key, "stale value")
+            cache.set(self.pattern_key, "stale value")
+        self.assertIsNone(cache.get(self.cache_key))
+        self.assertIsNone(cache.get(self.pattern_key))
+
+    def test_redis_connection_errors_are_suppressed(self):
+        with mock.patch.object(cache, "delete", side_effect=redis.exceptions.ConnectionError):
+            with self.captureOnCommitCallbacks(execute=True):
+                invalidate_cache(keys=[self.cache_key])
 
 
 class DictToFilterParamsTest(TestCase):
@@ -676,6 +721,64 @@ class IsTruthyTest(TestCase):
         self.assertFalse(settings_funcs.is_truthy("0"))
 
 
+class ParseRedisConnectionTest(SimpleTestCase):
+    """Tests for `parse_redis_connection()`."""
+
+    def _parse(self, redis_database=0, **env):
+        """Call parse_redis_connection() with only the given NAUTOBOT_REDIS_* environment variables set."""
+        clean_env = {key: value for key, value in os.environ.items() if not key.startswith("NAUTOBOT_REDIS_")}
+        clean_env.update(env)
+        with mock.patch.dict(os.environ, clean_env, clear=True):
+            return settings_funcs.parse_redis_connection(redis_database=redis_database)
+
+    def test_defaults(self):
+        self.assertEqual(self._parse(), "redis://localhost:6379/0")
+
+    def test_ssl_and_unix_schemes(self):
+        self.assertEqual(self._parse(1, NAUTOBOT_REDIS_SSL="true"), "rediss://localhost:6379/1")
+        self.assertEqual(
+            self._parse(2, NAUTOBOT_REDIS_SCHEME="unix", NAUTOBOT_REDIS_HOST="/run/redis.sock"),
+            "unix:///run/redis.sock?db=2",
+        )
+
+    def test_credentials(self):
+        password = "secret"
+        self.assertEqual(
+            self._parse(NAUTOBOT_REDIS_USERNAME="user", NAUTOBOT_REDIS_PASSWORD=password),
+            "redis://user:secret@localhost:6379/0",
+        )
+        self.assertEqual(self._parse(NAUTOBOT_REDIS_PASSWORD=password), "redis://:secret@localhost:6379/0")
+
+    def test_credentials_with_special_characters(self):
+        """Usernames and passwords containing URL-reserved characters must be percent-encoded."""
+        username = "us@r:name"
+        password = "decinables#prewad/?@:%"
+        for scheme, host in (("redis", "localhost"), ("rediss", "localhost"), ("unix", "/run/redis.sock")):
+            with self.subTest(scheme=scheme):
+                url = self._parse(
+                    3,
+                    NAUTOBOT_REDIS_SCHEME=scheme,
+                    NAUTOBOT_REDIS_HOST=host,
+                    NAUTOBOT_REDIS_USERNAME=username,
+                    NAUTOBOT_REDIS_PASSWORD=password,
+                )
+                # The URL must round-trip through the parsers used by the Redis client (django-redis) and Celery
+                parsed = redis.connection.parse_url(url)
+                self.assertEqual(parsed["username"], username)
+                self.assertEqual(parsed["password"], password)
+                self.assertEqual(parsed["db"], 3)
+                if scheme == "unix":
+                    self.assertEqual(parsed["path"], host)
+                else:
+                    self.assertEqual(parsed["host"], host)
+                    self.assertEqual(parsed["port"], 6379)
+                    parts = url_to_parts(url)
+                    self.assertEqual(parts.username, username)
+                    self.assertEqual(parts.password, password)
+                    self.assertEqual(parts.hostname, host)
+                    self.assertEqual(parts.port, 6379)
+
+
 class WarnDeprecatedAtCallerTest(TestCase):
     """Tests for `warn_deprecated_at_caller()`."""
 
@@ -695,7 +798,7 @@ class WarnDeprecatedAtCallerTest(TestCase):
             "<deprecation-shim-stand-in>",
             "exec",
         )
-        exec(code, namespace)  # noqa: S102  # pylint: disable=exec-used  # controlled, test-only source
+        exec(code, namespace)  # ruff: ignore[exec-builtin]  # pylint: disable=exec-used  # controlled, test-only source
         return namespace["shim"]
 
     def test_emits_deprecation_warning(self):
@@ -805,7 +908,7 @@ class PrettyPrintQueryTest(TestCase):
 )""",
         ]
 
-        tests = zip(queries, results)
+        tests = zip(queries, results, strict=True)
 
         for query, expected in tests:
             with self.subTest(query=query):
@@ -1194,6 +1297,40 @@ class LookupRelatedFunctionTest(TestCase):
         )
 
         self.assertEqual(data, {"name": ["Location 1"], "status": ["active", "planned"]})
+
+    def test_resolve_filter_params(self):
+        """A saved view's filters apply only when the query string carries no filters of its own."""
+        saved_view_filters = {"name": ["Location 1"]}
+        filterset = dcim_filters.LocationFilterSet()
+        test_cases = [
+            # (query string, saved view referenced?, expected filter params)
+            ("", False, {}),
+            ("name=Location+2", False, {"name": ["Location 2"]}),
+            ("", True, saved_view_filters),
+            # non-filter params are the view's own bookkeeping, and do not displace the saved filters
+            ("sort=-name&page=2&per_page=50&table_changes_pending=true&clear_view=true", True, saved_view_filters),
+            # ...whereas any real filter is the complete set of filters, replacing the saved view's
+            ("status=active", True, {"status": ["active"]}),
+            ("all_filters_removed=true", True, {}),
+        ]
+        for query_string, references_saved_view, expected in test_cases:
+            with self.subTest(query_string=query_string, references_saved_view=references_saved_view):
+                if references_saved_view:
+                    query_string = f"saved_view={uuid.uuid4()}&{query_string}"
+                data = requests.resolve_filter_params(
+                    QueryDict(query_string),
+                    requests.NON_FILTER_PARAMS,
+                    filterset,
+                    lambda: saved_view_filters,
+                )
+                self.assertEqual(data, expected)
+
+    def test_resolve_filter_params_without_a_saved_view_lookup(self):
+        """The saved-view fallback is optional; without it a bare `saved_view` reference adds nothing."""
+        data = requests.resolve_filter_params(
+            QueryDict(f"saved_view={uuid.uuid4()}"), requests.NON_FILTER_PARAMS, dcim_filters.LocationFilterSet()
+        )
+        self.assertEqual(data, {})
 
     def test_ensure_content_type_and_field_name_in_query_params(self):
         with self.assertRaises(django_forms.ValidationError) as err:
@@ -1655,3 +1792,139 @@ class TestSerializeObjectV2(TestCase):
             data = models_utils.serialize_object_v2(instance)
             with self.assertNumQueries(0):  # make sure we're not leaving a time bomb by including a lazy QuerySet
                 NautobotKombuJSONEncoder(ensure_ascii=False).encode(data)
+
+
+class ChangelogComparableFieldsTest(TestCase):
+    """Validate the operation of changelog_comparable_fields()."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.location = dcim_models.Location.objects.first()
+
+    def changelog_comparable_field_names(self, **kwargs):
+        fields = models_utils.changelog_comparable_fields(self.location, **kwargs)
+        return {field.name for field in fields}
+
+    def test_excludes_pk_and_auto_now(self):
+        names = self.changelog_comparable_field_names()
+        self.assertNotIn("id", names)
+        self.assertNotIn("last_updated", names)
+        # `created` is auto_now_add, which an update writes from the instance, so it must stay comparable.
+        self.assertIn("created", names)
+        self.assertIn("name", names)
+
+    def test_update_fields_by_name(self):
+        self.assertEqual(self.changelog_comparable_field_names(update_fields=["description"]), {"description"})
+
+    def test_update_fields_by_attname(self):
+        self.assertEqual(self.changelog_comparable_field_names(update_fields=["tenant_id"]), {"tenant"})
+
+    def test_update_fields_writes_nothing_visible(self):
+        self.assertEqual(models_utils.changelog_comparable_fields(self.location, update_fields=["last_updated"]), [])
+
+    def test_update_fields_restricted_to_derived_field(self):
+        """`_name` is computed in pre_save, so its in-memory value cannot be trusted for a comparison."""
+        self.assertIs(
+            models_utils.changelog_comparable_fields(self.location, update_fields=["_name"]),
+            models_utils.ChangeVerdict.INDETERMINATE,
+        )
+
+    def test_derived_field_without_update_fields(self):
+        """An unrestricted save compares `_name`'s source field too, so `_name` itself is no obstacle."""
+        names = self.changelog_comparable_field_names()
+        self.assertIn("_name", names)
+        self.assertIn("name", names)
+
+    def test_stock_fields_have_predictable_pre_save(self):
+        for field_class in (CharField, DateField, DateTimeField, TimeField, FileField):
+            with self.subTest(field_class=field_class.__name__):
+                self.assertFalse(models_utils._has_unpredictable_pre_save(field_class()))
+
+    def test_subclass_of_a_predictable_field_with_custom_pre_save(self):
+        """A subclass of an excluded field type must not inherit its parent's free pass."""
+
+        class SneakyDateField(DateField):
+            def pre_save(self, model_instance, add):
+                return datetime.date.today()
+
+        self.assertTrue(models_utils._has_unpredictable_pre_save(SneakyDateField()))
+
+    def test_database_generated_field_is_skipped(self):
+        """A column the database computes is never written by a save, so it is not worth comparing."""
+        generated = GeneratedField(expression=Value("computed"), output_field=CharField(max_length=10), db_persist=True)
+        ordinary = CharField(max_length=10)
+        # No Nautobot model declares a GeneratedField yet, so the fields to walk are supplied here.
+        with mock.patch.object(self.location._meta, "concrete_fields", [generated, ordinary]):
+            self.assertEqual(models_utils.changelog_comparable_fields(self.location), [ordinary])
+
+
+class ChangelogValuesVerdictTest(TestCase):
+    """Validate the operation of changelog_values_verdict()."""
+
+    @classmethod
+    def setUpTestData(cls):
+        # A tenant is assigned so that the foreign key comparisons below have something to compare.
+        cls.location = dcim_models.Location.objects.first()
+        cls.location.tenant = tenancy_models.Tenant.objects.first()
+        cls.location.save()
+
+    def setUp(self):
+        super().setUp()
+        self.stored = dcim_models.Location.objects.get(pk=self.location.pk)
+        self.instance = dcim_models.Location.objects.get(pk=self.location.pk)
+        self.fields = models_utils.changelog_comparable_fields(self.instance)
+
+    def compare(self, instance=None):
+        return models_utils.changelog_values_verdict(instance or self.instance, self.stored, self.fields, connection)
+
+    def test_identical_instances(self):
+        self.assertIs(self.compare(), models_utils.ChangeVerdict.UNCHANGED)
+
+    def test_changed_field(self):
+        self.instance.description = "something else"
+        self.assertIs(self.compare(), models_utils.ChangeVerdict.CHANGED)
+
+    def test_foreign_key_reassigned_to_same_object(self):
+        self.instance.tenant = tenancy_models.Tenant.objects.get(pk=self.stored.tenant_id)
+        self.assertIs(self.compare(), models_utils.ChangeVerdict.UNCHANGED)
+
+    def test_foreign_key_assigned_as_string(self):
+        """An unnormalized value in memory is caught by preparing both sides for the database."""
+        self.instance.tenant_id = str(self.stored.tenant_id)
+        self.assertIs(self.compare(), models_utils.ChangeVerdict.UNCHANGED)
+
+    def test_json_field_key_order(self):
+        dcim_models.Location.objects.filter(pk=self.location.pk).update(_custom_field_data={"a": 1, "b": 2})
+        self.stored.refresh_from_db()
+        self.instance._custom_field_data = {"b": 2, "a": 1}
+        self.assertIs(self.compare(), models_utils.ChangeVerdict.UNCHANGED)
+
+    def test_decimal_precision(self):
+        dcim_models.Location.objects.filter(pk=self.location.pk).update(latitude=decimal.Decimal("1.100000"))
+        self.stored.refresh_from_db()
+        self.instance.latitude = decimal.Decimal("1.1")
+        self.assertIs(self.compare(), models_utils.ChangeVerdict.UNCHANGED)
+
+    def test_deferred_field_is_indeterminate(self):
+        deferred = dcim_models.Location.objects.only("id").get(pk=self.location.pk)
+        self.assertIs(self.compare(instance=deferred), models_utils.ChangeVerdict.INDETERMINATE)
+
+    def test_comparison_failure_is_indeterminate(self):
+        """A value the database layer cannot even prepare leaves no verdict; the caller records the change."""
+        self.instance.tenant_id = "not a uuid"
+        with self.assertLogs("nautobot.core.models.utils", level="DEBUG"):
+            self.assertIs(self.compare(), models_utils.ChangeVerdict.INDETERMINATE)
+
+    def test_uncommitted_file_is_changed(self):
+        """Asking an unsaved file for its stored name would upload it, so it counts as changed unread."""
+        stored = dcim_models.DeviceType.objects.first()
+        instance = dcim_models.DeviceType.objects.get(pk=stored.pk)
+        instance.front_image = ContentFile(b"not really an image", name="front.png")
+        # Reading the attribute back is what wraps the raw file in an uncommitted `FieldFile`.
+        self.assertFalse(instance.front_image._committed)
+
+        fields = models_utils.changelog_comparable_fields(instance)
+        self.assertIs(
+            models_utils.changelog_values_verdict(instance, stored, fields, connection),
+            models_utils.ChangeVerdict.CHANGED,
+        )

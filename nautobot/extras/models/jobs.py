@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 import logging
 import os
 import signal
+from statistics import median, quantiles
 from typing import Optional, TYPE_CHECKING, Union
 
 from billiard.exceptions import SoftTimeLimitExceeded
@@ -52,11 +53,14 @@ from nautobot.extras.constants import (
     JOB_LOG_MAX_LOG_OBJECT_LENGTH,
     JOB_MAX_NAME_LENGTH,
     JOB_OVERRIDABLE_FIELDS,
+    JOB_RUNTIME_STATISTICS_MINIMUM_SAMPLES,
+    JOB_RUNTIME_STATISTICS_SAMPLE_SIZE,
 )
 from nautobot.extras.managers import JobResultManager, ScheduledJobsManager
 from nautobot.extras.models import ChangeLoggedModel, GitRepository
 from nautobot.extras.models.mixins import (
     ApprovableModelMixin,
+    ConditionsMixin,
     ContactMixin,
     DynamicGroupsModelMixin,
     NotesMixin,
@@ -277,6 +281,7 @@ class Job(PrimaryModel):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._latest_result = None
+        self._latest_result_loaded = False
 
     def __str__(self):
         return self.name
@@ -319,8 +324,9 @@ class Job(PrimaryModel):
         Note that, as a performance optimization for this function's repeated use in
         JobListview, the returned object only includes its `status` field.
         """
-        if self._latest_result is None:
+        if not self._latest_result_loaded:
             self._latest_result = self.job_results.only("status").first()
+            self._latest_result_loaded = True
         return self._latest_result
 
     @property
@@ -375,7 +381,9 @@ class Job(PrimaryModel):
     @property
     def task_queues(self) -> list[str]:
         """Deprecated backward-compatibility property for the list of queue names for this Job."""
-        return list(self.job_queues.values_list("name", flat=True))
+        # Use all() rather than values_list(), because all() reads the prefetched job_queues if the queryset has them,
+        # while values_list() always runs a new query.
+        return [job_queue.name for job_queue in self.job_queues.all()]
 
     @task_queues.setter
     def task_queues(self, value: Union[str, list[str]]):
@@ -386,8 +394,8 @@ class Job(PrimaryModel):
         for queue in value:
             try:
                 job_queues.append(JobQueue.objects.get(name=queue))
-            except JobQueue.DoesNotExist:
-                raise ValidationError(f"Job Queue {queue} does not exist in the database.")
+            except JobQueue.DoesNotExist as err:
+                raise ValidationError(f"Job Queue {queue} does not exist in the database.") from err
         self.job_queues.set(job_queues)
 
     @property
@@ -403,6 +411,40 @@ class Job(PrimaryModel):
                 }
             )
         self.job_queues_override = value
+
+    @property
+    def runtime_statistics(self):
+        """Duration statistics for this Job's most recent successful runs.
+
+        Returns `sample_size`, `median`, `p90` and `longest` as `timedelta`, and a `varies` flag, or
+        None when fewer than JOB_RUNTIME_STATISTICS_MINIMUM_SAMPLES completed runs are on record.
+
+        Note that this queries the database on each access and is deliberately not cached, so it is
+        intended for single-object views rather than repeated use in a list view or table column.
+        """
+        durations = sorted(
+            (date_done - date_started).total_seconds()
+            for date_started, date_done in JobResult.objects.filter(
+                job_model=self,
+                status=JobResultStatusChoices.STATUS_SUCCESS,
+                date_started__isnull=False,
+                date_done__isnull=False,
+            )
+            .order_by("-date_done")
+            .values_list("date_started", "date_done")[:JOB_RUNTIME_STATISTICS_SAMPLE_SIZE]
+        )
+        if len(durations) < JOB_RUNTIME_STATISTICS_MINIMUM_SAMPLES:
+            return None
+
+        median_seconds = median(durations)
+        p90_seconds = quantiles(durations, n=10, method="inclusive")[8]
+        return {
+            "sample_size": len(durations),
+            "median": timedelta(seconds=median_seconds),
+            "p90": timedelta(seconds=p90_seconds),
+            "longest": timedelta(seconds=durations[-1]),
+            "varies": p90_seconds >= 2 * median_seconds,
+        }
 
     def clean(self):
         """For any non-overridden fields, make sure they get reset to the actual underlying class value if known."""
@@ -448,7 +490,7 @@ class Job(PrimaryModel):
 
 
 @extras_features("graphql")
-class JobHook(OrganizationalModel):
+class JobHook(ConditionsMixin, OrganizationalModel):
     """
     A job hook defines a request that will trigger a job hook receiver when an object is created, updated, and/or
     deleted in Nautobot. Each job hook can be limited to firing only on certain actions or certain object types.
@@ -495,56 +537,6 @@ class JobHook(OrganizationalModel):
 
         if self.enabled and not (self.job.installed and self.job.enabled):
             raise ValidationError({"enabled": "The selected Job is not installed and enabled"})
-
-    @classmethod
-    def check_for_conflicts(
-        cls, instance=None, content_types=None, job=None, type_create=None, type_update=None, type_delete=None
-    ):
-        """
-        Helper method for enforcing uniqueness.
-
-        Don't allow two job hooks with the same content_type, same job, and any action(s) in common.
-        Called by JobHookForm.clean() and JobHookSerializer.validate()
-        """
-
-        conflicts = {}
-
-        job_hook_error_msg = "A job hook already exists for {action} on {content_type} to job {job}"
-
-        if instance is not None and instance.present_in_database:
-            # This is a PATCH and might not include all relevant data
-            # Therefore we get data not available from instance
-            content_types = instance.content_types.all() if content_types is None else content_types
-            type_create = instance.type_create if type_create is None else type_create
-            type_update = instance.type_update if type_update is None else type_update
-            type_delete = instance.type_delete if type_delete is None else type_delete
-
-        if content_types is not None:
-            for content_type in content_types:
-                job_hooks = cls.objects.filter(content_types__in=[content_type], job=job)
-                if instance and instance.present_in_database:
-                    job_hooks = job_hooks.exclude(pk=instance.pk)
-
-                existing_type_create = job_hooks.filter(type_create=type_create).exists() if type_create else False
-                existing_type_update = job_hooks.filter(type_update=type_update).exists() if type_update else False
-                existing_type_delete = job_hooks.filter(type_delete=type_delete).exists() if type_delete else False
-
-                if existing_type_create:
-                    conflicts.setdefault("type_create", []).append(
-                        job_hook_error_msg.format(content_type=content_type, action="create", job=job),
-                    )
-
-                if existing_type_update:
-                    conflicts.setdefault("type_update", []).append(
-                        job_hook_error_msg.format(content_type=content_type, action="update", job=job),
-                    )
-
-                if existing_type_delete:
-                    conflicts.setdefault("type_delete", []).append(
-                        job_hook_error_msg.format(content_type=content_type, action="delete", job=job),
-                    )
-
-        return conflicts
 
 
 @extras_features(
@@ -697,7 +689,7 @@ class JobResult(SavedViewMixin, BaseModel, CustomFieldModel):
         to="extras.Job", null=True, blank=True, on_delete=models.SET_NULL, related_name="job_results"
     )
     name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, db_index=True)
-    task_name = models.CharField(  # noqa: DJ001  # django-nullable-model-string-field
+    task_name = models.CharField(  # ruff: ignore[django-nullable-model-string-field]
         max_length=CHARFIELD_MAX_LENGTH,
         null=True,  # TODO: should this be blank=True instead?
         db_index=True,
@@ -724,7 +716,7 @@ class JobResult(SavedViewMixin, BaseModel, CustomFieldModel):
         verbose_name="Result Data",
         help_text="The data returned by the task",
     )
-    worker = models.CharField(  # noqa: DJ001  # django-nullable-model-string-field
+    worker = models.CharField(  # ruff: ignore[django-nullable-model-string-field]
         max_length=100,
         default=None,
         null=True,  # TODO: should this be default="", blank=True instead?
@@ -732,7 +724,7 @@ class JobResult(SavedViewMixin, BaseModel, CustomFieldModel):
     task_args = models.JSONField(blank=True, default=list, encoder=NautobotKombuJSONEncoder)
     task_kwargs = models.JSONField(blank=True, default=dict, encoder=NautobotKombuJSONEncoder)
     celery_kwargs = models.JSONField(blank=True, default=dict, encoder=NautobotKombuJSONEncoder)
-    traceback = models.TextField(blank=True, null=True)  # noqa: DJ001  # django-nullable-model-string-field -- TODO: can we remove null=True?
+    traceback = models.TextField(blank=True, null=True)  # ruff: ignore[django-nullable-model-string-field]  # TODO: can we remove null=True?
     meta = models.JSONField(null=True, default=None, editable=False)
     scheduled_job = models.ForeignKey(to="extras.ScheduledJob", on_delete=models.SET_NULL, null=True, blank=True)
     debug_log_count = models.PositiveIntegerField(blank=True, null=True, editable=False)
@@ -793,6 +785,10 @@ class JobResult(SavedViewMixin, BaseModel, CustomFieldModel):
             models.Index(
                 name="extras_jr_statrdone_idx",
                 fields=["status", "-date_done"],
+            ),
+            models.Index(
+                name="extras_jr_jobrcreate_idx",
+                fields=["job_model", "-date_created"],
             ),
         ]
 
@@ -1309,7 +1305,7 @@ class JobConsoleEntry(BaseModel):
 
     job_result = models.ForeignKey(to="extras.JobResult", on_delete=models.CASCADE, related_name="job_console_entries")
     timestamp = models.DateTimeField(
-        auto_now_add=True, help_text="Timestamp when this output has been produced / received"
+        auto_now_add=True, db_index=True, help_text="Timestamp when this output has been produced / received"
     )
     output_type = models.CharField(
         max_length=10,
@@ -1326,6 +1322,12 @@ class JobConsoleEntry(BaseModel):
 
     class Meta:
         ordering = ["timestamp"]
+        indexes = [
+            models.Index(
+                name="extras_jobconsole_jr_ts_idx",
+                fields=["job_result", "timestamp"],
+            )
+        ]
 
 
 #
@@ -1516,12 +1518,12 @@ class ScheduledJob(ApprovableModelMixin, BaseModel):
         return self.job_queue.name if self.job_queue else ""
 
     # equivalent to PeriodicTask.exchange -- unused in Nautobot at this time, AMQP-specific
-    exchange = models.CharField(  # noqa: DJ001
+    exchange = models.CharField(  # ruff: ignore[django-nullable-model-string-field]
         max_length=CHARFIELD_MAX_LENGTH, blank=True, null=True, default=None, editable=False
     )
 
     # equivalent to PeriodicTask.routing_key -- unused in Nautobot at this time, AMQP-specific
-    routing_key = models.CharField(  # noqa: DJ001
+    routing_key = models.CharField(  # ruff: ignore[django-nullable-model-string-field]
         max_length=CHARFIELD_MAX_LENGTH, blank=True, null=True, default=None, editable=False
     )
 
@@ -1695,7 +1697,7 @@ class ScheduledJob(ApprovableModelMixin, BaseModel):
             try:
                 self.get_crontab(self.crontab, tz=self.time_zone)
             except Exception as e:
-                raise ValidationError({"crontab": e})
+                raise ValidationError({"crontab": "Please enter a valid crontab"}) from e
         if not self.enabled:
             self.last_run_at = None
         # When celery beat finishes executing a one-off job, it sets enabled=False and calls save().
@@ -1715,6 +1717,8 @@ class ScheduledJob(ApprovableModelMixin, BaseModel):
         self.enabled = False
         self.save()
 
+    on_workflow_initiated.alters_data = True
+
     def on_workflow_approved(self, approval_workflow):
         """When approved, set decision_date to decision_date from approval workflow."""
         self.decision_date = approval_workflow.decision_date
@@ -1724,6 +1728,8 @@ class ScheduledJob(ApprovableModelMixin, BaseModel):
 
         publish_event_payload = {"data": serialize_object_v2(self)}
         publish_event(topic="nautobot.jobs.approval.approved", payload=publish_event_payload)
+
+    on_workflow_approved.alters_data = True
 
     def on_workflow_denied(self, approval_workflow):
         """When denied, set decision_date to decision_date from approval workflow."""
@@ -1735,6 +1741,8 @@ class ScheduledJob(ApprovableModelMixin, BaseModel):
         publish_event_payload = {"data": serialize_object_v2(self)}
         publish_event(topic="nautobot.jobs.approval.denied", payload=publish_event_payload)
 
+    on_workflow_denied.alters_data = True
+
     def on_workflow_canceled(self, approval_workflow):
         """When canceled, set decision_date to decision_date from approval workflow."""
         self.decision_date = approval_workflow.decision_date
@@ -1744,6 +1752,8 @@ class ScheduledJob(ApprovableModelMixin, BaseModel):
 
         publish_event_payload = {"data": serialize_object_v2(self)}
         publish_event(topic="nautobot.jobs.approval.canceled", payload=publish_event_payload)
+
+    on_workflow_canceled.alters_data = True
 
     def get_approval_template(self):
         """
@@ -1770,8 +1780,8 @@ class ScheduledJob(ApprovableModelMixin, BaseModel):
         if value:
             try:
                 self.job_queue = JobQueue.objects.get(name=value)
-            except JobQueue.DoesNotExist:
-                raise ValidationError(f"Job Queue {value} does not exist in the database.")
+            except JobQueue.DoesNotExist as err:
+                raise ValidationError(f"Job Queue {value} does not exist in the database.") from err
 
     @staticmethod
     def earliest_possible_time():
@@ -1859,13 +1869,8 @@ class ScheduledJob(ApprovableModelMixin, BaseModel):
 
         if job_queue is not None and task_queue is not None and job_queue.name != task_queue:
             raise ValueError("task_queue and job_queue are mutually exclusive")
-        if job_queue is not None and task_queue is None:
-            task_queue = job_queue.name
-        elif task_queue is not None and job_queue is None:
-            job_queue = JobQueue.objects.get(name=task_queue)
-        else:  # both None
-            job_queue = job_model.default_job_queue
-            task_queue = job_queue.name
+        if job_queue is None:
+            job_queue = JobQueue.objects.get(name=task_queue) if task_queue is not None else job_model.default_job_queue
 
         if interval == JobExecutionType.TYPE_IMMEDIATELY:
             start_time = timezone.localtime()
@@ -1887,10 +1892,8 @@ class ScheduledJob(ApprovableModelMixin, BaseModel):
 
         celery_kwargs = {
             "nautobot_job_profile": profile,
-            "queue": task_queue,
             "nautobot_job_ignore_singleton_lock": ignore_singleton_lock,
             "nautobot_job_console_log": console_log,
-            "nautobot_job_queue_type": job_queue.queue_type,  # need a migration to set this field
         }
         if "nautobot_version_control" in settings.PLUGINS:
             from nautobot_version_control.utils import active_branch  # pylint: disable=import-error

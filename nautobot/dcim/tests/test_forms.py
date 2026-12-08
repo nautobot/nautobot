@@ -2,7 +2,9 @@ import json
 import uuid
 
 from constance.test import override_config
+from django.db import connection
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
 from nautobot.circuits.models import Circuit, CircuitTermination
 from nautobot.core.testing.forms import FormTestCases
@@ -31,6 +33,7 @@ from nautobot.dcim.forms import (
     ModuleForm,
     PopulateDeviceBayForm,
     RackForm,
+    VirtualDeviceContextForm,
 )
 from nautobot.dcim.models import (
     Cable,
@@ -55,10 +58,11 @@ from nautobot.dcim.models import (
     Rack,
     SoftwareImageFile,
     SoftwareVersion,
+    VirtualDeviceContext,
 )
 from nautobot.dcim.termination_field_set import CableTerminationFieldSet, detect_termination_type
 from nautobot.extras.models import Role, SecretsGroup, Status
-from nautobot.ipam.models import VLAN
+from nautobot.ipam.models import IPAddress, Namespace, Prefix, VLAN
 from nautobot.tenancy.models import Tenant
 from nautobot.virtualization.models import Cluster, ClusterGroup, ClusterType
 
@@ -255,6 +259,177 @@ class DeviceTestCase(FormTestCases.BaseFormTestCase):
         )
         self.assertFalse(form.is_valid())
         self.assertIn("position", form.errors)
+
+    def _device_with_interface_ips(self, name, count):
+        """Create a device with `count` interfaces, each with an IPv4 address that has a NAT outside IP."""
+        device = Device.objects.create(
+            name=name,
+            status=self.device_status,
+            device_type=self.device_type,
+            role=self.device_role,
+            location=self.location,
+        )
+        namespace = Namespace.objects.create(name=f"{name} namespace")
+        ip_status = Status.objects.get_for_model(IPAddress).first()
+        Prefix.objects.create(prefix="10.0.0.0/16", namespace=namespace, status=ip_status)
+        Prefix.objects.create(prefix="2001:db8::/64", namespace=namespace, status=ip_status)
+        interface_status = Status.objects.get_for_model(Interface).first()
+        for index in range(1, count + 1):
+            interface = Interface.objects.create(
+                device=device, name=f"eth{index}", type=InterfaceTypeChoices.TYPE_VIRTUAL, status=interface_status
+            )
+            inside = IPAddress.objects.create(address=f"10.0.0.{index}/16", namespace=namespace, status=ip_status)
+            IPAddress.objects.create(
+                address=f"10.0.1.{index}/16", namespace=namespace, status=ip_status, nat_inside=inside
+            )
+            ipv6 = IPAddress.objects.create(address=f"2001:db8::{index}/64", namespace=namespace, status=ip_status)
+            interface.add_ip_addresses([inside, ipv6])
+        return device
+
+    def test_primary_ip_choices_queries_do_not_grow_with_ip_assignments(self):
+        """Building the primary IP choices must not run queries per interface IP assignment."""
+        query_counts = []
+        for name, count in (("Device few IPs", 1), ("Device many IPs", 6)):
+            device = self._device_with_interface_ips(name, count)
+            with CaptureQueriesContext(connection) as queries:
+                DeviceForm(instance=device)
+            query_counts.append(len(queries))
+        self.assertEqual(query_counts[0], query_counts[1])
+
+    def test_primary_ip_choices(self):
+        device = self._device_with_interface_ips("Device with IPs", 2)
+        form = DeviceForm(instance=device)
+        ipv4_choices = form.fields["primary_ip4"].choices
+        self.assertEqual(ipv4_choices[0], (None, "—"))
+        self.assertEqual(ipv4_choices[1][0], "Interface IPs")
+        self.assertCountEqual([label for _, label in ipv4_choices[1][1]], ["10.0.0.1/16 (eth1)", "10.0.0.2/16 (eth2)"])
+        self.assertEqual(ipv4_choices[2][0], "NAT IPs")
+        self.assertCountEqual([label for _, label in ipv4_choices[2][1]], ["10.0.1.1/16 (NAT)", "10.0.1.2/16 (NAT)"])
+        ipv6_choices = form.fields["primary_ip6"].choices
+        self.assertCountEqual(
+            [label for _, label in ipv6_choices[1][1]], ["2001:db8::1/64 (eth1)", "2001:db8::2/64 (eth2)"]
+        )
+        self.assertEqual(ipv6_choices[2], ("NAT IPs", []))
+
+    def _create_unassigned_ipv4_addresses(self, count):
+        namespace = Namespace.objects.create(name="Primary IP Test Namespace")
+        Prefix.objects.create(
+            prefix="198.51.100.0/24", namespace=namespace, status=Status.objects.get_for_model(Prefix).first()
+        )
+        ip_status = Status.objects.get_for_model(IPAddress).first()
+        return [
+            IPAddress.objects.create(address=f"198.51.100.{i}/24", namespace=namespace, status=ip_status)
+            for i in range(1, count + 1)
+        ]
+
+    def _non_racked_device_data(self, **kwargs):
+        return {
+            "name": "New Device",
+            "role": self.device_role.pk,
+            "device_type": self.device_type.pk,
+            "location": self.location.pk,
+            "status": self.device_status.pk,
+            **kwargs,
+        }
+
+    def test_unassigned_primary_ip_fields_absent_when_assignment_required(self):
+        form = DeviceForm()
+        self.assertNotIn("unassigned_primary_ip4", form.fields)
+        self.assertNotIn("unassigned_primary_ip6", form.fields)
+
+    @override_config(PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT=False)
+    def test_create_device_with_unassigned_primary_ip(self):
+        (ip,) = self._create_unassigned_ipv4_addresses(1)
+        form = DeviceForm(data=self._non_racked_device_data(unassigned_primary_ip4=ip.pk))
+        self.assertTrue(form.is_valid(), form.errors)
+        device = form.save()
+        device.refresh_from_db()
+        self.assertEqual(device.primary_ip4, ip)
+
+    @override_config(PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT=False)
+    def test_unassigned_and_interface_primary_ip_both_selected(self):
+        ip_1, ip_2 = self._create_unassigned_ipv4_addresses(2)
+        form = DeviceForm(data=self._non_racked_device_data(primary_ip4=ip_1.pk, unassigned_primary_ip4=ip_2.pk))
+        self.assertFalse(form.is_valid())
+        self.assertIn("unassigned_primary_ip4", form.errors)
+
+    def test_edit_device_retains_unassigned_primary_ip_when_assignment_required(self):
+        """Editing a device whose primary IP isn't assigned to an interface doesn't lose that primary IP."""
+        ip, other_ip = self._create_unassigned_ipv4_addresses(2)
+        device = Device.objects.create(
+            name="Unassigned Primary IP Device",
+            status=self.device_status,
+            device_type=self.device_type,
+            role=self.device_role,
+            location=self.location,
+            primary_ip4=ip,
+        )
+        form = DeviceForm(instance=device)
+        self.assertEqual(form["unassigned_primary_ip4"].initial, ip.pk)
+        self.assertIsNone(form["primary_ip4"].initial)
+        self.assertNotIn("unassigned_primary_ip6", form.fields)
+
+        # It can't be replaced with a different unassigned IP address
+        form = DeviceForm(
+            instance=device,
+            data=self._non_racked_device_data(name=device.name, unassigned_primary_ip4=other_ip.pk),
+        )
+        self.assertFalse(form.is_valid())
+        self.assertIn("unassigned_primary_ip4", form.errors)
+
+        # The rejected form's construct_instance() modified the in-memory instance
+        device.refresh_from_db()
+        form = DeviceForm(
+            instance=device,
+            data=self._non_racked_device_data(name=device.name, serial="abc123", unassigned_primary_ip4=ip.pk),
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+        device.refresh_from_db()
+        self.assertEqual(device.primary_ip4, ip)
+        self.assertEqual(device.serial, "abc123")
+
+    def test_edit_device_with_nat_outside_primary_ip(self):
+        """A NAT outside primary IP is treated as an interface IP only if its NAT inside IP is on this device."""
+        inside_ip, outside_ip = self._create_unassigned_ipv4_addresses(2)
+        outside_ip.nat_inside = inside_ip
+        outside_ip.save()
+        device = Device.objects.create(
+            name="NAT Primary IP Device",
+            status=self.device_status,
+            device_type=self.device_type,
+            role=self.device_role,
+            location=self.location,
+        )
+        interface = Interface.objects.create(
+            device=device,
+            name="NAT Test Interface",
+            status=Status.objects.get_for_model(Interface).first(),
+            type=InterfaceTypeChoices.TYPE_VIRTUAL,
+        )
+        interface.add_ip_addresses(inside_ip)
+        device.primary_ip4 = outside_ip
+        device.validated_save()
+
+        form = DeviceForm(instance=device)
+        self.assertEqual(form["primary_ip4"].initial, outside_ip.pk)
+        self.assertNotIn("unassigned_primary_ip4", form.fields)
+
+        # Move the NAT inside IP to another device's interface; the outside IP is no longer an interface IP choice
+        interface.remove_ip_addresses(inside_ip)
+        other_interface = Interface.objects.create(
+            device=Device.objects.exclude(pk=device.pk).first(),
+            name="NAT Test Interface",
+            status=Status.objects.get_for_model(Interface).first(),
+            type=InterfaceTypeChoices.TYPE_VIRTUAL,
+        )
+        other_interface.add_ip_addresses(inside_ip)
+        device.refresh_from_db()
+        self.assertEqual(device.primary_ip4, outside_ip)
+
+        form = DeviceForm(instance=device)
+        self.assertEqual(form["unassigned_primary_ip4"].initial, outside_ip.pk)
+        self.assertIsNone(form["primary_ip4"].initial)
 
     def test_filter_form_dg_priority_correct_value(self):
         """Validate the form allows a string separated by a comma for multiple values."""
@@ -960,6 +1135,16 @@ class CableTerminationFieldSetTestCase(TestCase):
         self.assertNotIn("data-query-param-has_cable", attrs)
         self.assertNotIn("disabled-indicator", attrs)
 
+    def test_get_fields_pickers_filtered_by_termination_location(self):
+        """Check that the pickers pass the `termination_location` field's value as their `location` query parameter."""
+        device_result = CableTerminationFieldSet().get_fields("a_conn_1")
+        parent_attrs = device_result["fields"]["a_conn_1_parent"].widget.attrs
+        self.assertEqual(json.loads(parent_attrs["data-query-param-location"]), ["$termination_location"])
+
+        circuit_result = CableTerminationFieldSet().get_fields("b_conn_1", term_type="circuittermination")
+        term_attrs = circuit_result["fields"]["b_conn_1_termination"].widget.attrs
+        self.assertEqual(json.loads(term_attrs["data-query-param-location"]), ["$termination_location"])
+
 
 class CableFormTestCase(FormTestCases.BaseFormTestCase):
     """Behavioral tests for `CableForm`. Scope expected to grow over time."""
@@ -1023,7 +1208,7 @@ class CableFormTestCase(FormTestCases.BaseFormTestCase):
 
     def test_blank_termination_type_falls_back_to_default(self):
         """A form submission with an empty `<side>_conn_N_type` value should not raise from
-        `CableTerminationFieldSet.get_fields`. The "---------" choice in the type dropdown
+        `CableTerminationFieldSet.get_fields`. The "—" choice in the type dropdown
         (value="") is valid form input and should be treated as "no type selected" (default to
         the existing-term-derived default), not as an unknown type."""
         data = {
@@ -1231,6 +1416,37 @@ class CableFormTestCase(FormTestCases.BaseFormTestCase):
         self.assertEqual(form.initial.get("b_conn_1_parent"), self.device.pk)
         self.assertEqual(form.initial.get("b_conn_1_termination"), self.iface_b.pk)
 
+    def test_init_lane_fields_prefills_common_location(self):
+        """Expect the location field to be prefilled when every termination shares the same location."""
+        form = CableForm(instance=self.cable)
+        self.assertEqual(form.initial.get("termination_location"), self.device.location.pk)
+
+    def test_init_lane_fields_no_location_prefill_across_locations(self):
+        """Expect the location field to not be prefilled when the terminations span more than one location."""
+        other_location = Location(
+            name="Cable Swap Other Campus",
+            location_type=self.device.location.location_type,
+            status=Status.objects.get_for_model(Location).first(),
+        )
+        other_location.validated_save()
+        other_device = Device.objects.create(
+            name="Cable Swap Device 2",
+            device_type=self.device.device_type,
+            role=self.device.role,
+            location=other_location,
+            status=self.device.status,
+        )
+        local_iface = Interface.objects.create(
+            device=self.device, name="iface-c", status=self.iface_a.status, type="1000base-t"
+        )
+        remote_iface = Interface.objects.create(
+            device=other_device, name="iface-d", status=self.iface_a.status, type="1000base-t"
+        )
+        cable = Cable.objects.create(termination_a=local_iface, termination_b=remote_iface, status=self.cable_status)
+
+        form = CableForm(instance=cable)
+        self.assertNotIn("termination_location", form.initial)
+
     # `CableForm._init_lane_fields` — happy paths and the exception branches that turn malformed
     # URL/HTMX-supplied `initial` values into a fallback layout *plus* a form-error message.
 
@@ -1306,6 +1522,15 @@ class CableFormTestCase(FormTestCases.BaseFormTestCase):
         self.assertEqual(form.initial.get("a_conn_1_type"), "interface")
         self.assertEqual(form.initial.get("a_conn_1_parent"), self.device.pk)
         self.assertEqual(form.initial.get("a_conn_1_termination"), self.iface_a.pk)
+
+    def test_init_lane_fields_prefills_location_from_initial_termination(self):
+        """Expect the location field to be prefilled when the A side arrives from the connect flow."""
+        form = CableForm(
+            initial={"termination_a_type": "dcim.interface", "termination_a_id": str(self.iface_a.pk)},
+            data=self._minimal_form_data(),
+        )
+        self.assertTrue(form.is_valid(), msg=form.errors)
+        self.assertEqual(form.initial.get("termination_location"), self.device.location.pk)
 
     def test_init_lane_fields_b_side_type_default_from_initial_b_type(self):
         """Validate termination_b_type prepopulation via `initial`."""
@@ -1555,3 +1780,27 @@ class ModuleFormTestCase(TestCase):
         help_text = form.fields["module_family"].help_text
         self.assertNotIn("<script>", help_text)
         self.assertIn("&lt;script&gt;", help_text)
+
+
+class VirtualDeviceContextFormTestCase(TestCase):
+    @override_config(PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT=False)
+    def test_create_vdc_with_unassigned_primary_ip(self):
+        namespace = Namespace.objects.create(name="Primary IP Test Namespace")
+        Prefix.objects.create(
+            prefix="198.51.100.0/24", namespace=namespace, status=Status.objects.get_for_model(Prefix).first()
+        )
+        ip = IPAddress.objects.create(
+            address="198.51.100.1/24", namespace=namespace, status=Status.objects.get_for_model(IPAddress).first()
+        )
+        form = VirtualDeviceContextForm(
+            data={
+                "name": "Primary IP Test VDC",
+                "device": Device.objects.first().pk,
+                "status": Status.objects.get_for_model(VirtualDeviceContext).first().pk,
+                "unassigned_primary_ip4": ip.pk,
+            }
+        )
+        self.assertTrue(form.is_valid(), form.errors)
+        vdc = form.save()
+        vdc.refresh_from_db()
+        self.assertEqual(vdc.primary_ip4, ip)

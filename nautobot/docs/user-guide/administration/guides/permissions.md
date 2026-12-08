@@ -178,6 +178,8 @@ Token access is hard-scoped to the requesting user rather than governed by objec
 
 - Any authenticated user can list, view, create, edit, and delete **their own** tokens from their user profile. The token key is displayed in clear text on this page.
 - The REST API `/api/users/tokens/` endpoint requires the `users.view_token` permission, but the results are **always filtered to the requesting user's own tokens** — granting `users.view_token` (even without constraints) does _not_ expose other users' tokens.
+- Code that applies object permissions to tokens, such as Nautobot's system Jobs, likewise only ever returns the requesting user's own tokens.
+- Tokens can't be exported or imported with the "Export Object List" and "Import Objects" system Jobs, as that would write token keys to a file that other users may be able to download.
 - Not even a superuser can view another user's tokens through the Nautobot UI or REST API.
 - The one exception is the [Django admin](#the-django-admin), where staff users with token permissions can view and manage all users' tokens.
 
@@ -203,6 +205,46 @@ If a user can view change log entries, they can read the serialized contents (in
 - `{"changed_object_type__app_label": "dcim"}` — only changes to DCIM objects.
 
 Note that the per-object "Change Log" tab additionally requires `view` permission on the parent object, but the global change log list and change detail pages do not at this time.
+
+### Archived Change Logs and Job Results
+
++++ 3.3.0
+
+The archive models that the [Archive Old Records](../../platform-functionality/log-archival.md) system Job writes to have their own permissions, separate from the permissions on the live models they mirror. Granting a user `extras.view_archivedobjectchange` without `extras.view_objectchange` gives that user the archived history and not the recent history. Granting the reverse gives the recent history only. The warning above about `extras.view_objectchange` applies to `extras.view_archivedobjectchange` as well: `extras.view_archivedobjectchange` grants visibility into archived change records for all objects, whatever the user's permission on the changed object.
+
+The Job copies each record into an archive table and then deletes the original, so running the Job requires delete permission on each model it archives and add permission on the matching archive model:
+
+| To archive | The user running the Job needs |
+| --- | --- |
+| `extras.ObjectChange` | `extras.delete_objectchange`, `extras.add_archivedobjectchange` |
+| `extras.JobResult` | `extras.delete_jobresult`, `extras.add_archivedjobresult`, `extras.delete_joblogentry`, `extras.add_archivedjoblogentry`, `extras.delete_jobconsoleentry`, `extras.add_archivedjobconsoleentry` |
+
+The Job checks every permission above before it starts, and fails with a message naming the missing permission.
+
+A constraint on an archive model that excludes a record stops the Job archiving that record, and the Job reports that record among the records it skipped.
+
+#### Constraints on the Archive Models
+
+An archive model has none of the foreign keys its live counterpart has. Nautobot stores every reference to another object as a plain id or name column, so a constraint on an archive model can test that model's own columns and cannot follow a relationship.
+
+These constraints work on `ArchivedObjectChange`:
+
+- `{"user_name": "alice"}`, the user name copied into the record when the Job archived it.
+- `{"action": "update"}`
+- `{"change_context": "orm"}`
+- `{"changed_object_type_id": 42}`, the numeric `ContentType` id, which you have to look up yourself.
+
+These constraints raise a `FieldError` when a user opens the Archived Change Log, because `user` and `changed_object_type` are not fields on `ArchivedObjectChange`:
+
+- `{"user": "$user"}`
+- `{"changed_object_type__app_label": "dcim"}`
+
+Both of those are the examples given for `ObjectChange` in [Change Log](#change-log) above, and neither one works with `ArchivedObjectChange`. The same applies to `ArchivedJobResult`, where `{"job_model__name": "..."}` raises a `FieldError` and `{"job_model_id": "<uuid>"}` works.
+
+!!! warning "`$user` cannot be used in a constraint on an archive model"
+    Nautobot replaces `$user` in a constraint with the `User` object, and an archive model stores `user_id` as a plain `UUIDField`, so `{"user_id": "$user"}` raises a `ValidationError`. No constraint can limit a user to the archived records of their own changes.
+
+A constraint that uses a relationship fails at query time, which the user sees as a server error and not as an empty list. Test any constraint you add to an archive model by opening the corresponding list view as a user who holds only that permission.
 
 ### Object Metadata
 
@@ -252,7 +294,7 @@ Other notable behaviors:
 
 ### IP Address Merge Tool
 
-The [IP Address Merge Tool](../../feature-guides/ip-address-merge-tool.md) requires the `ipam.add_ipaddress`, `ipam.change_ipaddress`, and `ipam.delete_ipaddress` permissions, because a merge deletes the selected IP addresses and creates a new one in their place. Object-level constraints on these permissions are enforced: IP addresses outside the user's `change` or `delete` constraints are left out of the merge, and the merge is rolled back if the new IP address does not satisfy the user's `add` constraints.
+The [IP Address Merge Tool](../../feature-guides/ip-address-merge-tool.md) requires the `ipam.add_ipaddress`, `ipam.change_ipaddress`, and `ipam.delete_ipaddress` permissions, because a merge deletes the selected IP addresses and creates a new one in their place. Object-level constraints on these permissions are enforced: IP addresses outside the user's `change` or `delete` constraints are neither listed on the merge page nor included in the merge, and the merge is rolled back if the new IP address does not satisfy the user's `add` constraints.
 
 +/- 3.2.8
     `ipam.add_ipaddress` and `ipam.delete_ipaddress` are now required, and object-level constraints on all three permissions are now enforced. Previously only `ipam.change_ipaddress` was required, and its constraints only limited which IP addresses the merge page listed.
@@ -429,3 +471,28 @@ Create a Permission to allow users to download a job's output file(s), such as t
 
 !!! info
     Export jobs run with the permissions of the user that start the job.
+
+To let users export with an [Export Template](../../platform-functionality/exporttemplate.md), also grant _view_ permission on the Export Templates they may use (Object type: `Extras > Export template`). Only the templates a user can view appear in the **Actions** menu.
+
+### Import Job
+
+The Import action is the `Import Objects` system Job. See [Importing and Exporting Objects](../../feature-guides/import-and-export.md#permissions) for how its permissions apply to each imported record.
+
+Create a Permission to allow users to start an Import job:
+
+- Permission Name: `Start Import job`
+- Action: `run`
+- Users/Groups: Any user or restrict as needed
+- Constraints: `[{"module_name": "nautobot.core.jobs", "job_class_name": "ImportObjects"}]`
+
+Create a Permission to allow users to view the results of Import jobs they ran:
+
+- Permission Name: `View Import results`
+- Action: `View`
+- Users/Groups: Any user or restrict as needed
+- Constraints: `[{"user": "$user", "task_name": "nautobot.core.jobs.ImportObjects"}]`
+
+Users also need _add_ permission on each object type they may create by import, and _change_ permission on each object type they may update. Constraints on those permissions limit which objects an import may create or change.
+
+!!! info
+    Import jobs run with the permissions of the user that start the job.

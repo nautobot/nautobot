@@ -19,7 +19,7 @@ import yaml
 
 from nautobot.circuits.choices import CircuitTerminationSideChoices
 from nautobot.circuits.models import Circuit, CircuitTermination, CircuitType, Provider
-from nautobot.core.templatetags.buttons import job_export_url, job_import_url
+from nautobot.core.templatetags.buttons import job_export_url
 from nautobot.core.testing import (
     extract_page_body,
     ModelViewTestCase,
@@ -29,6 +29,7 @@ from nautobot.core.testing import (
 from nautobot.core.testing.utils import (
     generate_random_device_asset_tag_of_specified_size,
 )
+from nautobot.data_validation.models import DataCompliance
 from nautobot.dcim.choices import (
     CableLengthUnitChoices,
     CableTypeChoices,
@@ -52,6 +53,7 @@ from nautobot.dcim.choices import (
     RackWidthChoices,
     SoftwareImageFileHashingAlgorithmChoices,
     SubdeviceRoleChoices,
+    WeightUnitChoices,
 )
 from nautobot.dcim.constants import DEVICE_RECURSION_DEPTH_LIMIT, NONCONNECTABLE_IFACE_TYPES
 from nautobot.dcim.filters import (
@@ -113,6 +115,7 @@ from nautobot.dcim.models import (
     VirtualChassis,
     VirtualDeviceContext,
 )
+from nautobot.dcim.tables import DeviceModuleBayTable
 from nautobot.dcim.utils import cable_status_color_css
 from nautobot.dcim.views import (
     CableCreateView,
@@ -133,6 +136,7 @@ from nautobot.extras.models import (
     CustomField,
     CustomFieldChoice,
     ExternalIntegration,
+    Job,
     JobResult,
     Relationship,
     RelationshipAssociation,
@@ -156,7 +160,10 @@ def create_test_device(name):
     """
     Convenience method for creating a Device (e.g. for component testing).
     """
-    location_type, _ = LocationType.objects.get_or_create(name="Campus")
+    device_ct = ContentType.objects.get_for_model(Device)
+    location_type, created = LocationType.objects.get_or_create(name="Campus")
+    if created:
+        location_type.content_types.add(device_ct)
     location_status = Status.objects.get_for_model(Location).first()
     location, _ = Location.objects.get_or_create(
         name="Test Location 1", location_type=location_type, status=location_status
@@ -164,7 +171,6 @@ def create_test_device(name):
     manufacturer, _ = Manufacturer.objects.get_or_create(name="Manufacturer 1")
     devicetype, _ = DeviceType.objects.get_or_create(model="Device Type 1", manufacturer=manufacturer)
     devicerole, _ = Role.objects.get_or_create(name="Device Role")
-    device_ct = ContentType.objects.get_for_model(Device)
     devicerole.content_types.add(device_ct)
     devicestatus = Status.objects.get_for_model(Device).first()
     device = Device.objects.create(
@@ -176,6 +182,33 @@ def create_test_device(name):
     )
 
     return device
+
+
+def create_test_module_type_component_templates(module_type):
+    """
+    Convenience method for creating one of each component template on a ModuleType, so that its views
+    (and those of any Module of this type created afterward) render component tables with rows.
+    """
+    ConsolePortTemplate.objects.create(module_type=module_type, name="Console Port Template 1")
+    ConsoleServerPortTemplate.objects.create(module_type=module_type, name="Console Server Port Template 1")
+    power_port_template = PowerPortTemplate.objects.create(module_type=module_type, name="Power Port Template 1")
+    PowerOutletTemplate.objects.create(
+        module_type=module_type, name="Power Outlet Template 1", power_port_template=power_port_template
+    )
+    InterfaceTemplate.objects.create(
+        module_type=module_type, name="Interface Template 1", type=InterfaceTypeChoices.TYPE_1GE_FIXED
+    )
+    rear_port_template = RearPortTemplate.objects.create(
+        module_type=module_type, name="Rear Port Template 1", type=PortTypeChoices.TYPE_8P8C, positions=1
+    )
+    FrontPortTemplate.objects.create(
+        module_type=module_type,
+        name="Front Port Template 1",
+        type=PortTypeChoices.TYPE_8P8C,
+        rear_port_template=rear_port_template,
+        rear_port_position=1,
+    )
+    ModuleBayTemplate.objects.create(module_type=module_type, name="Module Bay Template 1", position="1")
 
 
 class LocationTypeTestCase(ViewTestCases.OrganizationalObjectViewTestCase, ViewTestCases.BulkEditObjectsViewTestCase):
@@ -613,7 +646,6 @@ class RackReservationTestCase(ViewTestCases.PrimaryObjectViewTestCase):
     @classmethod
     def setUpTestData(cls):
         user2 = User.objects.create_user(username="testuser2")
-        user3 = User.objects.create_user(username="testuser3")
 
         location = Location.objects.filter(location_type=LocationType.objects.get(name="Campus")).first()
 
@@ -629,17 +661,23 @@ class RackReservationTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         cls.form_data = {
             "rack": rack.pk,
             "units": "10,11,12",
-            "user": user3.pk,
             "tenant": None,
             "description": "Rack reservation",
             "tags": [t.pk for t in Tag.objects.get_for_model(RackReservation)],
         }
 
         cls.bulk_edit_data = {
-            "user": user3.pk,
             "tenant": None,
             "description": "New description",
         }
+
+    def setUp(self):
+        super().setUp()
+        # Reserved for the test user, whom a user may always view, as `EXEMPT_VIEW_PERMISSIONS = ["*"]` does not make
+        # other users viewable. `user` must remain the first field of `bulk_edit_data`, which is the one
+        # `test_bulk_edit_objects_with_constrained_permission` edits.
+        self.form_data = {**self.form_data, "user": self.user.pk}
+        self.bulk_edit_data = {"user": self.user.pk, **self.bulk_edit_data}
 
 
 class RackTestCase(ViewTestCases.PrimaryObjectViewTestCase):
@@ -900,6 +938,39 @@ class RackTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         """
         self.assertContains(response, total_utilization_html, html=True)
 
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+    def test_nonracked_devices_table_respects_object_permissions(self):
+        rack = self.racks[0]
+        device_type = DeviceType.objects.first()
+        device_role = Role.objects.get_for_model(Device).first()
+        device_status = Status.objects.get_for_model(Device).first()
+        visible_device = Device.objects.create(
+            name="Visible Non-Racked Device",
+            location=rack.location,
+            rack=rack,
+            position=None,
+            device_type=device_type,
+            role=device_role,
+            status=device_status,
+        )
+        hidden_device = Device.objects.create(
+            name="Hidden Non-Racked Device",
+            location=rack.location,
+            rack=rack,
+            position=None,
+            device_type=device_type,
+            role=device_role,
+            status=device_status,
+        )
+
+        self.add_permissions("dcim.view_rack")
+        self.add_permissions("dcim.view_device", constraints={"pk": str(visible_device.pk)})
+
+        response = self.client.get(reverse("dcim:rack", args=[rack.pk]))
+        self.assertHttpStatus(response, 200)
+        self.assertContains(response, visible_device.get_absolute_url())
+        self.assertNotContains(response, hidden_device.get_absolute_url())
+
 
 class DeviceFamilyTestCase(ViewTestCases.PrimaryObjectViewTestCase):
     model = DeviceFamily
@@ -977,6 +1048,10 @@ class DeviceTypeTestCase(
             "part_number": "123ABC",
             "u_height": 2,
             "is_full_depth": True,
+            "depth": 600,
+            "depth_unit": RackDimensionUnitChoices.UNIT_MILLIMETER,
+            "weight": Decimal("12.50"),
+            "weight_unit": WeightUnitChoices.UNIT_KILOGRAM,
             "subdevice_role": "",  # CharField
             "comments": "Some comments",
             "tags": [t.pk for t in Tag.objects.get_for_model(DeviceType)],
@@ -985,44 +1060,64 @@ class DeviceTypeTestCase(
         cls.bulk_edit_data = {
             "u_height": 0,
             "is_full_depth": False,
+            "depth": 24,
+            "depth_unit": RackDimensionUnitChoices.UNIT_INCH,
+            "weight": Decimal("27.60"),
+            "weight_unit": WeightUnitChoices.UNIT_POUND,
             "comments": "changed comment",
         }
 
+    def test_detail_view_renders_units(self):
+        """The detail view shows the depth and weight together with their units."""
+        device_type = DeviceType.objects.create(
+            manufacturer=Manufacturer.objects.first(),
+            model="Measured Device Type",
+            depth=600,
+            depth_unit=RackDimensionUnitChoices.UNIT_MILLIMETER,
+            weight=Decimal("12.50"),
+            weight_unit=WeightUnitChoices.UNIT_KILOGRAM,
+        )
+        self.add_permissions("dcim.view_devicetype")
+        response = self.client.get(device_type.get_absolute_url())
+        self.assertHttpStatus(response, 200)
+        content = extract_page_body(response.content.decode(response.charset))
+        self.assertIn("600 Millimeters", content)
+        self.assertIn("12.50 Kilograms", content)
+
     def test_list_has_correct_links(self):
-        """Assert that the DeviceType list view has import/export buttons for both CSV and YAML/JSON formats."""
-        self.add_permissions("dcim.add_devicetype", "dcim.view_devicetype")
+        """Assert that the DeviceType list view has both import options (single-record YAML/JSON link, multi-record
+        import job modal) and the export trigger."""
+        self.add_permissions("dcim.add_devicetype", "dcim.view_devicetype", "extras.run_job")
+        # The import and export triggers reuse the job-modal framework's gate (view permission + enabled Job), so
+        # enable the system Jobs for the buttons to render enabled (as they are in production).
+        for class_path in ("nautobot.core.jobs.ExportObjectList", "nautobot.core.jobs.ImportObjects"):
+            job_model = Job.objects.get_for_class_path(class_path)
+            job_model.enabled = True
+            job_model.save()
         response = self.client.get(reverse("dcim:devicetype_list"))
         self.assertHttpStatus(response, 200)
         content = extract_page_body(response.content.decode(response.charset))
 
         yaml_import_url = reverse("dcim:devicetype_import")
-        csv_import_url = job_import_url(ContentType.objects.get_for_model(DeviceType))
-        # Dropdown provides both YAML/JSON and CSV import as options
+        # Dropdown provides both single-record YAML/JSON import and the multi-record import job as options
         self.assertInHTML(
             f'<a class="dropdown-item" href="{yaml_import_url}"><span class="mdi mdi-database-import text-secondary" aria-hidden="true"></span> Import from JSON/YAML (single record)</a>',
             content,
         )
-        self.assertInHTML(
-            f'<a class="dropdown-item" href="{csv_import_url}"><span class="mdi mdi-database-import text-secondary" aria-hidden="true"></span> Import from CSV (multiple records)</a>',
-            content,
-        )
+        import_url = reverse("extras:job_run_by_class_path", kwargs={"class_path": "nautobot.core.jobs.ImportObjects"})
+        self.assertIn('id="import-button"', content)
+        self.assertIn(f'hx-post="{import_url}"', content)
 
         export_url = job_export_url()
-        # Export is a little trickier to check since it's done as a form submission rather than an <a> element.
-        self.assertIn(f'<form action="{export_url}" method="post">', content)
-        self.assertInHTML(
-            f'<input type="hidden" name="content_type" value="{ContentType.objects.get_for_model(self.model).pk}">',
+        # Export now opens the ExportObjectList job form in the shared generic modal via HTMX.
+        self.assertIn(f'hx-post="{export_url}"', content)
+        self.assertIn('data-bs-target="#nautobot-generic-modal"', content)
+        # hx-vals JSON is HTML-escaped in the attribute (Django auto-escaping), so match the escaped form.
+        self.assertIn(
+            f"content_type&quot;: &quot;{ContentType.objects.get_for_model(self.model).pk}",
             content,
         )
-        self.assertInHTML('<input type="hidden" name="export_format" value="yaml">', content)
-        self.assertInHTML(
-            '<button class="dropdown-item" type="submit"><span class="mdi mdi-database-export text-secondary" aria-hidden="true"></span> Export as YAML</button>',
-            content,
-        )
-        self.assertInHTML(
-            '<button class="dropdown-item" type="submit"><span class="mdi mdi-database-export text-secondary" aria-hidden="true"></span> Export as CSV</button>',
-            content,
-        )
+        self.assertIn("Export to file", content)
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_import_objects(self):
@@ -1038,6 +1133,10 @@ manufacturer: {manufacturer.name}
 model: TEST-1000
 slug: test-1000
 u_height: 2
+depth: 600
+depth_unit: mm
+weight: 33.33
+weight_unit: kg
 subdevice_role: parent
 comments: test comment
 console-ports:
@@ -1133,6 +1232,10 @@ module-bays:
         self.assertHttpStatus(response, 200)
         dt = DeviceType.objects.get(model="TEST-1000")
         self.assertEqual(dt.comments, "test comment")
+        self.assertEqual(dt.depth, 600)
+        self.assertEqual(dt.depth_unit, RackDimensionUnitChoices.UNIT_MILLIMETER)
+        self.assertEqual(dt.weight, Decimal("33.33"))
+        self.assertEqual(dt.weight_unit, WeightUnitChoices.UNIT_KILOGRAM)
 
         # Verify all of the components were created
         self.assertEqual(dt.console_port_templates.count(), 3)
@@ -1402,11 +1505,12 @@ class ModuleTypeTestCase(
         Module.objects.all().delete()
         ModuleType.objects.all().delete()
 
-        ModuleType.objects.create(
+        module_type = ModuleType.objects.create(
             model="Test Module Type 1",
             manufacturer=manufacturers[0],
             comments="test comment",
         )
+        create_test_module_type_component_templates(module_type)
         ModuleType.objects.create(
             model="Test Module Type 2",
             manufacturer=manufacturers[0],
@@ -1424,50 +1528,86 @@ class ModuleTypeTestCase(
             "manufacturer": manufacturers[0].pk,
             "model": "Test Module Type X",
             "part_number": "123ABC",
+            "weight": Decimal("0.45"),
+            "weight_unit": WeightUnitChoices.UNIT_KILOGRAM,
             "tags": [t.pk for t in Tag.objects.get_for_model(ModuleType)],
             "comments": "test comment",
         }
 
         cls.bulk_edit_data = {
             "manufacturer": manufacturers[1].pk,
+            "weight": Decimal("2.20"),
+            "weight_unit": WeightUnitChoices.UNIT_POUND,
             "comments": "changed comment",
         }
 
+    def test_detail_view_renders_weight_unit(self):
+        """The detail view shows the weight together with its unit."""
+        module_type = ModuleType.objects.create(
+            manufacturer=Manufacturer.objects.first(),
+            model="Weighed Module Type",
+            weight=Decimal("0.45"),
+            weight_unit=WeightUnitChoices.UNIT_KILOGRAM,
+        )
+        self.add_permissions("dcim.view_moduletype")
+        response = self.client.get(module_type.get_absolute_url())
+        self.assertHttpStatus(response, 200)
+        content = extract_page_body(response.content.decode(response.charset))
+        self.assertIn("0.45 Kilograms", content)
+
+    def test_detail_component_table_action_buttons_have_correct_return_url(self):
+        """Assert that a component template's edit/delete buttons return to the correct tab of the ModuleType view."""
+        self.add_permissions(
+            "dcim.view_moduletype",
+            "dcim.view_interfacetemplate",
+            "dcim.change_interfacetemplate",
+            "dcim.delete_interfacetemplate",
+        )
+        interface_template = InterfaceTemplate.objects.get(module_type__model="Test Module Type 1")
+        module_type = interface_template.module_type
+        response = self.client.get(module_type.get_absolute_url())
+        self.assertHttpStatus(response, 200)
+        content = extract_page_body(response.content.decode(response.charset))
+
+        return_url = f"{module_type.get_absolute_url()}%3Ftab=interfaces"
+        for action in ("edit", "delete"):
+            action_url = reverse(f"dcim:interfacetemplate_{action}", kwargs={"pk": interface_template.pk})
+            self.assertIn(f'href="{action_url}?return_url={return_url}"', content)
+
     def test_list_has_correct_links(self):
-        """Assert that the ModuleType list view has import/export buttons for both CSV and YAML/JSON formats."""
-        self.add_permissions("dcim.add_moduletype", "dcim.view_moduletype")
+        """Assert that the ModuleType list view has both import options (single-record YAML/JSON link, multi-record
+        import job modal) and the export trigger."""
+        self.add_permissions("dcim.add_moduletype", "dcim.view_moduletype", "extras.run_job")
+        # The import and export triggers reuse the job-modal framework's gate (view permission + enabled Job), so
+        # enable the system Jobs for the buttons to render enabled (as they are in production).
+        for class_path in ("nautobot.core.jobs.ExportObjectList", "nautobot.core.jobs.ImportObjects"):
+            job_model = Job.objects.get_for_class_path(class_path)
+            job_model.enabled = True
+            job_model.save()
         response = self.client.get(reverse("dcim:moduletype_list"))
         self.assertHttpStatus(response, 200)
         content = extract_page_body(response.content.decode(response.charset))
 
         yaml_import_url = reverse("dcim:moduletype_import")
-        csv_import_url = job_import_url(ContentType.objects.get_for_model(ModuleType))
-        # Dropdown provides both YAML/JSON and CSV import as options
+        # Dropdown provides both single-record YAML/JSON import and the multi-record import job as options
         self.assertInHTML(
             f'<a class="dropdown-item" href="{yaml_import_url}"><span class="mdi mdi-database-import text-secondary" aria-hidden="true"></span> Import from JSON/YAML (single record)</a>',
             content,
         )
-        self.assertInHTML(
-            f'<a class="dropdown-item" href="{csv_import_url}"><span class="mdi mdi-database-import text-secondary" aria-hidden="true"></span> Import from CSV (multiple records)</a>',
-            content,
-        )
+        import_url = reverse("extras:job_run_by_class_path", kwargs={"class_path": "nautobot.core.jobs.ImportObjects"})
+        self.assertIn('id="import-button"', content)
+        self.assertIn(f'hx-post="{import_url}"', content)
 
         export_url = job_export_url()
-        # Export is a little trickier to check since it's done as a form submission rather than an <a> element.
-        self.assertIn(f'<form action="{export_url}" method="post">', content)
-        self.assertInHTML(
-            f'<input type="hidden" name="content_type" value="{ContentType.objects.get_for_model(self.model).pk}">',
+        # Export now opens the ExportObjectList job form in the shared generic modal via HTMX.
+        self.assertIn(f'hx-post="{export_url}"', content)
+        self.assertIn('data-bs-target="#nautobot-generic-modal"', content)
+        # hx-vals JSON is HTML-escaped in the attribute (Django auto-escaping), so match the escaped form.
+        self.assertIn(
+            f"content_type&quot;: &quot;{ContentType.objects.get_for_model(self.model).pk}",
             content,
         )
-        self.assertInHTML('<input type="hidden" name="export_format" value="yaml">', content)
-        self.assertInHTML(
-            '<button class="dropdown-item" type="submit"><span class="mdi mdi-database-export text-secondary" aria-hidden="true"></span> Export as YAML</button>',
-            content,
-        )
-        self.assertInHTML(
-            '<button class="dropdown-item" type="submit"><span class="mdi mdi-database-export text-secondary" aria-hidden="true"></span> Export as CSV</button>',
-            content,
-        )
+        self.assertIn("Export to file", content)
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_import_objects(self):
@@ -1482,6 +1622,8 @@ class ModuleTypeTestCase(
 manufacturer: {manufacturer.name}
 model: TEST-1000
 slug: test-1000
+weight: 33.33
+weight_unit: g
 console-ports:
   - name: Console Port 1
     type: de-9
@@ -1569,6 +1711,8 @@ module-bays:
         response = self.client.post(reverse("dcim:moduletype_import"), data=form_data, follow=True)
         self.assertHttpStatus(response, 200)
         mt = ModuleType.objects.get(model="TEST-1000")
+        self.assertEqual(mt.weight, Decimal("33.33"))
+        self.assertEqual(mt.weight_unit, WeightUnitChoices.UNIT_GRAM)
 
         # Verify all of the components were created
         self.assertEqual(mt.console_port_templates.count(), 3)
@@ -2482,7 +2626,7 @@ class DeviceTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         Prefix.objects.create(prefix="1.1.1.1/24", namespace=namespace, status=cls.prefix_status)
         Prefix.objects.create(prefix="2.2.2.2/24", namespace=namespace, status=cls.prefix_status)
         Prefix.objects.create(prefix="3.3.3.3/24", namespace=namespace, status=cls.prefix_status)
-        ipaddresses = (
+        cls.ipaddresses = (
             IPAddress.objects.create(address="1.1.1.1/32", namespace=namespace, status=cls.ipaddr_status),
             IPAddress.objects.create(address="2.2.2.2/32", namespace=namespace, status=cls.ipaddr_status),
             IPAddress.objects.create(address="3.3.3.3/32", namespace=namespace, status=cls.ipaddr_status),
@@ -2496,7 +2640,7 @@ class DeviceTestCase(ViewTestCases.PrimaryObjectViewTestCase):
             Interface.objects.create(device=cls.devices[0], name="Interface A3", status=intf_status, role=intf_role),
         )
 
-        for device, ipaddress in zip(cls.devices, ipaddresses):
+        for device, ipaddress in zip(cls.devices, cls.ipaddresses, strict=False):
             RelationshipAssociation(
                 relationship=cls.relationships[0], source=device, destination=ipaddress
             ).validated_save()
@@ -2571,6 +2715,46 @@ class DeviceTestCase(ViewTestCases.PrimaryObjectViewTestCase):
             "software_version": software_versions[1].pk,
             "controller_managed_device_group": ControllerManagedDeviceGroup.objects.first().pk,
         }
+
+    def test_primary_ip_queries_do_not_grow_with_device_count(self):
+        """Rendering the default primary IP column must not add queries per device."""
+        self.add_permissions("dcim.view_device")
+        namespace = self.ipaddresses[0].parent.namespace
+        Prefix.objects.create(prefix="2001:db8::/64", namespace=namespace, status=self.prefix_status)
+        for index, (device, ipaddress) in enumerate(zip(self.devices, self.ipaddresses, strict=False), start=1):
+            interface = Interface.objects.create(
+                device=device,
+                name="Loopback0",
+                type=InterfaceTypeChoices.TYPE_VIRTUAL,
+                status=self.interfaces[0].status,
+            )
+            device.primary_ip4 = ipaddress
+            device.primary_ip6 = IPAddress.objects.create(
+                address=f"2001:db8::{index}/128", namespace=namespace, status=self.ipaddr_status
+            )
+            interface.ip_addresses.add(device.primary_ip4, device.primary_ip6)
+            device.validated_save()
+
+        url = self._get_url("list")
+        for prefer_ipv4 in (True, False):
+            with self.subTest(prefer_ipv4=prefer_ipv4), override_config(PREFER_IPV4=prefer_ipv4):
+                # Warm shared caches before comparing fully rendered HTMX requests.
+                self.client.get(url, {"per_page": 1}, headers={"HX-Request": "true"})
+                query_counts = []
+                for count in range(1, len(self.devices) + 1):
+                    with CaptureQueriesContext(connection) as queries:
+                        response = self.client.get(url, {"per_page": count}, headers={"HX-Request": "true"})
+                    query_counts.append(len(queries))
+                    self.assertHttpStatus(response, 200)
+                    self.assertTemplateUsed(response, "components/htmx/list_view_table.html")
+                    self.assertEqual(len(response.context["table"].page), count)
+                    for row in response.context["table"].page.object_list:
+                        address = row.record.primary_ip
+                        self.assertContains(
+                            response, f'<a href="{address.get_absolute_url()}">{address}</a>', html=True
+                        )
+
+                self.assertEqual(max(query_counts), min(query_counts), msg=query_counts)
 
     def _build_device_bay_chain(self, parent_count):
         """Create a parent->child DeviceBay chain and return (devices, bays)."""
@@ -2662,6 +2846,24 @@ class DeviceTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         """
         self.assertInHTML(expected_add_vdc_button_html, response_body)
         self.assertIn("Add virtual device context", response_body)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_embedded_action_button_icons_are_aria_hidden(self):
+        """Check that the embedded action icons are `aria-hidden`, so each button's accessible name is its label."""
+        self.add_permissions("dcim.add_device", "tenancy.add_tenant")
+        response = self.client.get(reverse("dcim:device_add"))
+        self.assertHttpStatus(response, 200)
+        content = response.content.decode(response.charset)
+        self.assertInHTML(
+            '<span class="mdi mdi-plus-thick" aria-hidden="true"></span>'
+            '<span class="visually-hidden">Add a new tenant</span>',
+            content,
+        )
+        self.assertInHTML(
+            '<span class="mdi mdi-filter" aria-hidden="true"></span>'
+            '<span class="visually-hidden">Search tenants</span>',
+            content,
+        )
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_device_detail_with_parent_bay(self):
@@ -2792,7 +2994,7 @@ class DeviceTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         module.parent_module_bay = root1
         module.validated_save()
 
-        panel = DeviceUIViewSet.DeviceModuleBaysTablePanel(weight=100)
+        panel = DeviceUIViewSet.DeviceModuleBaysTablePanel(weight=100, table_class=DeviceModuleBayTable)
         request = RequestFactory().get(reverse("dcim:device_modulebays", kwargs={"pk": device.pk}))
         request.user = self.user
 
@@ -3114,6 +3316,55 @@ class DeviceTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         self.assertHttpStatus(self.client.get(url), 200)
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_device_lldp_neighbors_queries_do_not_grow_with_cabled_interfaces(self):
+        """The LLDP neighbors tab should not query each cabled interface's connected endpoint separately,
+        whether the endpoint is an interface on a virtual chassis member or a circuit termination."""
+        self.add_permissions("dcim.napalm_read_device")
+        device, peer = self.devices[2], self.devices[1]
+        virtual_chassis = VirtualChassis.objects.create(name="LLDP Peer Stack", master=peer)
+        Device.objects.filter(pk=peer.pk).update(virtual_chassis=virtual_chassis, vc_position=1)
+        provider = Provider.objects.create(name="LLDP Provider")
+        circuit_type = CircuitType.objects.create(name="LLDP Circuit Type")
+        circuit_status = Status.objects.get_for_model(Circuit).first()
+        interface_status = self.interfaces[0].status
+        cable_status = Status.objects.get(name="Connected")
+        url = reverse("dcim:device_lldp_neighbors", kwargs={"pk": device.pk})
+
+        def create_interface(parent, name):
+            return Interface.objects.create(
+                device=parent, name=name, type=InterfaceTypeChoices.TYPE_1GE_FIXED, status=interface_status
+            )
+
+        query_counts = []
+        for i in range(1, 4):
+            Cable.objects.create(
+                termination_a=create_interface(device, f"LLDP {i}"),
+                termination_b=create_interface(peer, f"LLDP Peer {i}"),
+                status=cable_status,
+            )
+            circuit = Circuit.objects.create(
+                provider=provider, circuit_type=circuit_type, cid=f"LLDP Circuit {i}", status=circuit_status
+            )
+            Cable.objects.create(
+                termination_a=create_interface(device, f"LLDP Circuit {i}"),
+                termination_b=CircuitTermination.objects.create(
+                    circuit=circuit, term_side=CircuitTerminationSideChoices.SIDE_A, location=device.location
+                ),
+                status=cable_status,
+            )
+            # Warm shared caches before counting.
+            self.client.get(url)
+            with CaptureQueriesContext(connection) as queries:
+                response = self.client.get(url)
+            self.assertHttpStatus(response, 200)
+            self.assertContains(response, f"LLDP Peer {i}")
+            self.assertContains(response, 'data-chassis="LLDP Peer Stack"', count=i)
+            self.assertContains(response, f"LLDP Provider LLDP Circuit {i}")
+            query_counts.append(len(queries))
+
+        self.assertEqual(max(query_counts), min(query_counts), msg=query_counts)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_device_primary_ips(self):
         """Test assigning a primary IP to a device."""
         self.add_permissions("dcim.change_device")
@@ -3221,6 +3472,7 @@ class ModuleTestCase(ViewTestCases.PrimaryObjectViewTestCase):
             ModuleType.objects.create(model="Module Type 1", manufacturer=manufacturer),
             ModuleType.objects.create(model="Module Type 2", manufacturer=manufacturer),
         )
+        create_test_module_type_component_templates(moduletypes[0])
 
         moduleroles = Role.objects.get_for_model(Module)[:2]
 
@@ -3294,7 +3546,7 @@ class ModuleTestCase(ViewTestCases.PrimaryObjectViewTestCase):
             Interface.objects.create(module=modules[0], name="Interface A3", status=intf_status, role=intf_role),
         )
 
-        for module, ipaddress in zip(modules, ipaddresses):
+        for module, ipaddress in zip(modules, ipaddresses, strict=False):
             RelationshipAssociation(
                 relationship=cls.relationships[0], source=module, destination=ipaddress
             ).validated_save()
@@ -3325,8 +3577,8 @@ class ModuleTestCase(ViewTestCases.PrimaryObjectViewTestCase):
 
         url = reverse("dcim:module_interfaces", kwargs={"pk": module.pk})
         response = self.client.get(url)
-        # Assert that "Add IP address" appears for each of the three interfaces
-        self.assertBodyContains(response, "Add IP address", count=3)
+        # Assert that "Add IP address" appears for each of the module's interfaces
+        self.assertBodyContains(response, "Add IP address", count=module.interfaces.count())
 
     def test_module_interface_assign_ipaddress(self):
         module = Module.objects.first()
@@ -3399,10 +3651,39 @@ class ModuleTestCase(ViewTestCases.PrimaryObjectViewTestCase):
                 sorted(interface_ips),
             )
 
+    def test_data_compliance_tab(self):
+        """A Module with compliance results gets a Data Compliance tab that lists them, rather than the main tab content."""
+        self.add_permissions("dcim.view_module", "data_validation.view_datacompliance")
+        module = Module.objects.first()
+        DataCompliance.objects.create(
+            compliance_class_name="ModuleSerialRule",
+            content_type=ContentType.objects.get_for_model(Module),
+            object_id=module.pk,
+            validated_object_str=str(module),
+            validated_attribute="serial",
+            message="Module serial is not compliant.",
+            valid=False,
+        )
+        data_compliance_url = module.get_data_compliance_url()
+
+        response = self.client.get(module.get_absolute_url())
+        self.assertBodyContains(response, f'href="{data_compliance_url}"')
+        self.assertBodyContains(response, "<td>Installed in</td>", html=True)
+
+        response = self.client.get(data_compliance_url)
+        self.assertBodyContains(response, "Module serial is not compliant.")
+        # The main tab's attribute panel is not rendered on this tab
+        self.assertNotContains(response, "<td>Installed in</td>", html=True)
+
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_module_modulebays(self):
-        module = Module.objects.filter(module_bays__isnull=True).first()
         status_active = Status.objects.get_for_model(Module).first()
+        # The seeded modules get bays from their type's templates; this one's type has none, so it starts with no bays.
+        module = Module.objects.create(
+            module_type=ModuleType.objects.get(model="Module Type 2"),
+            location=Module.objects.first().location,
+            status=status_active,
+        )
 
         # A bay on this module, containing a submodule that itself has a nested bay.
         bay = ModuleBay.objects.create(parent_module=module, name="Module View Bay A")
@@ -5646,6 +5927,26 @@ class CableTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         for marker in breakout_only_markers:
             self.assertIn(marker, breakout_body, msg=f"Breakout cable detail missing expected {marker!r}")
 
+    def test_cable_detail_view_shows_connectors_for_symmetric_multi_connector_cable(self):
+        """A 2x2 cable (multi-connector, not a breakout) shows connector labels on its detail page."""
+        self.add_permissions("dcim.view_cable")
+        symmetric_type = CableType.objects.create(name="Cable View 2x2", a_connectors=2, b_connectors=2, total_lanes=2)
+        self.assertFalse(symmetric_type.is_breakout)
+        interface_a, interface_b = Interface.objects.filter(cable_termination__isnull=True).exclude(
+            type__in=NONCONNECTABLE_IFACE_TYPES
+        )[:2]
+        cable = Cable.objects.create(
+            termination_a=interface_a,
+            termination_b=interface_b,
+            cable_type=symmetric_type,
+            status=Status.objects.get_for_model(Cable).first(),
+        )
+
+        body = self.client.get(cable.get_absolute_url()).content.decode()
+
+        for marker in (">A1<", ">B1<", "2A &rarr; 2B"):
+            self.assertIn(marker, body, msg=f"Symmetric cable detail missing expected {marker!r}")
+
     def test_cable_list_renders_multi_termination_columns_for_breakout_cable(self):
         """For a breakout cable, the `terminations_a`/`terminations_b` columns render every termination on each side."""
         self.add_permissions("dcim.view_cable")
@@ -6272,10 +6573,7 @@ class InterfaceConnectionsTestCase(ViewTestCases.ListObjectsViewTestCase):
         self.assertHttpStatus(response, 200)
         # Connections list view has no import action.
         page_content = extract_page_body(response.content.decode(response.charset))
-        self.assertNotIn(
-            reverse("extras:job_run_by_class_path", kwargs={"class_path": "nautobot.core.jobs.ImportObjects"}),
-            page_content,
-        )
+        self.assertNotIn('id="import-button"', page_content)
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_breakout_cable_lanes_are_grouped(self):

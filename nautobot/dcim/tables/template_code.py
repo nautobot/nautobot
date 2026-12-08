@@ -140,7 +140,7 @@ CABLE_TERMINATIONS_MULTI = """
             <span class="mdi {{ row.info.termination|termination_type_icon }}" title="{{ row.info.termination|meta:'verbose_name'|capfirst }}"></span>
         {% endif %}
         {{ row.info.termination|hyperlinked_object }}
-        {% if value.is_breakout %}
+        {% if value.is_multi_connector %}
             <small class="text-secondary">({{ row.info.side }}{{ row.info.connector }})</small>
         {% endif %}
     {% endif %}
@@ -154,6 +154,22 @@ DEVICE_LINK = """
 <a href="{% url 'dcim:device' pk=record.pk %}">
     {{ record.name|default:'<span class="badge bg-info">Unnamed device</span>' }}
 </a>
+"""
+
+DEVICETYPE_DEPTH = """
+{% if record.depth is not None %}
+    {{ record.depth }} {{ record.get_depth_unit_display }}
+{% else %}
+    <span class="text-secondary">&mdash;</span>
+{% endif %}
+"""
+
+WEIGHT = """
+{% if record.weight is not None %}
+    {{ record.weight }} {{ record.get_weight_unit_display }}
+{% else %}
+    <span class="text-secondary">&mdash;</span>
+{% endif %}
 """
 
 # Interface Connections list: the A-side (origin) device/interface is blanked on all but the first

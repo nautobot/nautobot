@@ -7,6 +7,7 @@ from copy import deepcopy
 import importlib.util
 import logging
 import os
+from pathlib import Path
 import sys
 
 import django
@@ -18,7 +19,7 @@ from nautobot.core.events import load_event_brokers
 from nautobot.core.settings_funcs import is_truthy
 from nautobot.extras.plugins.utils import load_plugins
 
-CONFIG_TEMPLATE = os.path.join(os.path.dirname(__file__), "../templates/nautobot_config.py.j2")
+CONFIG_TEMPLATE = str(Path(__file__).parent.parent / "templates" / "nautobot_config.py.j2")
 
 DESCRIPTION = """
 Nautobot server management utility.
@@ -36,6 +37,16 @@ USAGE = """%(prog)s --help
 
 
 logger = logging.getLogger(__name__)
+
+
+def ensure_storage_directories_exist(settings_module):
+    """Ensure that the various storage directories needed by Django and by Nautobot itself exist on the filesystem."""
+    os.makedirs(settings_module.GIT_ROOT, exist_ok=True)
+    os.makedirs(settings_module.JOBS_ROOT, exist_ok=True)
+    os.makedirs(settings_module.MEDIA_ROOT, exist_ok=True)
+    os.makedirs(os.path.join(settings_module.MEDIA_ROOT, "devicetype-images"), exist_ok=True)
+    os.makedirs(os.path.join(settings_module.MEDIA_ROOT, "image-attachments"), exist_ok=True)
+    os.makedirs(settings_module.STATIC_ROOT, exist_ok=True)
 
 
 def _preprocess_settings(settings_module, config_path):
@@ -69,12 +80,7 @@ def _preprocess_settings(settings_module, config_path):
     #
     # Storage directories
     #
-    os.makedirs(settings_module.GIT_ROOT, exist_ok=True)
-    os.makedirs(settings_module.JOBS_ROOT, exist_ok=True)
-    os.makedirs(settings_module.MEDIA_ROOT, exist_ok=True)
-    os.makedirs(os.path.join(settings_module.MEDIA_ROOT, "devicetype-images"), exist_ok=True)
-    os.makedirs(os.path.join(settings_module.MEDIA_ROOT, "image-attachments"), exist_ok=True)
-    os.makedirs(settings_module.STATIC_ROOT, exist_ok=True)
+    ensure_storage_directories_exist(settings_module)
 
     #
     # Databases
@@ -298,6 +304,14 @@ def _split_cli_args(argv):
 
 def main():
     """Run administrative tasks."""
+    # 4.0 TODO: Remove this workaround when moving to Django 6.0, which supports Python 3.14's "forkserver" method.
+    # https://github.com/django/django/pull/19681
+    if "test" in sys.argv:
+        import multiprocessing
+
+        if multiprocessing.get_start_method() == "forkserver":
+            multiprocessing.set_start_method("fork", force=True)
+
     # Point Django to our 'nautobot_config' pseudo-module that we'll load from the provided config path
     os.environ["DJANGO_SETTINGS_MODULE"] = "nautobot_config"
 

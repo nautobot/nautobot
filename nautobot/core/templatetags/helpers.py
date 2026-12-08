@@ -1,4 +1,4 @@
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 import datetime
 from importlib import resources
 import json
@@ -6,6 +6,7 @@ import logging
 import re
 from typing import Literal
 from urllib.parse import parse_qs, quote_plus
+import uuid
 
 from django import template
 from django.apps import apps
@@ -13,15 +14,13 @@ from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.models import AnonymousUser
 from django.contrib.staticfiles.finders import find
-from django.db.models import Model
-from django.db.models.manager import BaseManager
-from django.db.models.query import QuerySet
+from django.template.defaultfilters import stringfilter
 from django.templatetags.static import static, StaticNode
 from django.urls import NoReverseMatch, reverse
 from django.utils.formats import date_format
-from django.utils.html import format_html, format_html_join, strip_tags
-from django.utils.safestring import mark_safe
-from django.utils.text import slugify as django_slugify
+from django.utils.html import escape, format_html, format_html_join, strip_tags
+from django.utils.safestring import mark_safe, SafeData
+from django.utils.text import normalize_newlines, slugify as django_slugify
 from django.utils.translation import gettext as _
 from django_jinja import library
 from jinja2.exceptions import SecurityError
@@ -32,7 +31,7 @@ from nautobot.apps.config import get_app_settings_or_config
 from nautobot.core import forms
 from nautobot.core.choices import NautobotEditionChoices
 from nautobot.core.constants import NAUTOBOT_STATIC_ASSETS, PAGINATE_COUNT_DEFAULT
-from nautobot.core.templating import DANGEROUS_TYPES
+from nautobot.core.templating import deny_sensitive_field_attribute
 from nautobot.core.utils import color, config, data, deprecation, logging as nautobot_logging, lookup
 from nautobot.core.utils.requests import add_nautobot_version_query_param_to_url
 
@@ -157,6 +156,29 @@ def pre_tag(value, format_empty_value=True):
     return HTML_NONE
 
 
+@register.filter(is_safe=True, needs_autoescape=True)
+@stringfilter
+def linebreaksbr_exclude_pre(value, autoescape=True):
+    """Convert newlines to `<br>` like Django's `linebreaksbr`, excluding newlines inside `<pre>` blocks.
+
+    Syntax highlighting of a `<pre><code>` block reads only its text content, so a `<br>` there is discarded
+    and the block collapses onto one line. Newlines inside `<pre>` already render as line breaks.
+
+    Example:
+        >>> linebreaksbr_exclude_pre(mark_safe("a\\nb<pre>{\\n}</pre>"))
+        'a<br>b<pre>{\\n}</pre>'
+    """
+    autoescape = autoescape and not isinstance(value, SafeData)
+    value = normalize_newlines(value)
+    if autoescape:
+        value = escape(value)
+    # re.split() with a capturing group puts the `<pre>` blocks at the odd indices
+    parts = re.split(r"(<pre\b.*?</pre>)", value, flags=re.DOTALL | re.IGNORECASE)
+    return mark_safe(  # ruff: ignore[suspicious-mark-safe-usage]  # value was escaped above unless already safe
+        "".join(part if index % 2 else part.replace("\n", "<br>") for index, part in enumerate(parts))
+    )
+
+
 @library.filter()
 @register.filter()
 def add_html_id(element_str, id_str):
@@ -178,7 +200,7 @@ def add_html_id(element_str, id_str):
     match = re.match(r"^(.*?<\w+) ?(.*)$", element_str, flags=re.DOTALL)
     if not match:
         return element_str
-    return mark_safe(match.group(1) + format_html(' id="{}" ', id_str) + match.group(2))  # noqa: S308  # suspicious-mark-safe-usage
+    return mark_safe(match.group(1) + format_html(' id="{}" ', id_str) + match.group(2))  # ruff: ignore[suspicious-mark-safe-usage]
 
 
 @library.filter()
@@ -234,7 +256,7 @@ def render_markdown(value):
     # Sanitize rendered HTML
     html = nautobot_logging.clean_html(html)
 
-    return mark_safe(html)  # noqa: S308  # suspicious-mark-safe-usage, OK here since we sanitized the string earlier
+    return mark_safe(html)  # ruff: ignore[suspicious-mark-safe-usage]  # OK here since we sanitized the string earlier
 
 
 @library.filter()
@@ -294,25 +316,11 @@ def render_yaml(value, syntax_highlight=True):
     return rendered_yaml
 
 
-def _meta_value_is_unsafe(value):
-    """Return True if a `_meta` attribute value must not be exposed to a sandboxed template."""
-    if isinstance(value, (BaseManager, QuerySet, *DANGEROUS_TYPES)):
-        return True
-    if isinstance(value, type) and issubclass(value, Model):
-        return True
-    if isinstance(value, Mapping):
-        return any(_meta_value_is_unsafe(key) or _meta_value_is_unsafe(item) for key, item in value.items())
-    if isinstance(value, (list, tuple, set, frozenset)):
-        return any(_meta_value_is_unsafe(item) for item in value)
-    return False
-
-
-@library.filter()
 @register.filter()
 def meta(obj, attr):
     """
-    Return the specified Meta attribute of a model. This is needed because Django does not permit templates
-    to access attributes which begin with an underscore (e.g. _meta).
+    Return the specified Meta attribute of a model (Django template filter). This is needed because Django does not
+    permit templates to access attributes which begin with an underscore (e.g. _meta).
 
     Args:
         obj (models.Model): Class or Instance of a Django Model
@@ -321,12 +329,46 @@ def meta(obj, attr):
     Returns:
         (any): return the value of the attribute
     """
-    value = getattr(obj._meta, attr, "")
-    # This filter is an escape hatch onto `_meta` for benign metadata (verbose_name, app_label, ...), and
-    # unlike normal attribute access it does not pass through the sandbox's is_safe_attribute checks.
-    if _meta_value_is_unsafe(value):
-        raise SecurityError(f"access to model _meta.{attr} is not allowed in templates")
-    return value
+    return getattr(obj._meta, attr, "")
+
+
+# The `_meta` attributes the Jinja `meta` filter will return: plain strings that identify the model. Everything else on
+# `_meta` holds or leads to ORM machinery (managers, fields, the app registry), so it is refused outright rather than
+# screened value by value.
+JINJA_META_ATTRS = frozenset(
+    {
+        "app_label",
+        "label",
+        "label_lower",
+        "model_name",
+        "object_name",
+        "verbose_name",
+        "verbose_name_plural",
+    }
+)
+
+
+# Using name="meta" allows us to define the same filter as above in both places with different function names.
+# TODO 4.0: consider removing the `meta` filter from Jinja entirely, leaving it a Django-only filter.
+@library.filter(name="meta")
+def meta_jinja(obj, attr):
+    """Return one of a model's identifying Meta attributes, such as `app_label` or `verbose_name` (Jinja template filter).
+
+    Unlike the Django template filter, this Jinja variant returns only the attributes in `JINJA_META_ATTRS`, since
+    user-authored templates must not reach the rest of `_meta`.
+
+    Args:
+        obj (models.Model): Class or Instance of a Django Model
+        attr (str): name of the attribute to access
+
+    Returns:
+        (str): the value of the attribute
+    """
+    if attr not in JINJA_META_ATTRS:
+        raise SecurityError(
+            f"_meta.{attr} cannot be accessed from a template; only {', '.join(sorted(JINJA_META_ATTRS))} are available."
+        )
+    return meta(obj, attr)
 
 
 @library.filter()
@@ -417,6 +459,39 @@ def bettertitle(value):
         "IP Address"
     """
     return " ".join([w[0].upper() + w[1:] for w in value.split()])
+
+
+@library.filter()
+@register.filter()
+def humanize_duration(value):
+    """
+    Humanize a `datetime.timedelta` at a readable granularity. Examples:
+
+        timedelta(milliseconds=340) => "<1s"
+        timedelta(seconds=9) => "9s"
+        timedelta(seconds=192) => "3m 12s"
+        timedelta(seconds=31300) => "8h 41m"
+        timedelta(days=1, seconds=10800) => "1d 3h"
+    """
+    if value is None:
+        return ""
+
+    total_seconds = int(value.total_seconds())
+    if total_seconds < 1:
+        return "<1s"
+    if total_seconds < 60:
+        return f"{total_seconds}s"
+
+    minutes, seconds = divmod(total_seconds, 60)
+    if minutes < 60:
+        return f"{minutes}m {seconds}s"
+
+    hours, minutes = divmod(minutes, 60)
+    if hours < 24:
+        return f"{hours}h {minutes}m"
+
+    days, hours = divmod(hours, 24)
+    return f"{days}d {hours}h"
 
 
 @library.filter()
@@ -1347,6 +1422,91 @@ def advanced_filter_indicator(basic_filter_form, filter_params):
     return {"is_visible": is_visible}
 
 
+@register.inclusion_tag("utilities/templatetags/toast.html")
+def toast(
+    content,
+    autohide=None,
+    buttons=None,
+    delay=5000,
+    dismissible=True,
+    html_id=None,
+    icon=None,
+    status=None,
+    title="",
+):
+    """Render a toast notification.
+
+    It is recommended to append toasts to the `#toast-messages` container, which is how the notifications created
+    using the Django messages framework behave. This toast container is out-of-the-box marked as the page's live
+    region, and automatically shows and dismisses toasts via `messages.js` frontend scripting.
+
+    All markup-bearing arguments (`buttons`, `content`, `icon`, `title`) are rendered with Django autoescaping, so
+    plain strings are escaped and only `SafeString` values are treated as HTML. Preferably, build them with
+    `format_html` in Python.
+
+    Args:
+        content (str): Toast body. Escaped unless it is a `SafeString`.
+        autohide (Optional[bool]): Whether the toast dismisses itself after `delay`. Defaults to `True`, except
+            when `buttons` are given, so toasts requiring a response are not dismissed before they can be acted on.
+        buttons (Optional[str]): Markup for the toast footer, typically call-to-action buttons. Escaped unless it
+            is a `SafeString`.
+        delay (int): Milliseconds before an autohiding toast dismisses itself. Defaults to `5000`.
+        dismissible (bool): Whether to render a close button. Defaults to `True`.
+        html_id (Optional[str]): HTML `id` of the toast. Generated if not given.
+        icon (Optional[str]): Markup for the toast header icon. Escaped unless it is a `SafeString`.
+            Defaults to an icon derived from `status`.
+        status (Optional[str]): Contextual status: one of `danger`, `info`, `primary`, `secondary`, `success`,
+            or `warning`. Selects both the toast styling and the default `icon`.
+        title (str): Toast header text. Escaped unless it is a `SafeString`.
+
+    Returns:
+        (dict): Template context for `utilities/templatetags/toast.html`.
+
+    Example:
+        {% toast content="Device created." status="success" title="Success" %}
+    """
+    if autohide is None:
+        autohide = not buttons
+
+    if not html_id:
+        html_id = f"toast_{uuid.uuid4()}"
+
+    if not icon:
+        if status == "primary":
+            icon = format_html(
+                """
+                    <img
+                        aria-hidden="true"
+                        alt=""
+                        class="flex-grow-0 flex-shrink-0 my-n2"
+                        src="{}"
+                        style="width: 1.25rem;"
+                    >
+                """,
+                static("img/nautobot_chevron.svg"),
+            )
+        else:
+            mdi = {
+                "danger": "mdi-alert-circle-outline",
+                "info": "mdi-information-outline",
+                "success": "mdi-check-circle-outline",
+                "warning": "mdi-alert-outline",
+            }.get(status, "mdi-lightbulb-on-outline")
+            icon = format_html('<span aria-hidden="true" class="mdi {}"></span>', mdi)
+
+    return {
+        "autohide": autohide,
+        "buttons": buttons,
+        "content": content,
+        "delay": delay,
+        "dismissible": dismissible,
+        "html_id": html_id,
+        "icon": icon,
+        "status": status,
+        "title": title,
+    }
+
+
 @register.simple_tag
 def custom_branding_or_static(branding_asset, static_asset=None):
     """
@@ -1416,7 +1576,7 @@ def tree_hierarchy_ui_representation(tree_depth, hide_hierarchy_ui, base_depth=0
     if isinstance(base_depth, int):  # may be an empty string
         tree_depth = tree_depth[base_depth:]
     ui_representation = " ".join(['<i class="mdi mdi-circle-small"></i>' for _ in tree_depth])
-    return mark_safe(ui_representation)  # noqa: S308 # suspicious-mark-safe-usage, OK here since its just the `i` tag
+    return mark_safe(ui_representation)  # ruff: ignore[suspicious-mark-safe-usage]  # OK here since its just the `i` tag
 
 
 @library.filter()
@@ -1506,6 +1666,12 @@ def _build_hyperlink(value, field="", target="", rel=""):
     if value is None:
         return placeholder(value)
 
+    # `field` comes from the template, and is read here rather than through the sandbox's attribute hook,
+    # so the same refusals of private attributes and sensitive fields have to be applied explicitly.
+    if field.startswith("_"):
+        raise SecurityError(f"{field} is a private attribute and cannot be accessed from a template.")
+    deny_sensitive_field_attribute(value, field)
+
     attributes = {}
     display = getattr(value, field) if hasattr(value, field) else str(value)
     if hasattr(value, "get_absolute_url"):
@@ -1565,8 +1731,8 @@ def render_echart(chart, chart_config, chart_container_id, chart_width="100%", c
 def do_captureas(parser, token):
     try:
         _, args = token.contents.split(None, 1)
-    except ValueError:
-        raise template.TemplateSyntaxError("'captureas' node requires a variable name.")
+    except ValueError as err:
+        raise template.TemplateSyntaxError("'captureas' node requires a variable name.") from err
     nodelist = parser.parse(("endcaptureas",))
     parser.delete_first_token()
     return CaptureasNode(nodelist, args)
@@ -1580,5 +1746,5 @@ class CaptureasNode(template.Node):
     def render(self, context):
         output = self.nodelist.render(context)
         output = output.strip()
-        context[self.varname] = mark_safe(output)  # noqa: S308  # we already rendered it, so it's 'safe' now?
+        context[self.varname] = mark_safe(output)  # ruff: ignore[suspicious-mark-safe-usage]  # we already rendered it, so it's 'safe' now?
         return ""

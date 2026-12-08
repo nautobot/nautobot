@@ -429,7 +429,6 @@ class DeviceViewSet(ConfigContextQuerySetMixin, NautobotModelViewSet):
     queryset = Device.objects.select_related(
         "device_type__manufacturer",
         "virtual_chassis__master",
-        "parent_bay",
     ).prefetch_related("primary_ip4__nat_outside_list", "primary_ip6__nat_outside_list")
     serializer_class = serializers.DeviceSerializer
     filterset_class = filters.DeviceFilterSet
@@ -462,29 +461,31 @@ class DeviceViewSet(ConfigContextQuerySetMixin, NautobotModelViewSet):
             try:
                 # Attempt to complete a DNS name resolution if no primary_ip is set
                 host = socket.gethostbyname(device.name)
-            except socket.gaierror:
+            except socket.gaierror as err:
                 # Name lookup failure
                 raise ServiceUnavailable(
                     f"Name lookup failure, unable to resolve IP address for {device.name}. Please set Primary IP or "
                     f"setup name resolution."
-                )
+                ) from err
 
         # Check that NAPALM is installed
         try:
             import napalm
             from napalm.base.exceptions import ModuleImportError
         except ModuleNotFoundError as e:
-            if getattr(e, "name") == "napalm":
-                raise ServiceUnavailable("NAPALM is not installed. Please see the documentation for instructions.")
+            if e.name == "napalm":
+                raise ServiceUnavailable(
+                    "NAPALM is not installed. Please see the documentation for instructions."
+                ) from e
             raise e
 
         # Validate the configured driver
         try:
             driver = napalm.get_network_driver(device.platform.napalm_driver)
-        except ModuleImportError:
+        except ModuleImportError as err:
             raise ServiceUnavailable(
                 f"NAPALM driver for platform {device.platform} not found: {device.platform.napalm_driver}."
-            )
+            ) from err
 
         # Verify user permission
         if not request.user.has_perm("dcim.napalm_read_device"):
@@ -527,9 +528,9 @@ class DeviceViewSet(ConfigContextQuerySetMixin, NautobotModelViewSet):
         # Get NAPALM enable-secret from the device if present
         if device.secrets_group:
             # Work around inconsistent enable password arg in NAPALM drivers
-            enable_password_arg = "secret"  # noqa: S105  # hardcoded-password-string -- false positive
+            enable_password_arg = "secret"  # ruff: ignore[hardcoded-password-string]  # false positive
             if device.platform.napalm_driver.lower() == "eos":
-                enable_password_arg = "enable_password"  # noqa: S105  # hardcoded-password-string -- false positive
+                enable_password_arg = "enable_password"  # ruff: ignore[hardcoded-password-string]  # false positive
             try:
                 optional_args[enable_password_arg] = device.secrets_group.get_secret_value(
                     SecretsGroupAccessTypeChoices.TYPE_GENERIC,
@@ -566,7 +567,7 @@ class DeviceViewSet(ConfigContextQuerySetMixin, NautobotModelViewSet):
         try:
             d.open()
         except Exception as e:
-            raise ServiceUnavailable(f"Error connecting to the device at {host}: {e}")
+            raise ServiceUnavailable(f"Error connecting to the device at {host}") from e
 
         # Validate and execute each specified NAPALM method
         for method in napalm_methods:
@@ -636,7 +637,8 @@ class InterfaceViewSet(PathEndpointMixin, NautobotModelViewSet):
 
 class FrontPortViewSet(PassThroughPortMixin, NautobotModelViewSet):
     queryset = FrontPort.objects.select_related("device__device_type__manufacturer").prefetch_related(
-        *FrontPort.connection_prefetch_related_fields()
+        *FrontPort.connection_prefetch_related_fields(),
+        *FrontPort.cable_peer_prefetch_related_fields(),
     )
     serializer_class = serializers.FrontPortSerializer
     filterset_class = filters.FrontPortFilterSet
@@ -644,7 +646,8 @@ class FrontPortViewSet(PassThroughPortMixin, NautobotModelViewSet):
 
 class RearPortViewSet(PassThroughPortMixin, NautobotModelViewSet):
     queryset = RearPort.objects.select_related("device__device_type__manufacturer").prefetch_related(
-        *RearPort.connection_prefetch_related_fields()
+        *RearPort.connection_prefetch_related_fields(),
+        *RearPort.cable_peer_prefetch_related_fields(),
     )
     serializer_class = serializers.RearPortSerializer
     filterset_class = filters.RearPortFilterSet
@@ -867,6 +870,9 @@ class ConnectedDeviceViewSet(ViewSet):
 
     * `peer_device`: The name of the peer device
     * `peer_interface`: The name of the peer interface
+
+    If the requesting user does not have permission to view the connected device, it is returned in its brief
+    `{id, object_type, url, display}` representation instead of in full.
     """
 
     permission_classes = [IsAuthenticated]
@@ -910,7 +916,7 @@ class ConnectedDeviceViewSet(ViewSet):
         if local_interface is None:
             return Response()
 
-        return Response(serializers.DeviceSerializer(local_interface.device, context={"request": request}).data)
+        return Response(serialize_object_for_user(local_interface.device, request, serializers.DeviceSerializer))
 
 
 #

@@ -89,6 +89,9 @@ def run_job_for_testing(
     user_instance, _ = User.objects.get_or_create(
         username=username, defaults={"is_superuser": True, "password": "password"}
     )
+    if job.job_class is not None:
+        # Convert querysets and model instances to primary keys, the same way the job form view and REST API do.
+        job_kwargs = job.job_class.serialize_data(job_kwargs)
     # Run the job synchronously in the current thread as if it were being executed by a worker
     # TODO: in Nautobot core testing, we set `CELERY_TASK_ALWAYS_EAGER = True`, so we *could* use enqueue_job() instead,
     #       but switching now would be a potentially breaking change for apps...
@@ -136,7 +139,7 @@ def create_job_result_and_run_job(module, name, source="local", *args, **kwargs)
     return job_result
 
 
-#: Return value of `get_job_class_and_model()`.
+# Return value of `get_job_class_and_model()`.
 JobClassInfo = collections.namedtuple("JobClassInfo", "job_class job_model")
 
 
@@ -155,10 +158,10 @@ def get_job_class_and_model(module, name, source="local"):
     job_class = get_job(f"{module}.{name}")
     try:
         job_model = Job.objects.get(module_name=module, job_class_name=name)
-    except Job.DoesNotExist:
+    except Job.DoesNotExist as err:
         raise RuntimeError(
             f"Job database record for {module}.{name} not found. Known jobs are: {list(Job.objects.all())}"
-        )
+        ) from err
     job_model.enabled = True
     job_model.validated_save()
     return JobClassInfo(job_class, job_model)

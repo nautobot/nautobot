@@ -29,8 +29,10 @@ from nautobot.dcim.choices import (
     PowerOutletTypeChoices,
     PowerPanelTypeChoices,
     PowerPortTypeChoices,
+    RackDimensionUnitChoices,
     SoftwareImageFileHashingAlgorithmChoices,
     SubdeviceRoleChoices,
+    WeightUnitChoices,
 )
 from nautobot.dcim.constants import NONCONNECTABLE_IFACE_TYPES
 from nautobot.dcim.models import (
@@ -324,7 +326,7 @@ class Mixins:
                 expected_nodes = cable_path.get_path()
                 path = returned_paths[str(cable_path.pk)]
                 self.assertEqual([str(node["id"]) for node in path], [str(node.pk) for node in expected_nodes])
-                for node, expected_node in zip(path, expected_nodes):
+                for node, expected_node in zip(path, expected_nodes, strict=True):
                     if expected_node == port:
                         # The port itself is viewable, so it is still rendered in full.
                         self.assertEqual(node["name"], port.name)
@@ -1371,6 +1373,32 @@ class RackReservationTest(APIViewTestCases.APIViewTestCase):
             },
         ]
 
+    # Each of these tests references a user, which `EXEMPT_VIEW_PERMISSIONS = ["*"]` does not make viewable.
+
+    def test_create_object(self):
+        self.add_permissions("users.view_user")
+        super().test_create_object()
+
+    def test_bulk_create_objects(self):
+        self.add_permissions("users.view_user")
+        super().test_bulk_create_objects()
+
+    def test_update_object(self):
+        self.add_permissions("users.view_user")
+        super().test_update_object()
+
+    def test_get_put_round_trip(self):
+        self.add_permissions("users.view_user")
+        super().test_get_put_round_trip()
+
+    def test_recreate_object_csv(self):
+        self.add_permissions("users.view_user")
+        super().test_recreate_object_csv()
+
+    def test_recreate_object_document(self):
+        self.add_permissions("users.view_user")
+        super().test_recreate_object_document()
+
 
 class DeviceFamilyTest(APIViewTestCases.APIViewTestCase):
     model = DeviceFamily
@@ -1439,7 +1467,7 @@ class DeviceTypeTest(Mixins.SoftwareImageFileRelatedModelMixin, APIViewTestCases
     bulk_update_data = {
         "part_number": "ABC123",
     }
-    choices_fields = ["subdevice_role"]
+    choices_fields = ["depth_unit", "subdevice_role", "weight_unit"]
 
     @classmethod
     def setUpTestData(cls):
@@ -1451,11 +1479,19 @@ class DeviceTypeTest(Mixins.SoftwareImageFileRelatedModelMixin, APIViewTestCases
                 "manufacturer": manufacturer_id,
                 "model": "Device Type 4",
                 "device_family": device_family_id,
+                "depth": 600,
+                "depth_unit": RackDimensionUnitChoices.UNIT_MILLIMETER,
+                "weight": 12.5,
+                "weight_unit": WeightUnitChoices.UNIT_KILOGRAM,
             },
             {
                 "manufacturer": manufacturer_id,
                 "model": "Device Type 5",
                 "device_family": device_family_id,
+                "depth": 24,
+                "depth_unit": RackDimensionUnitChoices.UNIT_INCH,
+                "weight": 27.25,
+                "weight_unit": WeightUnitChoices.UNIT_POUND,
             },
             {
                 "manufacturer": manufacturer_id,
@@ -1508,6 +1544,7 @@ class ModuleTypeTest(APIViewTestCases.APIViewTestCase):
         "part_number": "ABC123",
         "comments": "changed comment",
     }
+    choices_fields = ["weight_unit"]
 
     @classmethod
     def setUpTestData(cls):
@@ -1519,10 +1556,14 @@ class ModuleTypeTest(APIViewTestCases.APIViewTestCase):
                 "model": "Module Type 1",
                 "part_number": "123456",
                 "comments": "test comment",
+                "weight": 0.5,
+                "weight_unit": WeightUnitChoices.UNIT_KILOGRAM,
             },
             {
                 "manufacturer": manufacturer_id,
                 "model": "Module Type 2",
+                "weight": 2.25,
+                "weight_unit": WeightUnitChoices.UNIT_POUND,
             },
             {
                 "manufacturer": manufacturer_id,
@@ -2230,6 +2271,38 @@ class DeviceTest(APIViewTestCases.APIViewTestCase):
         dev.refresh_from_db()
         self.assertEqual(dev.primary_ip4, dev_ip_addr)
 
+    def test_creating_device_with_unassigned_primary_ip4(self):
+        """
+        Validate we can create a device with a primary_ip4 not assigned to any interface, only if the config permits.
+        """
+        self.add_permissions(
+            "dcim.add_device",
+            "dcim.view_devicetype",
+            "dcim.view_location",
+            "extras.view_role",
+            "extras.view_status",
+            "ipam.view_ipaddress",
+        )
+
+        namespace = Namespace.objects.first()
+        Prefix.objects.create(
+            prefix="192.0.2.0/24", namespace=namespace, status=Status.objects.get_for_model(Prefix).first()
+        )
+        ip_addr = IPAddress.objects.create(
+            address="192.0.2.1/24", namespace=namespace, status=Status.objects.get_for_model(IPAddress).first()
+        )
+        post_data = {key: self.create_data[0][key] for key in ("name", "device_type", "role", "status", "location")}
+        post_data["primary_ip4"] = ip_addr.pk
+
+        response = self.client.post(self._get_list_url(), post_data, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("primary_ip4", response.data)
+
+        with override_config(PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT=False):
+            response = self.client.post(self._get_list_url(), post_data, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_201_CREATED)
+        self.assertEqual(Device.objects.get(pk=response.data["id"]).primary_ip4, ip_addr)
+
     def test_patching_device_redundancy_group(self):
         """
         Validate we can set device redundancy group on a device using a PATCH.
@@ -2432,7 +2505,7 @@ class DeviceTest(APIViewTestCases.APIViewTestCase):
 
         child_device.refresh_from_db()
         with self.assertRaises(DeviceBay.DoesNotExist):
-            child_device.parent_bay
+            _ = child_device.parent_bay
 
         # And assign it again
         patch_data = {"parent_bay": device_bay_2.pk}
@@ -2462,7 +2535,7 @@ class DeviceTest(APIViewTestCases.APIViewTestCase):
         """
         Listing devices must not run an extra query per device to resolve the reverse one-to-one `parent_bay`.
         """
-        self.add_permissions("dcim.view_device")
+        self.add_permissions("dcim.view_device", "dcim.view_devicebay")
         list_url = reverse("dcim-api:device-list")
 
         parent_device, device_bay_1, device_bay_2, device_type_child = self._parent_device_test_data()
@@ -2483,6 +2556,91 @@ class DeviceTest(APIViewTestCases.APIViewTestCase):
         with AssertNoRepeatedQueries(self):
             response = self.client.get(list_url, **self.header)
         self.assertHttpStatus(response, status.HTTP_200_OK)
+
+        # AssertNoRepeatedQueries allows up to 10 repeats, more than this test has devices, so check for the per-row query
+        # directly. Without the join, the serializer looks up each Device's parent bay in a separate query that filters
+        # on installed_device_id. The list query itself has no WHERE clause on that column, so any query that has one is
+        # a per-row query. At depth 1 the API renders parent_bay as a nested DeviceBay rather than a reference.
+        installed_device_column = (
+            f"{connection.ops.quote_name(DeviceBay._meta.db_table)}.{connection.ops.quote_name('installed_device_id')}"
+        )
+        for depth in (0, 1):
+            with self.subTest(depth=depth):
+                with CaptureQueriesContext(connection) as ctx:
+                    response = self.client.get(f"{list_url}?depth={depth}&limit=0", **self.header)
+                self.assertHttpStatus(response, status.HTTP_200_OK)
+                self.assertEqual(len([result for result in response.json()["results"] if result["parent_bay"]]), 2)
+                self.assertEqual(
+                    [q["sql"] for q in ctx.captured_queries if f"WHERE {installed_device_column} =" in q["sql"]], []
+                )
+
+    def test_parent_bay_location_and_rack_must_match_parent_device(self):
+        """Installing a device in a device bay requires matching the parent's location/rack (#8497)."""
+        parent_device, device_bay_1, device_bay_2, device_type_child = self._parent_device_test_data()
+        rack = Rack.objects.create(
+            name="Parent bay test rack",
+            location=parent_device.location,
+            status=Status.objects.get_for_model(Rack).first(),
+        )
+        parent_device.rack = rack
+        parent_device.save()
+
+        self.add_permissions(
+            "dcim.add_device",
+            "dcim.change_device",
+            "dcim.view_device",
+            "dcim.view_devicetype",
+            "extras.view_role",
+            "extras.view_status",
+            "dcim.view_location",
+            "dcim.view_rack",
+            "dcim.view_devicebay",
+        )
+        url = reverse("dcim-api:device-list")
+
+        # An unracked child cannot be installed in a bay of a racked parent device
+        data = {
+            "device_type": device_type_child.pk,
+            "role": parent_device.role.pk,
+            "location": parent_device.location.pk,
+            "name": "Device parent bay test #7",
+            "status": parent_device.status.pk,
+            "parent_bay": device_bay_1.pk,
+        }
+        response = self.client.post(url, data, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        self.assertIn(
+            "must first be assigned to the location/rack of the parent device",
+            response.content.decode(response.charset),
+        )
+        device_bay_1.refresh_from_db()
+        self.assertIsNone(device_bay_1.installed_device)
+
+        # A child assigned to the parent's location and rack installs successfully
+        data["rack"] = rack.pk
+        response = self.client.post(url, data, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_201_CREATED)
+        created_device = Device.objects.get(name="Device parent bay test #7")
+        self.assertEqual(created_device.parent_bay.pk, device_bay_1.pk)
+
+        # An existing child in a different location cannot be installed via PATCH
+        other_location = (
+            Location.objects.filter(location_type=LocationType.objects.get(name="Campus"))
+            .exclude(pk=parent_device.location.pk)
+            .first()
+        )
+        child_device = Device.objects.create(
+            device_type=device_type_child,
+            role=parent_device.role,
+            location=other_location,
+            name="Device parent bay test #8",
+            status=parent_device.status,
+        )
+        patch_data = {"parent_bay": device_bay_2.pk}
+        response = self.client.patch(self._get_detail_url(child_device), patch_data, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        device_bay_2.refresh_from_db()
+        self.assertIsNone(device_bay_2.installed_device)
 
 
 class ModuleTestCase(APIViewTestCases.APIViewTestCase):
@@ -2976,6 +3134,30 @@ class InterfaceTest(Mixins.ModularDeviceComponentMixin, Mixins.BasePortTestMixin
                 response = self.client.get(f"{url}?limit=0", **self.header)
         self.assertHttpStatus(response, status.HTTP_200_OK)
 
+    def test_interface_list_joins_the_nested_device_parent_bay_only_at_depth_1(self):
+        """At depth 1, each interface includes its full nested Device.
+
+        Device.parent_bay is a reverse one-to-one relation, so the list query must join it.
+        """
+        self.add_permissions("dcim.view_interface", "dcim.view_device")
+        url = reverse("dcim-api:interface-list")
+        bay_table = connection.ops.quote_name(DeviceBay._meta.db_table)
+
+        with CaptureQueriesContext(connection) as ctx:
+            response = self.client.get(f"{url}?depth=1&limit=0", **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertGreater(
+            len([result for result in response.json()["results"] if "parent_bay" in (result["device"] or {})]), 1
+        )
+        self.assertEqual([q["sql"] for q in ctx.captured_queries if f"FROM {bay_table}" in q["sql"]], [])
+
+        # At depth 0 the API renders each device as a reference (id, object_type and url) without parent_bay, so the
+        # query has no reason to join the device bay table.
+        with CaptureQueriesContext(connection) as ctx:
+            response = self.client.get(f"{url}?limit=0", **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual([q["sql"] for q in ctx.captured_queries if bay_table in q["sql"]], [])
+
     def test_untagged_vlan_requires_mode(self):
         """Test that when an `untagged_vlan` is specified, `mode` is also required."""
         self.add_permissions("dcim.add_interface", "dcim.view_device", "extras.view_status", "ipam.view_vlan")
@@ -3399,6 +3581,23 @@ class FrontPortTest(Mixins.PassThroughPortPathsMixin, Mixins.BasePortTestMixin):
             {"non_field_errors": ["The fields device, name must make a unique set."]},
         )
 
+    def test_front_port_list_avoids_cable_peer_n_plus_one(self):
+        """Serializing the front ports list must not read each port's cable termination separately."""
+        self.add_permissions("dcim.view_frontport")
+        rear_port = RearPort.objects.create(device=self.device, name="n-plus-one", positions=15)
+        for position in range(1, 16):
+            FrontPort.objects.create(
+                device=self.device,
+                name=f"n-plus-one-{position}",
+                type=PortTypeChoices.TYPE_8P8C,
+                rear_port=rear_port,
+                rear_port_position=position,
+            )
+        url = reverse("dcim-api:frontport-list")
+        with AssertNoRepeatedQueries(self, threshold=10):
+            response = self.client.get(f"{url}?limit=0", **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+
 
 class RearPortTest(Mixins.PassThroughPortPathsMixin, Mixins.ModularDeviceComponentMixin, Mixins.BasePortTestMixin):
     model = RearPort
@@ -3435,6 +3634,17 @@ class RearPortTest(Mixins.PassThroughPortPathsMixin, Mixins.ModularDeviceCompone
                 "type": PortTypeChoices.TYPE_8P8C,
             },
         ]
+
+    def test_rear_port_list_avoids_cable_peer_n_plus_one(self):
+        """Serializing the rear ports list must not read each port's cable termination separately."""
+        self.add_permissions("dcim.view_rearport")
+        device = Device.objects.first()
+        for i in range(15):
+            RearPort.objects.create(device=device, name=f"n-plus-one-{i}", type=PortTypeChoices.TYPE_8P8C)
+        url = reverse("dcim-api:rearport-list")
+        with AssertNoRepeatedQueries(self, threshold=10):
+            response = self.client.get(f"{url}?limit=0", **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
 
 
 class DeviceBayTest(Mixins.BaseComponentTestMixin):
@@ -3516,6 +3726,29 @@ class DeviceBayTest(Mixins.BaseComponentTestMixin):
                 "installed_device": devices[4].pk,
             },
         ]
+
+    def test_device_bay_list_joins_the_nested_device_parent_bay_at_depth_1(self):
+        """At depth 1, each device bay includes its full nested Device.
+
+        Device.parent_bay is a reverse one-to-one relation, so the list query must join it.
+        """
+        self.add_permissions("dcim.view_devicebay", "dcim.view_device")
+        url = reverse("dcim-api:devicebay-list")
+        with CaptureQueriesContext(connection) as ctx:
+            response = self.client.get(f"{url}?depth=1&limit=0", **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertGreater(
+            len([result for result in response.json()["results"] if "parent_bay" in result["device"]]), 1
+        )
+        # Without the join, the serializer looks up each Device's parent bay in a separate query that filters on
+        # installed_device_id. The list query itself has no WHERE clause on that column, so any query that has one
+        # is a per-row query.
+        installed_device_column = (
+            f"{connection.ops.quote_name(DeviceBay._meta.db_table)}.{connection.ops.quote_name('installed_device_id')}"
+        )
+        self.assertEqual(
+            [q["sql"] for q in ctx.captured_queries if f"WHERE {installed_device_column} =" in q["sql"]], []
+        )
 
 
 class InventoryItemTest(Mixins.BaseComponentTestMixin, APIViewTestCases.TreeModelAPIViewTestCaseMixin):
@@ -4533,7 +4766,7 @@ class ConnectedDeviceTest(APITestCase):
             name="TestDevice1",
             location=location,
         )
-        device2 = Device.objects.create(
+        self.device2 = Device.objects.create(
             device_type=device_type,
             role=device_role,
             status=device_status,
@@ -4546,13 +4779,13 @@ class ConnectedDeviceTest(APITestCase):
             name="eth0",
             status=interface_status,
         )
-        interface2 = Interface.objects.create(
-            device=device2,
+        self.interface2 = Interface.objects.create(
+            device=self.device2,
             name="eth0",
             status=interface_status,
         )
 
-        cable = Cable(termination_a=interface1, termination_b=interface2, status=cable_status)
+        cable = Cable(termination_a=interface1, termination_b=self.interface2, status=cable_status)
         cable.validated_save()
 
     def test_get_connected_device(self):
@@ -4560,10 +4793,45 @@ class ConnectedDeviceTest(APITestCase):
         response = self.client.get(url + "?peer_device=TestDevice2&peer_interface=eth0", **self.header)
         self.assertHttpStatus(response, status.HTTP_404_NOT_FOUND)
 
-        self.add_permissions("dcim.view_interface")
+        self.add_permissions("dcim.view_interface", "dcim.view_device")
         response = self.client.get(url + "?peer_device=TestDevice2&peer_interface=eth0", **self.header)
         self.assertHttpStatus(response, status.HTTP_200_OK)
         self.assertEqual(response.data["name"], self.device1.name)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+    def test_get_connected_device_masks_device_the_user_cannot_view(self):
+        """
+        Look up a connected device as a user permitted to view the peer interface but not the connected device.
+
+        The connected device must be downgraded to its brief representation rather than exposing full detail
+        (including any requested `config_context`); it is rendered in full only once the user may view it.
+        """
+        url = reverse("dcim-api:connected-device-list") + "?peer_device=TestDevice2&peer_interface=eth0"
+        self.add_permissions("dcim.view_interface", constraints={"id": str(self.interface2.id)})
+
+        with self.subTest("no Device permission"):
+            response = self.client.get(url + "&include=config_context", **self.header)
+            self.assertHttpStatus(response, status.HTTP_200_OK)
+            self.assertEqual(set(response.data.keys()), BRIEF_REPRESENTATION_KEYS)
+            self.assertEqual(str(response.data["id"]), str(self.device1.pk))
+            self.assertEqual(response.data["object_type"], "dcim.device")
+            self.assertEqual(response.data["display"], self.device1.display)
+            self.assert_no_verboten_content(response)
+
+        with self.subTest("Device permission constrained to a different device"):
+            self.add_permissions("dcim.view_device", constraints={"id": str(self.device2.id)})
+            response = self.client.get(url + "&include=config_context", **self.header)
+            self.assertHttpStatus(response, status.HTTP_200_OK)
+            self.assertEqual(set(response.data.keys()), BRIEF_REPRESENTATION_KEYS)
+
+        with self.subTest("Device permission constrained to the connected device"):
+            # `add_permissions()` names the ObjectPermission after the permission string, which must be unique.
+            self.remove_permissions("dcim.view_device", constraints={"id": str(self.device2.id)})
+            self.add_permissions("dcim.view_device", constraints={"id": str(self.device1.id)})
+            response = self.client.get(url + "&include=config_context", **self.header)
+            self.assertHttpStatus(response, status.HTTP_200_OK)
+            self.assertEqual(response.data["name"], self.device1.name)
+            self.assertIn("config_context", response.data)
 
 
 class VirtualChassisTest(APIViewTestCases.APIViewTestCase):

@@ -11,8 +11,8 @@ class Registry(dict):
     def __getitem__(self, key):
         try:
             return super().__getitem__(key)
-        except KeyError:
-            raise KeyError(f"Invalid store: {key}")
+        except KeyError as err:
+            raise KeyError(f"Invalid store: {key}") from err
 
     def __setitem__(self, key, value):
         if key in self:
@@ -24,6 +24,7 @@ class Registry(dict):
 
 
 registry = Registry(
+    condition_presets={},
     datasource_contents=defaultdict(list),
     secrets_providers={},
     job_modal_buttons={},

@@ -199,6 +199,33 @@ class VirtualMachineTestCase(ViewTestCases.PrimaryObjectViewTestCase):
             "software_version": software_versions[0].pk,
         }
 
+    def test_interfaces_panel_has_bulk_action_buttons(self):
+        """The Interfaces panel on the detail view exposes bulk rename/edit/delete buttons (#3146)."""
+        virtual_machine = VirtualMachine.objects.get(name="Virtual Machine 1")
+        VMInterface.objects.create(
+            virtual_machine=virtual_machine,
+            name="Interface 1",
+            status=Status.objects.get_for_model(VMInterface).first(),
+        )
+        bulk_urls = [
+            reverse("virtualization:vminterface_bulk_rename"),
+            reverse("virtualization:vminterface_bulk_edit"),
+            reverse("virtualization:vminterface_bulk_delete"),
+        ]
+
+        # With only view permissions, the bulk-selection checkbox column is not rendered
+        self.add_permissions("virtualization.view_virtualmachine", "virtualization.view_vminterface")
+        response = self.client.get(virtual_machine.get_absolute_url())
+        self.assertHttpStatus(response, 200)
+        self.assertNotIn('title="Toggle all"', response.content.decode(response.charset))
+
+        # With change/delete permissions, the selection checkboxes and bulk action buttons appear
+        self.add_permissions("virtualization.change_vminterface", "virtualization.delete_vminterface")
+        response = self.client.get(virtual_machine.get_absolute_url())
+        self.assertBodyContains(response, 'title="Toggle all"')
+        for url in bulk_urls:
+            self.assertBodyContains(response, url)
+
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_local_config_context_schema_validation_pass(self):
         """
@@ -401,7 +428,7 @@ class VMInterfaceTestCase(ViewTestCases.DeviceComponentViewTestCase):
     def test_detail_view_includes_untagged_and_tagged_vlans_in_vlan_table(self):
         """
         Cover both branches of VMInterfaceUIViewSet.get_extra_context:
-          - `if instance.untagged_vlan is not None:` body
+          - `if instance.untagged_vlan_id is not None:` body
           - `for vlan in instance.tagged_vlans.restrict(...)...:` body
         """
         interface = VMInterface.objects.filter(virtual_machine__name="Virtual Machine 1").first()
@@ -421,6 +448,26 @@ class VMInterfaceTestCase(ViewTestCases.DeviceComponentViewTestCase):
         self.assertHttpStatus(response, 200)
         self.assertBodyContains(response, untagged.name)
         self.assertBodyContains(response, tagged.name)
+
+    def test_detail_view_vlan_table_restricts_untagged_vlan(self):
+        """The untagged VLAN is omitted from the VLAN table when the user lacks view permission on it."""
+        interface = VMInterface.objects.filter(virtual_machine__name="Virtual Machine 1").first()
+        location_vlans = VLAN.objects.filter(location__name="Location 1")
+        untagged = location_vlans.get(name="VLAN1")
+        tagged = location_vlans.get(name="VLAN101")
+
+        interface.mode = InterfaceModeChoices.MODE_TAGGED
+        interface.untagged_vlan = untagged
+        interface.save()
+        interface.tagged_vlans.set([tagged])
+
+        self.add_permissions("virtualization.view_vminterface")
+        self.add_permissions("ipam.view_vlan", constraints={"pk": str(tagged.pk)})
+
+        response = self.client.get(interface.get_absolute_url())
+        self.assertHttpStatus(response, 200)
+        vlan_table_pks = [row.record.pk for row in response.context["vlan_table"].rows]
+        self.assertEqual(vlan_table_pks, [tagged.pk])
 
     def test_bulk_create_propagates_multiselect_extras(self):
         """Multi-select "extras" set on the bulk-create form persist on every created component.

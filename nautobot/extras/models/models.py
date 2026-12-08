@@ -24,7 +24,7 @@ from nautobot.core.constants import CHARFIELD_MAX_LENGTH
 from nautobot.core.models import BaseManager, BaseModel
 from nautobot.core.models.fields import ForeignKeyWithAutoRelatedName, LaxURLField
 from nautobot.core.models.generics import OrganizationalModel, PrimaryModel
-from nautobot.core.utils.data import deepmerge, render_jinja2
+from nautobot.core.utils.data import coerce_paginate_count, deepmerge, render_jinja2
 from nautobot.core.utils.lookup import get_filterset_for_model, get_model_for_view_name
 from nautobot.extras.choices import (
     ButtonClassChoices,
@@ -33,6 +33,7 @@ from nautobot.extras.choices import (
 from nautobot.extras.constants import HTTP_CONTENT_TYPE_JSON
 from nautobot.extras.models import ChangeLoggedModel
 from nautobot.extras.models.mixins import (
+    ConditionsMixin,
     ContactMixin,
     DataComplianceModelMixin,
     DynamicGroupsModelMixin,
@@ -44,7 +45,7 @@ from nautobot.extras.querysets import ConfigContextQuerySet, NotesQuerySet
 from nautobot.extras.utils import extras_features, FeatureQuery, image_upload
 
 # Avoid breaking backward compatibility on anything that might expect these to still be defined here:
-from .jobs import Job, JOB_LOGS, JobLogEntry, JobResult, ScheduledJob, ScheduledJobs  # noqa: F401  # unused-import
+from .jobs import Job, JOB_LOGS, JobLogEntry, JobResult, ScheduledJob, ScheduledJobs  # ruff: ignore[unused-import]
 
 User = get_user_model()
 #
@@ -66,7 +67,9 @@ class ConfigContextSchemaValidationMixin:
             try:
                 Draft7Validator(schema.data_schema, format_checker=Draft7Validator.FORMAT_CHECKER).validate(data)
             except JSONSchemaValidationError as e:
-                raise ValidationError({data_field: [f"Validation using the JSON Schema {schema} failed.", e.message]})
+                raise ValidationError(
+                    {data_field: [f"Validation using the JSON Schema {schema} failed.", e.message]}
+                ) from e
 
 
 def limit_dynamic_group_choices():
@@ -293,7 +296,7 @@ class ConfigContextSchema(OrganizationalModel):
         try:
             Draft7Validator.check_schema(self.data_schema)
         except SchemaError as e:
-            raise ValidationError({"data_schema": e.message})
+            raise ValidationError({"data_schema": e.message}) from e
 
         if (
             not isinstance(self.data_schema, dict)
@@ -351,13 +354,15 @@ class CustomLink(
     group_name = models.CharField(
         max_length=CHARFIELD_MAX_LENGTH,
         blank=True,
-        help_text="Links with the same group will appear as a dropdown menu",
+        help_text="Links with the same group will appear together in a dropdown menu",
     )
     button_class = models.CharField(
         max_length=30,
         choices=ButtonClassChoices,
         default=ButtonClassChoices.CLASS_DEFAULT,
-        help_text="The class of the first link in a group will be used for the dropdown button",
+        help_text="The class of the standalone link button, or of the link's entry in a combined dropdown menu. "
+        "When only a single group applies to an object, the class of its first link will be used for the "
+        "dropdown button.",
     )
     new_window = models.BooleanField(help_text="Force link to open in a new window")
 
@@ -751,7 +756,7 @@ class GraphQLQuery(
         try:
             parse(self.query)
         except GraphQLSyntaxError as error:
-            raise ValidationError({"query": error})
+            raise ValidationError({"query": error}) from error
 
     def __str__(self):
         return self.name
@@ -921,6 +926,14 @@ class SavedView(BaseModel, ChangeLoggedModel):
         if self.is_global_default:
             self.is_shared = True
 
+        if not isinstance(self.config, dict):
+            raise ValidationError({"config": "Saved view configuration must be a JSON object."})
+        if "pagination_count" in self.config:
+            pagination_count = coerce_paginate_count(self.config["pagination_count"])
+            if pagination_count is None:
+                raise ValidationError({"config": "`pagination_count` must be a positive integer."})
+            self.config["pagination_count"] = pagination_count
+
     clean.alters_data = True
 
     def save(self, *args, **kwargs):
@@ -982,6 +995,7 @@ class UserSavedViewAssociation(BaseModel):
 @extras_features("graphql")
 class Webhook(
     ChangeLoggedModel,
+    ConditionsMixin,
     ContactMixin,
     DynamicGroupsModelMixin,
     NotesMixin,
@@ -1087,7 +1101,7 @@ class Webhook(
         try:
             validate_webhook_url_format(self.payload_url)
         except ValidationError as exc:
-            raise ValidationError({"payload_url": exc.messages})
+            raise ValidationError({"payload_url": exc.messages}) from exc
 
     def render_headers(self, context):
         """
@@ -1110,53 +1124,3 @@ class Webhook(
             return render_jinja2(self.body_template, context)
         else:
             return json.dumps(context, cls=JSONEncoder, ensure_ascii=False)
-
-    @classmethod
-    def check_for_conflicts(
-        cls, instance=None, content_types=None, payload_url=None, type_create=None, type_update=None, type_delete=None
-    ):
-        """
-        Helper method for enforcing uniqueness.
-
-        Don't allow two webhooks with the same content_type, same payload_url, and any action(s) in common.
-        Called by WebhookForm.clean() and WebhookSerializer.validate()
-        """
-
-        conflicts = {}
-        webhook_error_msg = "A webhook already exists for {action} on {content_type} to URL {url}"
-
-        if instance is not None and instance.present_in_database:
-            # This is a PATCH and might not include all relevant data e.g content_types, payload_url or actions
-            # Therefore we get data not available from instance
-            content_types = instance.content_types.all() if content_types is None else content_types
-            payload_url = instance.payload_url if payload_url is None else payload_url
-            type_create = instance.type_create if type_create is None else type_create
-            type_update = instance.type_update if type_update is None else type_update
-            type_delete = instance.type_delete if type_delete is None else type_delete
-
-        if content_types is not None:
-            for content_type in content_types:
-                webhooks = cls.objects.filter(content_types__in=[content_type], payload_url=payload_url)
-                if instance and instance.present_in_database:
-                    webhooks = webhooks.exclude(pk=instance.pk)
-
-                existing_type_create = webhooks.filter(type_create=type_create).exists() if type_create else False
-                existing_type_update = webhooks.filter(type_update=type_update).exists() if type_update else False
-                existing_type_delete = webhooks.filter(type_delete=type_delete).exists() if type_delete else False
-
-                if existing_type_create:
-                    conflicts.setdefault("type_create", []).append(
-                        webhook_error_msg.format(content_type=content_type, action="create", url=payload_url),
-                    )
-
-                if existing_type_update:
-                    conflicts.setdefault("type_update", []).append(
-                        webhook_error_msg.format(content_type=content_type, action="update", url=payload_url),
-                    )
-
-                if existing_type_delete:
-                    conflicts.setdefault("type_delete", []).append(
-                        webhook_error_msg.format(content_type=content_type, action="delete", url=payload_url),
-                    )
-
-        return conflicts

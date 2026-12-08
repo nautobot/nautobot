@@ -1,4 +1,3 @@
-import contextlib
 from datetime import date
 import io
 import json
@@ -42,7 +41,7 @@ from nautobot.extras.customfields import (
     provision_field,
     update_custom_field_choice_data,
 )
-from nautobot.extras.models import ComputedField, CustomField, CustomFieldChoice, Status
+from nautobot.extras.models import ComputedField, CustomField, CustomFieldChoice, Role, Status
 from nautobot.extras.signals import handle_cf_removed_obj_types
 from nautobot.users.models import ObjectPermission
 from nautobot.virtualization.models import VirtualMachine
@@ -630,6 +629,25 @@ class CustomFieldTest(ModelTestCases.BaseModelTestCase, TestCase):
         cf.set_scope_filter({"parent": [location_a, location_b]})
 
         self.assertEqual(cf.scope_filter, {"parent": ["Location A", "Location B"]})
+
+    def test_set_scope_filter_content_types_scopes_field_to_matching_roles(self):
+        device_ct = ContentType.objects.get_for_model(Device)
+        rack_ct = ContentType.objects.get_for_model(Rack)
+        device_role = Role.objects.create(name="Scope Filter Device Role")
+        device_role.content_types.set([device_ct])
+        rack_role = Role.objects.create(name="Scope Filter Rack Role")
+        rack_role.content_types.set([rack_ct])
+
+        cf = CustomField(label="Role Scoped CF", type=CustomFieldTypeChoices.TYPE_TEXT)
+        cf.validated_save()
+        cf.content_types.set([ContentType.objects.get_for_model(Role)])
+
+        cf.set_scope_filter({"content_types": ["dcim.device"]})
+        cf.validated_save()
+
+        self.assertEqual(cf.scope_filter, {"content_types": ["dcim.device"]})
+        self.assertTrue(cf.should_render(device_role))
+        self.assertFalse(cf.should_render(rack_role))
 
     def test_set_scope_filter_overrides_previous_value(self):
         obj_type = ContentType.objects.get_for_model(Location)
@@ -4080,7 +4098,7 @@ class CustomFieldDefensiveCoverage(TestCase):
             update_custom_field_choice_data(uuid.uuid4(), "old", "new")
 
     def test_update_choice_data_select_no_matches(self):
-        """UPDATE SELECT: no objects have old_value — prints to stderr, returns True."""
+        """UPDATE SELECT: no objects have old_value — logs debug, returns True."""
         cf = CustomField.objects.create(
             label="sel-no-match",
             type=CustomFieldTypeChoices.TYPE_SELECT,
@@ -4093,12 +4111,14 @@ class CustomFieldDefensiveCoverage(TestCase):
 
         Location.objects.filter(pk=self.location.pk).update(_custom_field_data={cf.key: "ValidA"})
 
-        stderr_buf = io.StringIO()
-        with contextlib.redirect_stderr(stderr_buf):
+        with self.assertLogs("nautobot.extras.customfields", level="DEBUG") as cm:
             result = update_custom_field_choice_data(cf.pk, "NonExistentValue", "ValidA")
         self.assertTrue(result)
-        self.assertIn(
-            f"No location objects had value 'NonExistentValue' for custom field `{cf.key}`.", stderr_buf.getvalue()
+        self.assertTrue(
+            any(
+                f"No location objects had value 'NonExistentValue' for custom field `{cf.key}`." in msg
+                for msg in cm.output
+            )
         )
 
         self.location.refresh_from_db()

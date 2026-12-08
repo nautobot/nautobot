@@ -218,7 +218,7 @@ class SettingsJSONSchemaTestCase(TestCase):
 
         # Test that schema properties actually exist in the settings
         for key in self.settings_schema["properties"]:
-            if key in getattr(nautobot_settings, "CONSTANCE_CONFIG"):
+            if key in nautobot_settings.CONSTANCE_CONFIG:
                 # Constance settings don't have a value set by default in nautobot.core.settings,
                 # but they have a default in CONSTANCE_CONFIG
                 with self.subTest(f"Checking default value for Constance attribute {key} against the schema"):
@@ -260,7 +260,7 @@ class SettingsJSONSchemaTestCase(TestCase):
         elif value_type == "integer":
             return str(fake.random_int())
         elif value_type == "number":
-            return str(fake.pyfloat(positive=True, max_value=100))
+            return str(round(fake.pyfloat(min_value=1, max_value=100), 2))
         return f"FAKE_ENV_{fake.word()}"
 
     def _parse_environment_variable_for_setting(self, setting_name, setting_schema):
@@ -282,6 +282,8 @@ class SettingsJSONSchemaTestCase(TestCase):
                 return [int(v) for v in os.environ[env_var].split(",")]
             else:
                 return os.environ[env_var].split(",")
+        elif setting_type == "object":
+            return json.loads(os.environ[env_var])
         elif setting_type == "boolean":
             return is_truthy(os.environ[env_var])
         elif setting_type == "integer":
@@ -309,6 +311,8 @@ class SettingsJSONSchemaTestCase(TestCase):
         elif setting_type == "array":
             children_type = setting_schema.get("items", {}).get("type", "string")
             os.environ[env_var] = ",".join(self._get_fake_env_value(children_type) for _ in range(3))
+        elif setting_type == "object":
+            os.environ[env_var] = json.dumps({self._get_fake_env_value("string"): [self._get_fake_env_value("string")]})
         else:
             os.environ[env_var] = self._get_fake_env_value(setting_type)
 

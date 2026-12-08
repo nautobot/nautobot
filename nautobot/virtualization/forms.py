@@ -23,6 +23,7 @@ from nautobot.dcim.form_mixins import (
     LocatableModelBulkEditFormMixin,
     LocatableModelFilterFormMixin,
     LocatableModelFormMixin,
+    UnassignedPrimaryIPFormMixin,
 )
 from nautobot.dcim.forms import INTERFACE_MODE_HELP_TEXT, InterfaceCommonForm
 from nautobot.dcim.models import Device, Platform, SoftwareImageFile, SoftwareVersion
@@ -194,7 +195,7 @@ class ClusterFilterForm(NautobotFilterForm, LocatableModelFilterFormMixin, Tenan
 #
 
 
-class VirtualMachineForm(NautobotModelForm, TenancyForm, LocalContextModelForm):
+class VirtualMachineForm(UnassignedPrimaryIPFormMixin, NautobotModelForm, TenancyForm, LocalContextModelForm):
     cluster_group = DynamicModelChoiceField(
         queryset=ClusterGroup.objects.all(),
         required=False,
@@ -255,18 +256,22 @@ class VirtualMachineForm(NautobotModelForm, TenancyForm, LocalContextModelForm):
         super().__init__(*args, **kwargs)
 
         if self.instance.present_in_database:
+            # Gather PKs of all interfaces belonging to this VM
+            interface_ids = self.instance.interfaces.values_list("pk", flat=True)
+
+            # Load the interface IP assignments once, with their interfaces and NAT IPs, for both IP versions
+            interface_ip_assignments = list(
+                IPAddressToInterface.objects.filter(vm_interface__in=interface_ids)
+                .select_related("ip_address", "vm_interface")
+                .prefetch_related("ip_address__nat_outside_list")
+            )
+
             # Compile list of choices for primary IPv4 and IPv6 addresses
             for ip_version in [4, 6]:
-                ip_choices = [(None, "---------")]
-
-                # Gather PKs of all interfaces belonging to this VM
-                interface_ids = self.instance.interfaces.values_list("pk", flat=True)
+                ip_choices = [(None, "—")]
 
                 # Collect interface IPs
-                interface_ip_assignments = IPAddressToInterface.objects.filter(
-                    vm_interface__in=interface_ids
-                ).select_related("ip_address")
-                if interface_ip_assignments.exists():
+                if interface_ip_assignments:
                     ip_list = [
                         (
                             assignment.ip_address.id,
@@ -280,8 +285,6 @@ class VirtualMachineForm(NautobotModelForm, TenancyForm, LocalContextModelForm):
                     # Collect NAT IPs
                     nat_ips = []
                     for ip_assignment in interface_ip_assignments:
-                        if not ip_assignment.ip_address.nat_outside_list.exists():
-                            continue
                         nat_ips.extend(
                             [
                                 (ip.id, f"{ip.address} (NAT)")

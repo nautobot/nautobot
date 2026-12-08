@@ -17,6 +17,7 @@ from nautobot.core.constants import (
     MAX_PAGE_SIZE_DEFAULT as _MAX_PAGE_SIZE_DEFAULT,
     PAGINATE_COUNT_DEFAULT as _PAGINATE_COUNT_DEFAULT,
     REGEX_TIMEOUT_DEFAULT as _REGEX_TIMEOUT_DEFAULT,
+    REST_API_MAX_DEPTH_DEFAULT as _REST_API_MAX_DEPTH_DEFAULT,
 )
 from nautobot.core.settings_funcs import ConstanceConfigItem, is_truthy, parse_redis_connection
 
@@ -76,6 +77,15 @@ ALLOWED_URL_SCHEMES = [
     "xmpp",
 ]
 
+# Allow the Archive Old Records system job to be run with Force Cascade Delete. Defaults to False if not set here.
+if (
+    "NAUTOBOT_ARCHIVE_OLD_RECORDS_JOB_FORCE_CASCADE_DELETE_ENABLED" in os.environ
+    and os.environ["NAUTOBOT_ARCHIVE_OLD_RECORDS_JOB_FORCE_CASCADE_DELETE_ENABLED"] != ""
+):
+    ARCHIVE_OLD_RECORDS_JOB_FORCE_CASCADE_DELETE_ENABLED = is_truthy(
+        os.environ["NAUTOBOT_ARCHIVE_OLD_RECORDS_JOB_FORCE_CASCADE_DELETE_ENABLED"]
+    )
+
 # Banners to display to users. Markdown and limited HTML are allowed.
 if "NAUTOBOT_BANNER_BOTTOM" in os.environ and os.environ["NAUTOBOT_BANNER_BOTTOM"] != "":
     BANNER_BOTTOM = os.environ["NAUTOBOT_BANNER_BOTTOM"]
@@ -84,9 +94,25 @@ if "NAUTOBOT_BANNER_LOGIN" in os.environ and os.environ["NAUTOBOT_BANNER_LOGIN"]
 if "NAUTOBOT_BANNER_TOP" in os.environ and os.environ["NAUTOBOT_BANNER_TOP"] != "":
     BANNER_TOP = os.environ["NAUTOBOT_BANNER_TOP"]
 
+# Many-to-many association model sides to exclude from automatic change logging, as a JSON object.
+if (
+    "NAUTOBOT_CHANGELOG_M2M_EXCLUDED_ASSOCIATIONS" in os.environ
+    and os.environ["NAUTOBOT_CHANGELOG_M2M_EXCLUDED_ASSOCIATIONS"] != ""
+):
+    CHANGELOG_M2M_EXCLUDED_ASSOCIATIONS = json.loads(os.environ["NAUTOBOT_CHANGELOG_M2M_EXCLUDED_ASSOCIATIONS"])
+
 # Number of days to retain changelog entries. Set to 0 to retain changes indefinitely. Defaults to 90 if not set here.
 if "NAUTOBOT_CHANGELOG_RETENTION" in os.environ and os.environ["NAUTOBOT_CHANGELOG_RETENTION"] != "":
     CHANGELOG_RETENTION = int(os.environ["NAUTOBOT_CHANGELOG_RETENTION"])
+
+# Whether new change records also store the legacy `object_data` snapshot (the format used before Nautobot 1.3)
+# alongside `object_data_v2`. Defaults to True if not set here.
+if "NAUTOBOT_CHANGELOG_LEGACY_OBJECT_DATA" in os.environ and os.environ["NAUTOBOT_CHANGELOG_LEGACY_OBJECT_DATA"] != "":
+    CHANGELOG_LEGACY_OBJECT_DATA = is_truthy(os.environ["NAUTOBOT_CHANGELOG_LEGACY_OBJECT_DATA"])
+
+# Whether a save that modifies none of an object's field values should be left out of the change log.
+# Set to False to record such saves anyway, as Nautobot did before 3.3.0.
+CHANGELOG_SKIP_UNCHANGED_SAVES = is_truthy(os.getenv("NAUTOBOT_CHANGELOG_SKIP_UNCHANGED_SAVES", "True"))
 
 # Disable linking of Config Context objects via Dynamic Groups by default. This could cause performance impacts
 # when a large number of dynamic groups are present
@@ -173,6 +199,9 @@ LOG_DEPRECATION_WARNINGS = is_truthy(os.getenv("NAUTOBOT_LOG_DEPRECATION_WARNING
 # Setting this to True will display a "maintenance mode" banner at the top of every page.
 MAINTENANCE_MODE = is_truthy(os.getenv("NAUTOBOT_MAINTENANCE_MODE", "False"))
 
+# Setting this to True makes the database health check run `SELECT 1` instead of writing a test row.
+DATABASE_HEALTH_CHECK_READ_ONLY = is_truthy(os.getenv("NAUTOBOT_DATABASE_HEALTH_CHECK_READ_ONLY", "False"))
+
 # Maximum number of objects that the UI and API will retrieve in a single request. Default is 1000
 if "NAUTOBOT_MAX_PAGE_SIZE" in os.environ and os.environ["NAUTOBOT_MAX_PAGE_SIZE"] != "":
     MAX_PAGE_SIZE = int(os.environ["NAUTOBOT_MAX_PAGE_SIZE"])
@@ -218,6 +247,15 @@ PLUGINS_CONFIG = {}
 if "NAUTOBOT_PREFER_IPV4" in os.environ and os.environ["NAUTOBOT_PREFER_IPV4"] != "":
     PREFER_IPV4 = is_truthy(os.environ["NAUTOBOT_PREFER_IPV4"])
 
+# Must a device or virtual machine's primary IP address be assigned to one of its interfaces? Default True
+if (
+    "NAUTOBOT_PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT" in os.environ
+    and os.environ["NAUTOBOT_PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT"] != ""
+):
+    PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT = is_truthy(
+        os.environ["NAUTOBOT_PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT"]
+    )
+
 # Default filters for Prefix list view
 if (
     "NAUTOBOT_PREFIX_LIST_DEFAULT_CONTAINER_ONLY" in os.environ
@@ -252,12 +290,46 @@ if (
 ):
     RACK_ELEVATION_UNIT_TWO_DIGIT_FORMAT = is_truthy(os.environ["NAUTOBOT_RACK_ELEVATION_UNIT_TWO_DIGIT_FORMAT"])
 
+# Rate Limiting Settings
+RATE_LIMITING_REST_BUDGET = int(os.getenv("NAUTOBOT_RATE_LIMITING_REST_BUDGET", "1000"))
+RATE_LIMITING_REST_BUDGET_WINDOW_IN_SECONDS = int(
+    os.getenv("NAUTOBOT_RATE_LIMITING_REST_BUDGET_WINDOW_IN_SECONDS", "60")
+)
+
+# REST Rate Limiting Complexity Cost Settings
+RATE_LIMITING_REST_MODE = str(os.getenv("NAUTOBOT_RATE_LIMITING_REST_MODE", "off"))
+RATE_LIMITING_REST_READ_COST = float(os.getenv("NAUTOBOT_RATE_LIMITING_REST_READ_COST", "5"))
+RATE_LIMITING_REST_ROW_COST = float(os.getenv("NAUTOBOT_RATE_LIMITING_REST_ROW_COST", "0.1"))
+RATE_LIMITING_REST_WRITE_COST = float(os.getenv("NAUTOBOT_RATE_LIMITING_REST_WRITE_COST", "10"))
+RATE_LIMITING_REST_INDEXABLE_LOOKUP_COST = float(os.getenv("NAUTOBOT_RATE_LIMITING_REST_INDEXABLE_LOOKUP_COST", "3"))
+RATE_LIMITING_REST_UNINDEXABLE_LOOKUP_COST = float(
+    os.getenv("NAUTOBOT_RATE_LIMITING_REST_UNINDEXABLE_LOOKUP_COST", "3")
+)
+RATE_LIMITING_REST_DEPTH_MULTIPLIER_PER_LEVEL = float(
+    os.getenv("NAUTOBOT_RATE_LIMITING_REST_DEPTH_MULTIPLIER_PER_LEVEL", "1")
+)
+RATE_LIMITING_REST_COMPUTED_FIELDS_MULTIPLIER = float(
+    os.getenv("NAUTOBOT_RATE_LIMITING_REST_COMPUTED_FIELDS_MULTIPLIER", "3")
+)
+RATE_LIMITING_REST_CSV_MULTIPLIER = float(os.getenv("NAUTOBOT_RATE_LIMITING_REST_CSV_MULTIPLIER", "3"))
+
+RATE_LIMITING_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION = os.getenv(
+    "NAUTOBOT_RATE_LIMITING_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION", ""
+)
+
 # How frequently to check for a new Nautobot release on GitHub, and the URL to check for this information.
 # Defaults to disabled (no URL) and check every 24 hours when enabled
 if "NAUTOBOT_RELEASE_CHECK_TIMEOUT" in os.environ and os.environ["NAUTOBOT_RELEASE_CHECK_TIMEOUT"] != "":
     RELEASE_CHECK_TIMEOUT = int(os.environ["NAUTOBOT_RELEASE_CHECK_TIMEOUT"])
 if "NAUTOBOT_RELEASE_CHECK_URL" in os.environ and os.environ["NAUTOBOT_RELEASE_CHECK_URL"] != "":
     RELEASE_CHECK_URL = os.environ["NAUTOBOT_RELEASE_CHECK_URL"]
+
+# Request Performance Measurements
+# Header contract defined here: https://www.w3.org/TR/server-timing/
+# Report the total server-side duration of each request in a W3C `Server-Timing` response header.
+REQUEST_TOTAL_DURATION_HEADER_ENABLED = is_truthy(os.getenv("NAUTOBOT_REQUEST_TOTAL_DURATION_HEADER_ENABLED", "False"))
+# Report the total duration of database queries in a W3C `Server-Timing` response header.
+REQUEST_DB_DURATION_HEADER_ENABLED = is_truthy(os.getenv("NAUTOBOT_REQUEST_DB_DURATION_HEADER_ENABLED", "False"))
 
 # Global 3rd-party authentication settings
 EXTERNAL_AUTH_DEFAULT_GROUPS = []
@@ -271,6 +343,10 @@ EXTERNAL_AUTH_DEFAULT_PERMISSIONS = {}
 REMOTE_AUTH_AUTO_CREATE_USER = False
 REMOTE_AUTH_HEADER = "HTTP_REMOTE_USER"
 
+# Maximum value of the `depth` REST API query parameter (0-10). Higher values permit more expensive queries.
+if "NAUTOBOT_REST_API_MAX_DEPTH" in os.environ and os.environ["NAUTOBOT_REST_API_MAX_DEPTH"] != "":
+    REST_API_MAX_DEPTH = int(os.environ["NAUTOBOT_REST_API_MAX_DEPTH"])
+
 # SSO backend settings https://python-social-auth.readthedocs.io/en/latest/configuration/settings.html
 SOCIAL_AUTH_POSTGRES_JSONFIELD = False
 # Nautobot related - May be overridden if using custom social auth backend
@@ -281,6 +357,7 @@ SSO_ENABLE_GROUP_SYNC = is_truthy(os.getenv("NAUTOBOT_SSO_ENABLE_GROUP_SYNC", "f
 if SSO_ENABLE_GROUP_SYNC:
     SOCIAL_AUTH_PIPELINE = (
         "social_core.pipeline.social_auth.social_details",
+        "social_core.pipeline.social_auth.social_names",
         "social_core.pipeline.social_auth.social_uid",
         "social_core.pipeline.social_auth.auth_allowed",
         "social_core.pipeline.social_auth.social_user",
@@ -462,14 +539,13 @@ SPECTACULAR_SETTINGS = {
     "SERVE_PERMISSIONS": ["rest_framework.permissions.IsAuthenticated"],
     "SCHEMA_PATH_PREFIX": "/api",
     "SCHEMA_PATH_PREFIX_TRIM": True,
-    # use sidecar - locally packaged UI files, not CDN
-    "SWAGGER_UI_DIST": "SIDECAR",
-    "SWAGGER_UI_FAVICON_HREF": "SIDECAR",
+    # Swagger UI and Redoc static files are bundled from NPM into project-static/dist and referenced directly
+    # by Nautobot's swagger_ui.html and redoc_ui.html templates, so SWAGGER_UI_DIST/REDOC_DIST are not used.
     "SWAGGER_UI_SETTINGS": {
         "deepLinking": True,
         "displayOperationId": True,
+        "filter": True,
     },
-    "REDOC_DIST": "SIDECAR",
     # Do not list all possible enum values in the description of filter fields and the like
     # In addition to being highly verbose, it's inaccurate for filter fields like *__ic and *__re
     "ENUM_GENERATE_CHOICE_DESCRIPTION": False,
@@ -494,6 +570,7 @@ SPECTACULAR_SETTINGS = {
         #   encountered multiple names for the same choice set
         "ApprovalWorkflowStateChoices": "nautobot.extras.choices.ApprovalWorkflowStateChoices",
         "JobExecutionTypeIntervalChoices": "nautobot.extras.choices.JobExecutionType",
+        "RackDimensionUnitChoices": "nautobot.dcim.choices.RackDimensionUnitChoices",
         # These choice enums need to be overridden because they get assigned to the `protocol` field and
         # result in this error:
         #    enum naming encountered a non-optimally resolvable collision for fields named "protocol".
@@ -681,7 +758,6 @@ INSTALLED_APPS = [
     "nautobot.vpn",
     "nautobot.wireless",
     "drf_spectacular",
-    "drf_spectacular_sidecar",
     "graphene_django",
     "health_check",
     "health_check.storage",
@@ -696,8 +772,10 @@ INSTALLED_APPS = [
 
 # Middleware
 MIDDLEWARE = [
+    "nautobot.core.middleware.RequestPerformanceMeasurementsMiddleware",
     "django_prometheus.middleware.PrometheusBeforeMiddleware",
     "corsheaders.middleware.CorsMiddleware",
+    "nautobot.core.middleware.ComplexityCostRateLimitingMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "silk.middleware.SilkyMiddleware",
     "django.middleware.common.CommonMiddleware",
@@ -861,6 +939,15 @@ CONSTANCE_CONFIG = {
         help_text="Allow users to enable request profiling on their login session.",
         field_type=bool,
     ),
+    "ARCHIVE_OLD_RECORDS_JOB_FORCE_CASCADE_DELETE_ENABLED": ConstanceConfigItem(
+        default=False,
+        help_text="Allows the Archive Old Records system job to be run with Force Cascade Delete. A Force Cascade"
+        " Delete means that relational records detected will also be deleted without being persisted in the archive"
+        " table. A good example of this is FileProxy records. When this is `False` the job will run, however any"
+        " records with relational records that set a delete option of cascading, protected, or restricted records will"
+        " not be archived.",
+        field_type=bool,
+    ),
     "BANNER_BOTTOM": ConstanceConfigItem(
         default="",
         help_text="Custom Markdown or limited HTML to display in a banner at the bottom of all pages.",
@@ -873,10 +960,36 @@ CONSTANCE_CONFIG = {
         default="",
         help_text="Custom Markdown or limited HTML to display in a banner at the top of all pages.",
     ),
+    "CHANGELOG_LEGACY_OBJECT_DATA": ConstanceConfigItem(
+        default=True,
+        help_text="When `False`, new change records do not store `object_data`, the snapshot format used before Nautobot 1.3. "
+        "`object_data_v2` has superseded it, and the default will change to `False` in Nautobot 4.0. Turning this off saves "
+        "space in the change log database, but the API and UI will not show `object_data` for records written while it is "
+        "off. Most deployments should set this to `False`.",
+        field_type=bool,
+    ),
     "CHANGELOG_RETENTION": ConstanceConfigItem(
         default=90,
         help_text="Number of days to retain object changelog history.\nSet this to 0 to retain changes indefinitely.",
         field_type=int,
+    ),
+    "CHANGELOG_M2M_EXCLUDED_ASSOCIATIONS": ConstanceConfigItem(
+        default={},
+        help_text=mark_safe(
+            "Many-to-many association models whose associated objects should not receive an automatic change "
+            "record when an association is created or deleted. Map each association model "
+            "(<code>app_label.modelname</code>) to a list of the sides to exclude. Each side is the name of a "
+            "foreign key field on the association model itself (for example <code>vrf</code> on "
+            "<code>VRFPrefixAssignment</code>), not the name of the related model. "
+            "Only the listed sides are excluded; an empty list excludes nothing. "
+            "Excluded objects also do not trigger webhooks, job hooks, or events for association changes. "
+            "Enter a dictionary in JSON format, for example:\n"
+            '<pre><code class="language-json">{\n'
+            '    "ipam.vrfprefixassignment": ["prefix"],\n'
+            '    "cloud.cloudnetworkprefixassignment": ["cloud_network", "prefix"]\n'
+            "}</code></pre>",
+        ),
+        field_type="optional_json_field",
     ),
     "DEVICE_UNIQUENESS": ConstanceConfigItem(
         default="location_tenant_name",
@@ -976,6 +1089,12 @@ CONSTANCE_CONFIG = {
         help_text="Whether to prefer IPv4 primary addresses over IPv6 primary addresses for devices.",
         field_type=bool,
     ),
+    "PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT": ConstanceConfigItem(
+        default=True,
+        help_text="Whether a primary IP address for a device, virtual machine, or virtual device context must be "
+        "assigned to one of its interfaces. If disabled, IP addresses not assigned to any interface may also be used.",
+        field_type=bool,
+    ),
     "RACK_DEFAULT_U_HEIGHT": ConstanceConfigItem(
         default=42,
         help_text="Default height in rack units (U) for newly created racks. Must be between 1 and 500.",
@@ -1007,6 +1126,14 @@ CONSTANCE_CONFIG = {
         # Use custom field type defined above
         field_type="release_check_url_field",
     ),
+    "REST_API_MAX_DEPTH": ConstanceConfigItem(
+        default=_REST_API_MAX_DEPTH_DEFAULT,
+        help_text=mark_safe(
+            "Maximum permitted value of the <code>depth</code> REST API query parameter (0-10). "
+            "Higher values may permit extremely time-consuming and resource-intensive queries to be performed."
+        ),
+        field_type=int,
+    ),
     "SUPPORT_MESSAGE": ConstanceConfigItem(
         default="",
         help_text="Help message to include on 4xx and 5xx error pages. "
@@ -1016,9 +1143,10 @@ CONSTANCE_CONFIG = {
 }
 
 CONSTANCE_CONFIG_FIELDSETS = {
+    "Archival": ["ARCHIVE_OLD_RECORDS_JOB_FORCE_CASCADE_DELETE_ENABLED"],
     "Banners": ["BANNER_LOGIN", "BANNER_TOP", "BANNER_BOTTOM"],
-    "Change Logging": ["CHANGELOG_RETENTION"],
-    "Device Connectivity": ["NETWORK_DRIVERS", "PREFER_IPV4"],
+    "Change Logging": ["CHANGELOG_RETENTION", "CHANGELOG_LEGACY_OBJECT_DATA", "CHANGELOG_M2M_EXCLUDED_ASSOCIATIONS"],
+    "Device Connectivity": ["NETWORK_DRIVERS", "PREFER_IPV4", "PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT"],
     "Installation Metrics": ["DEPLOYMENT_ID"],
     "Natural Keys": ["DEVICE_UNIQUENESS", "LOCATION_NAME_AS_NATURAL_KEY"],
     "Pagination": ["PAGINATE_COUNT", "MAX_PAGE_SIZE", "PER_PAGE_DEFAULTS"],
@@ -1027,6 +1155,7 @@ CONSTANCE_CONFIG_FIELDSETS = {
         "LOCATION_LIST_DEFAULT_MAX_DEPTH",
         "PREFIX_LIST_DEFAULT_CONTAINER_ONLY",
         "PREFIX_LIST_DEFAULT_MAX_DEPTH",
+        "REST_API_MAX_DEPTH",
     ],
     "Rack Elevation Rendering": [
         "RACK_DEFAULT_U_HEIGHT",
@@ -1092,6 +1221,12 @@ CACHES = {
 
 # Number of seconds to cache ContentType lookups. Set to 0 to disable caching.
 CONTENT_TYPE_CACHE_TIMEOUT = int(os.getenv("NAUTOBOT_CONTENT_TYPE_CACHE_TIMEOUT", "0"))
+
+# Number of seconds before persistent caches (custom fields, relationships, etc.) expire.
+# None means they never expire and are only refreshed when their underlying data changes.
+PERSISTENT_CACHE_TIMEOUT = None
+if "NAUTOBOT_PERSISTENT_CACHE_TIMEOUT" in os.environ and os.environ["NAUTOBOT_PERSISTENT_CACHE_TIMEOUT"] != "":
+    PERSISTENT_CACHE_TIMEOUT = int(os.environ["NAUTOBOT_PERSISTENT_CACHE_TIMEOUT"])
 
 #
 # Celery (used for background processing)

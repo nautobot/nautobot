@@ -74,7 +74,10 @@ from nautobot.core.utils.requests import (
     ensure_content_type_and_field_name_in_query_params,
     get_filterable_params_from_filter_params,
     is_single_choice_field,
+    mock_wsgi_request,
+    NON_FILTER_PARAMS,
     normalize_querydict,
+    resolve_filter_params,
 )
 from nautobot.extras.utils import (
     ChangeLoggedModelsQuery,
@@ -97,6 +100,7 @@ from nautobot.extras.utils import (
 )
 
 __all__ = (
+    "NON_FILTER_PARAMS",
     "BranchDoesNotExist",
     "ChangeLoggedModelsQuery",
     "FeatureQuery",
@@ -163,6 +167,7 @@ __all__ = (
     "method_deprecated_in_favor_of",
     "migrate_content_type_references_to_new_model",
     "migrate_role_data",
+    "mock_wsgi_request",
     "normalize_querydict",
     "permission_is_exempt",
     "populate_model_features_registry",
@@ -173,6 +178,7 @@ __all__ = (
     "remove_prefix_from_cf_key",
     "render_jinja2",
     "render_jinja2_for_regex",
+    "resolve_filter_params",
     "resolve_permission",
     "resolve_permission_ct",
     "rgb_to_hex",

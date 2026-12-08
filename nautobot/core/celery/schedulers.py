@@ -238,10 +238,11 @@ class NautobotDatabaseScheduler(DatabaseScheduler):
             scheduled_job = entry.model
             job_model = scheduled_job.job_model
             celery_kwargs = dict(entry.options)
-            job_queue = scheduled_job.job_queue
-
-            if job_queue is not None:
-                celery_kwargs.setdefault("queue", job_queue.name)
+            # Derive the queue from the JobQueue FK at dispatch time so a renamed or retyped JobQueue is honored.
+            # `job_queue` is null if the JobQueue was deleted; fall back to the Job's default queue.
+            job_queue = scheduled_job.job_queue or job_model.default_job_queue
+            celery_kwargs["queue"] = job_queue.name
+            celery_kwargs["nautobot_job_queue_type"] = job_queue.queue_type
 
             job_result = JobResult.objects.create(
                 name=job_model.name,
@@ -253,13 +254,13 @@ class NautobotDatabaseScheduler(DatabaseScheduler):
             )
 
             # Distinguish between Celery and Kubernetes job queues
-            if task and job_queue is not None and job_queue.queue_type == JobQueueTypeChoices.TYPE_KUBERNETES:
+            if task and job_queue.queue_type == JobQueueTypeChoices.TYPE_KUBERNETES:
                 job_result = run_kubernetes_job_and_return_job_result(job_result, entry_kwargs)
                 # Return an AsyncResult object to mimic the behavior of Celery tasks
                 # after the job is finished by the Kubernetes Job Pod.
                 resp = AsyncResult(job_result.id)
             else:
-                dispatch_kwargs = dict(entry.options)
+                dispatch_kwargs = dict(celery_kwargs)
                 dispatch_kwargs["task_id"] = str(job_result.id)
                 if task:
                     resp = task.apply_async(entry_args, entry_kwargs, producer=producer, **dispatch_kwargs)
@@ -283,6 +284,27 @@ class NautobotDatabaseScheduler(DatabaseScheduler):
             entry.total_run_count = entry.model.total_run_count
             entry.model.save()
         return resp
+
+    def schedule_changed(self):
+        """
+        Override of django-celery-beat's `DatabaseScheduler.schedule_changed()`.
+
+        The upstream implementation compares `ts > (last or ts)`, where `ts` is the
+        `ScheduledJobs.last_update` timestamp and `last` is the timestamp beat saw on its
+        previous check. On a fresh install the `ScheduledJobs` row does not exist yet, so
+        `last` remains `None`; when the first `ScheduledJob` is saved the row is created,
+        but `ts > (None or ts)` evaluates to `ts > ts`, which is `False`. As a result beat
+        never notices the first schedule created after a fresh install until it restarts.
+
+        Treat the appearance of a `ScheduledJobs` timestamp where none existed before as a
+        change. (See https://github.com/nautobot/nautobot/issues/9864)
+        """
+        last = self._last_timestamp
+        if super().schedule_changed():
+            return True
+        if last is None and self._last_timestamp is not None:
+            return True
+        return False
 
     def enabled_models_qs(self):
         """

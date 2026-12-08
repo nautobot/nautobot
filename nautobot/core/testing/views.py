@@ -1,9 +1,11 @@
 import contextlib
+import html
 import re
 import signal
 import traceback
 from typing import Optional, Sequence
 from unittest import mock, skipIf
+from urllib.parse import parse_qs, urlsplit
 import uuid
 
 from django import forms as django_forms
@@ -15,14 +17,14 @@ from django.core.validators import URLValidator
 from django.db import connection
 from django.db.models import ManyToManyField, Model, QuerySet
 from django.template.defaultfilters import date
+from django.template.loader import render_to_string
 from django.test import override_settings, tag, TestCase as _TestCase
 from django.test.testcases import assert_and_parse_html
 from django.test.utils import CaptureQueriesContext
-from django.urls import NoReverseMatch, reverse
+from django.urls import NoReverseMatch, resolve, reverse
 from django.utils.html import escape, format_html
 from django.utils.http import urlencode
 from django.utils.text import slugify
-import regex
 from tree_queries.models import TreeNode
 
 from nautobot.core.filters import MACAddressFilter, MultiValueMACAddressFilter
@@ -41,10 +43,20 @@ from nautobot.core.testing import mixins, utils
 from nautobot.core.testing.utils import extract_page_title
 from nautobot.core.ui.object_detail import ObjectsTablePanel
 from nautobot.core.utils import lookup
-from nautobot.core.views.mixins import NautobotViewSetMixin, PERMISSIONS_ACTION_MAP
+from nautobot.core.views.mixins import (
+    NautobotViewSetMixin,
+    ObjectBulkRenameViewMixin,
+    ObjectOverviewViewMixin,
+    PERMISSIONS_ACTION_MAP,
+)
 from nautobot.dcim.models.device_components import ModularComponentModel
 from nautobot.dcim.views import ComponentBulkDisconnectViewMixin
-from nautobot.extras import choices as extras_choices, models as extras_models, querysets as extras_querysets
+from nautobot.extras import (
+    choices as extras_choices,
+    models as extras_models,
+    querysets as extras_querysets,
+    utils as extras_utils,
+)
 from nautobot.extras.forms import CustomFieldModelFormMixin, RelationshipModelFormMixin
 from nautobot.extras.models import CustomFieldModel, RelationshipModel
 from nautobot.extras.models.jobs import JobResult
@@ -363,6 +375,82 @@ class ViewTestCases:
                     self.assertBodyContains(response, button, html=True)
 
         @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+        def test_get_object_action_links_have_valid_return_url(self):
+            """Links on the detail view and its tabs that carry a `return_url` must point back to a path."""
+            # As a superuser, every permission-gated button on every related-object table is rendered
+            self.user.is_superuser = True
+            self.user.save()
+            instance = self._get_queryset().first()
+            detail_url = instance.get_absolute_url()
+            url_info = [
+                {"url": detail_url, "htmx_only": False},
+                *self._get_detail_extra_action_urls(detail_url).values(),
+            ]
+
+            for info in url_info:
+                with self.subTest(url=info["url"]):
+                    headers = {"HX-Request": "true"} if info["htmx_only"] else {}
+                    response = self.client.get(info["url"], headers=headers)
+                    if info["url"] == detail_url:
+                        self.assertHttpStatus(response, 200)
+                    elif response.status_code != 200:
+                        continue
+                    invalid_links = []
+                    for href in re.findall(r'href="([^"]*)"', response.content.decode(response.charset)):
+                        query = parse_qs(urlsplit(html.unescape(href)).query, keep_blank_values=True)
+                        if any(not return_url.startswith("/") for return_url in query.get("return_url", [])):
+                            invalid_links.append(href)
+                    self.assertEqual(invalid_links, [], f"Links on {info['url']} have a return_url without a path")
+
+        @staticmethod
+        def _get_detail_extra_action_urls(detail_url):
+            """
+            For the viewset for `detail_url`, map each GET detail extra action name to the action's `url` and `htmx_only`.
+            """
+            match = resolve(detail_url)
+            view_class = getattr(match.func, "cls", None)
+            if view_class is None or not hasattr(view_class, "get_extra_actions"):
+                return {}
+            route_prefix = f"{match.namespace}:{match.url_name}"
+            return {
+                extra_action.__name__: {
+                    "url": reverse(f"{route_prefix}_{extra_action.url_name}", kwargs=match.kwargs),
+                    "htmx_only": extra_action.kwargs.get("htmx_only", False),
+                }
+                for extra_action in view_class.get_extra_actions()
+                if extra_action.detail and "get" in extra_action.mapping
+            }
+
+        @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+        def test_get_object_extra_actions_do_not_render_legacy_detail_template(self):
+            """
+            Tabs of a detail view without `object_detail_content` must not fall back to the model's custom detail template.
+
+            That template only knows about the `retrieve` action, so on any other tab it renders the main tab's content
+            with whatever context `retrieve` would have provided missing, instead of the tab's own content.
+            """
+            self.user.is_superuser = True
+            self.user.save()
+            instance = self._get_queryset().first()
+            detail_url = instance.get_absolute_url()
+            if self.client.get(detail_url).context.get("object_detail_content") is not None:
+                self.skipTest("Tabs are rendered by `object_detail_content`")
+
+            app_label, model_name = self.model._meta.app_label, self.model._meta.model_name
+            detail_templates = {f"{app_label}/{model_name}_retrieve.html", f"{app_label}/{model_name}.html"}
+            for action_name, info in self._get_detail_extra_action_urls(detail_url).items():
+                with self.subTest(action=action_name):
+                    headers = {"HX-Request": "true"} if info["htmx_only"] else {}
+                    response = self.client.get(info["url"], headers=headers)
+                    if response.status_code != 200:
+                        continue
+                    # Only the top-level template matters; e.g. `generic/object_notes.html` extends the detail template
+                    # as its base on purpose and overrides the content block.
+                    self.assertNotIn(
+                        response.templates[0].name, detail_templates, f"{info['url']} renders the `retrieve` template"
+                    )
+
+        @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
         def test_has_advanced_tab(self):
             instance = self._get_queryset().first()
 
@@ -408,15 +496,17 @@ class ViewTestCases:
                         ]
                         required_permissions += action_func.kwargs.get("custom_view_additional_permissions", [])
 
+                    headers = {"HX-Request": "true"} if action_func.kwargs.get("htmx_only", False) else {}
+
                     try:
                         url = self._get_url(action_func.url_name, instance)
-                        self.assertHttpStatus(self.client.get(url), [403, 404])
+                        self.assertHttpStatus(self.client.get(url, headers=headers), [403, 404])
                         for permission in required_permissions[:-1]:
                             self.add_permissions(permission)
-                            self.assertHttpStatus(self.client.get(url), [403, 404])
+                            self.assertHttpStatus(self.client.get(url, headers=headers), [403, 404])
 
                         self.add_permissions(required_permissions[-1])
-                        self.assertHttpStatus(self.client.get(url, follow=True), 200)
+                        self.assertHttpStatus(self.client.get(url, follow=True, headers=headers), 200)
                     finally:
                         # delete the permissions here so that we start from a clean slate on the next loop
                         self.remove_permissions(*required_permissions)
@@ -524,6 +614,27 @@ class ViewTestCases:
                     )
                 else:
                     self.assertNotContains(response, f"{obj.get_absolute_url()}#contacts")
+
+    class GetObjectOverviewViewTestCase(ModelViewTestCase):
+        """
+        View the overview for an instance.
+        """
+
+        @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+        def test_get_object_overview(self):
+            base_view = lookup.get_view_for_model(self.model)
+            if not issubclass(base_view, ObjectOverviewViewMixin):
+                self.skipTest(f"View {base_view} does not provide an overview")
+
+            instance = self._get_queryset().first()
+            if not instance:
+                # We should have a better mechanism to test against an empty instance, but this will remove blocker for now.
+                self.skipTest("No instances to test against.")
+
+            url = self._get_url("overview", instance)
+            response = self.client.get(url, headers={"HX-Request": "true"})
+            self.assertHttpStatus(response, 200)
+            self.assertContains(response, f'id="overview-{instance.pk}"')
 
     class CreateObjectViewTestCase(ModelViewTestCase):
         """
@@ -1112,8 +1223,9 @@ class ViewTestCases:
                 response = self.client.get(self._get_url("list"), headers={"HX-Request": "true"})
                 self.assertHttpStatus(response, 200)
                 # There should be some rows
-                self.assertBodyContains(response, 'class="even')
-                self.assertBodyContains(response, 'class="odd')
+                content = response.content.decode(response.charset)
+                self.assertRegex(content, r'class="[^"]*?even[^"]*?"')
+                self.assertRegex(content, r'class="[^"]*?odd[^"]*?"')
 
         @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
         def test_list_objects_filtered(self):
@@ -1188,7 +1300,6 @@ class ViewTestCases:
             self.assertHttpStatus(response, 200)
             content = utils.extract_page_body(response.content.decode(response.charset))
             self.assertNotIn("Unknown filter field", content, msg=content)
-            self.assertIn("None", content, msg=content)
 
             # HTMX request should contain the table contents
             with self.assertLogs("nautobot.core.filters") as cm:
@@ -1332,18 +1443,16 @@ class ViewTestCases:
 
             # Check if title is rendered correctly
             title = self.get_title()
+            favorite_button = render_to_string("buttons/favorite.html", {"request": response.wsgi_request})
             expected_title = (
                 '<h1 class="d-flex fs-2 gap-8 lh-sm py-6">'
                 '<img alt="" class="align-self-start flex-grow-0 flex-shrink-0 my-n4" src="/static/img/nautobot_chevron.svg" style="width: 1.5rem;" />'
-                f"{title}</h1>"
+                f"{title}{favorite_button}</h1>"
             )
             self.assertBodyContains(response, expected_title, html=True)
 
-            with self.subTest("Assert import-objects URL is absent due to user permissions"):
-                self.assertNotIn(
-                    reverse("extras:job_run_by_class_path", kwargs={"class_path": "nautobot.core.jobs.ImportObjects"}),
-                    response_body,
-                )
+            with self.subTest("Assert import button is absent due to user permissions"):
+                self.assertNotIn('id="import-button"', response_body)
 
             if "example_app" in settings.PLUGINS:
                 with self.subTest("Assert example-app banner is present"):
@@ -1374,6 +1483,7 @@ class ViewTestCases:
             obj_perm.save()
             obj_perm.users.add(self.user)
             obj_perm.object_types.add(ContentType.objects.get_for_model(self.model))
+            self.add_permissions("extras.run_job")
 
             # Try GET with object-level permission
             # HTMX request for the table content should succeed and contain relevant contents
@@ -1392,23 +1502,16 @@ class ViewTestCases:
             self.assertHttpStatus(response, 200)
             content = utils.extract_page_body(response.content.decode(response.charset))
             view = self.get_list_view()
-            if view and hasattr(view, "action_buttons") and "import" in view.action_buttons:
+            if (
+                view
+                and "import" in (getattr(view, "action_buttons", None) or ())
+                and extras_utils.FeatureQuery("import").includes(self.model)
+            ):
                 # Check if import button is present due to user permissions
-                self.assertIn(
-                    (
-                        reverse(
-                            "extras:job_run_by_class_path", kwargs={"class_path": "nautobot.core.jobs.ImportObjects"}
-                        )
-                        + f"?content_type={ContentType.objects.get_for_model(self.model).pk}"
-                    ),
-                    content,
-                )
+                self.assertIn('id="import-button"', content)
             else:
                 # Import not supported, no button should be present
-                self.assertNotIn(
-                    reverse("extras:job_run_by_class_path", kwargs={"class_path": "nautobot.core.jobs.ImportObjects"}),
-                    content,
-                )
+                self.assertNotIn('id="import-button"', content)
 
         @skipIf(
             "example_app" not in settings.PLUGINS,
@@ -1740,7 +1843,7 @@ class ViewTestCases:
             for pk in pk_list:
                 self.assertNotIn(str(pk), response_body)
             self.assertInHTML(
-                '<input type="hidden" name="_all" value="True" class="form-control" placeholder="None" id="id__all">',
+                '<input type="hidden" name="_all" value="True" class="form-control" id="id__all">',
                 response_body,
             )
 
@@ -1769,14 +1872,18 @@ class ViewTestCases:
             response = self.client.post(f"{self._get_url('bulk_edit')}?{query_string}", selected_data)
             # Expect a 200 status cause we are only rendering the bulk edit table after pressing Edit Selected button.
             self.assertHttpStatus(response, 200)
-            response_body = utils.extract_page_body(response.content.decode(response.charset))
+            # The favorite star renders the page URL, filtered pks and all, so it is dropped before the check below.
+            favorite_button = render_to_string("buttons/favorite.html", {"request": response.wsgi_request})
+            response_body = utils.extract_page_body(response.content.decode(response.charset)).replace(
+                favorite_button, ""
+            )
             # Check if all pks is not part of the html.
             self.assertNotIn(str(first_pk), response_body)
             self.assertNotIn(str(second_pk), response_body)
             self.assertNotIn(str(third_pk), response_body)
             self.assertIn("Editing 2 ", response_body)
             self.assertInHTML(
-                '<input type="hidden" name="_all" value="True" class="form-control" placeholder="None" id="id__all">',
+                '<input type="hidden" name="_all" value="True" class="form-control" id="id__all">',
                 response_body,
             )
 
@@ -1973,6 +2080,57 @@ class ViewTestCases:
                 target_status_code=200,
             )
 
+        @mock.patch.object(JobResult, "enqueue_job")
+        @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+        def test_bulk_delete_form_excludes_objects_without_permission(self, mock_enqueue_job):
+            """
+            Check that the bulk delete confirmation page leaves out a selected object that the user cannot delete.
+
+            Submitting the hidden `pk` inputs that the confirmation page renders must delete only the permitted object.
+            """
+            permitted_pk = str(self.get_deletable_object_pks()[0])
+            # The test never deletes the denied object, so it does not have to come from get_deletable_object_pks(),
+            # which returns only objects that no protected foreign key refers to.
+            denied_pk = self._get_queryset().exclude(pk=permitted_pk).values_list("pk", flat=True).first()
+            self.assertIsNotNone(denied_pk, f"Test requires at least two instances of {self.model._meta.model_name}.")
+            pk_list = [permitted_pk, str(denied_pk)]
+
+            self.add_permissions(
+                f"{self.model._meta.app_label}.delete_{self.model._meta.model_name}", constraints={"pk": permitted_pk}
+            )
+            self.add_permissions("extras.view_jobresult")
+
+            job_model = BulkDeleteObjects().job_model
+            job_result = JobResult.objects.create(name=job_model.name, job_model=job_model, user=self.user)
+            mock_enqueue_job.return_value = job_result
+
+            # Press "Delete Selected" with every object selected.
+            response = self.client.post(self._get_url("bulk_delete"), {"pk": pk_list})
+            self.assertHttpStatus(response, 200)
+            hidden_pks = re.findall(r'<input type="hidden" name="pk" value="([^"]+)"', response.content.decode())
+            self.assertEqual(hidden_pks, [permitted_pk])
+
+            # Submitting the confirmation with the denied object still selected fails form validation,
+            # and the page displays the validation errors.
+            response = self.client.post(
+                self._get_url("bulk_delete"), {"pk": pk_list, "confirm": True, "_confirm": True}
+            )
+            self.assertHttpStatus(response, 200)
+            self.assertIn('id="bulk-deletion-errors"', response.content.decode())
+            mock_enqueue_job.assert_not_called()
+
+            # Press "Delete these objects", posting the hidden inputs the confirmation page rendered.
+            data = {"pk": hidden_pks, "confirm": True, "_confirm": True}
+            response = self.client.post(self._get_url("bulk_delete"), data)
+            mock_enqueue_job.assert_called_once()
+            self.assertEqual(mock_enqueue_job.call_args.kwargs["job_kwargs"].get("pk_list"), [permitted_pk])
+            self.assertRedirects(
+                response,
+                reverse("extras:jobresult", args=[job_result.pk]),
+                status_code=302,
+                target_status_code=200,
+            )
+
     class BulkRenameObjectsViewTestCase(ModelViewTestCase):
         """
         Rename multiple instances.
@@ -2068,8 +2226,9 @@ class ViewTestCases:
             }
             self.add_permissions(f"{self.model._meta.app_label}.change_{self.model._meta.model_name}")
 
-            with self.assertRaisesRegex(regex.error, "invalid group reference"):
-                self.client.post(self._get_url("bulk_rename"), data)
+            response = self.client.post(self._get_url("bulk_rename"), data)
+            self.assertHttpStatus(response, 200)
+            self.assertIn("replace", response.context["form"].errors)
 
         @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
         def test_bulk_rename_objects_with_permission(self):
@@ -2139,6 +2298,50 @@ class ViewTestCases:
             for instance in self._get_queryset().filter(pk__in=pk_list):
                 expected_name = names_before[instance.pk] + "X"
                 self.assertEqual(instance.name, expected_name)
+
+        @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+        def test_bulk_rename_form_excludes_objects_without_permission(self):
+            """
+            Check that the bulk rename form leaves out a selected object that the user cannot change.
+
+            Submitting the hidden `pk` inputs that the form renders must rename only the permitted object.
+            """
+            try:
+                url = self._get_url("bulk_rename")
+            except NoReverseMatch:
+                self.skipTest(f"{self.model.__name__} does not have a bulk_rename route")
+            view = lookup.get_view_for_model(self.model)
+            if view is None or not issubclass(view, ObjectBulkRenameViewMixin):
+                self.skipTest(
+                    f"{self.model.__name__} bulk_rename is served by the legacy BulkRenameView, "
+                    "whose form validates `pk` against the unrestricted queryset."
+                )
+            permitted, denied = list(self._get_queryset().exclude(name="")[:2])
+            permitted_name, denied_name = permitted.name, denied.name
+            self.add_permissions(
+                f"{self.model._meta.app_label}.change_{self.model._meta.model_name}",
+                constraints={"pk": str(permitted.pk)},
+            )
+
+            # Press "Rename Selected" with both objects selected.
+            response = self.client.post(url, {"pk": [permitted.pk, denied.pk]})
+            self.assertHttpStatus(response, 200)
+            hidden_pks = re.findall(r'<input type="hidden" name="pk" value="([^"]+)"', response.content.decode())
+            self.assertEqual(hidden_pks, [str(permitted.pk)])
+
+            # Previewing with the denied object still selected fails form validation,
+            # and the page displays the validation errors.
+            response = self.client.post(url, {"pk": [permitted.pk, denied.pk], "_preview": True, **self.rename_data})
+            self.assertHttpStatus(response, 200)
+            self.assertIn('id="bulk-rename-errors"', response.content.decode())
+
+            # Press "Apply", posting the hidden `pk` inputs that the form rendered.
+            response = self.client.post(url, {"pk": hidden_pks, "_apply": True, **self.rename_data})
+            self.assertHttpStatus(response, 302)
+            permitted.refresh_from_db()
+            denied.refresh_from_db()
+            self.assertEqual(permitted.name, f"{permitted_name}X")
+            self.assertEqual(denied.name, denied_name)
 
         @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
         def test_bulk_rename(self):
@@ -2485,6 +2688,48 @@ class ViewTestCases:
             self.assertIsNotNone(forbidden.cable)
 
         @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+        def test_bulk_disconnect_form_excludes_objects_without_permission(self):
+            """
+            Check that the bulk disconnect confirmation page leaves out a selected component that the user cannot change.
+
+            Submitting the hidden `pk` inputs that the confirmation page renders must disconnect only the permitted
+            component.
+            """
+            try:
+                url = self._get_url("bulk_disconnect")
+            except NoReverseMatch:
+                self.skipTest(f"{self.model.__name__} does not have a bulk_disconnect route")
+            if not self._bulk_disconnect_uses_new_mixin():
+                self.skipTest(
+                    f"{self.model.__name__} bulk_disconnect is served by the legacy BulkDisconnectView, "
+                    "whose form validates `pk` against the unrestricted queryset."
+                )
+            self.assertTrue(
+                self.cabled_objects and len(self.cabled_objects) >= 2,
+                f"{type(self).__name__} supports bulk_disconnect but did not define at least 2 self.cabled_objects",
+            )
+            permitted, denied = self.cabled_objects[0], self.cabled_objects[1]
+            self.add_permissions(
+                f"{self.model._meta.app_label}.change_{self.model._meta.model_name}",
+                constraints={"pk": str(permitted.pk)},
+            )
+            self.add_permissions("dcim.change_cable")
+
+            # Press "Disconnect Selected" with both components selected.
+            response = self.client.post(url, {"pk": [permitted.pk, denied.pk]})
+            self.assertHttpStatus(response, 200)
+            hidden_pks = re.findall(r'<input type="hidden" name="pk" value="([^"]+)"', response.content.decode())
+            self.assertEqual(hidden_pks, [str(permitted.pk)])
+
+            # Press the confirmation button, posting the hidden `pk` inputs that the confirmation page rendered.
+            response = self.client.post(url, {"pk": hidden_pks, "_confirm": True, "confirm": True})
+            self.assertHttpStatus(response, 302)
+            permitted.refresh_from_db()
+            denied.refresh_from_db()
+            self.assertIsNone(permitted.cable)
+            self.assertIsNotNone(denied.cable)
+
+        @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
         def test_bulk_disconnect_with_constrained_cable_permission(self):
             """Selecting a component whose cable is outside the user's Cable change-perm constraint -> no objects disconnected (atomic)."""
             try:
@@ -2535,6 +2780,7 @@ class ViewTestCases:
         GetObjectViewTestCase,
         GetObjectChangelogViewTestCase,
         GetObjectNotesViewTestCase,
+        GetObjectOverviewViewTestCase,
         CreateObjectViewTestCase,
         EditObjectViewTestCase,
         DeleteObjectViewTestCase,
@@ -2553,6 +2799,7 @@ class ViewTestCases:
         GetObjectViewTestCase,
         GetObjectChangelogViewTestCase,
         GetObjectNotesViewTestCase,
+        GetObjectOverviewViewTestCase,
         CreateObjectViewTestCase,
         EditObjectViewTestCase,
         DeleteObjectViewTestCase,
@@ -2584,6 +2831,7 @@ class ViewTestCases:
         GetObjectViewTestCase,
         GetObjectChangelogViewTestCase,
         GetObjectNotesViewTestCase,
+        GetObjectOverviewViewTestCase,
         EditObjectViewTestCase,
         DeleteObjectViewTestCase,
         ListObjectsViewTestCase,

@@ -61,6 +61,8 @@ from nautobot.extras.constants import (
     JOB_LOG_MAX_GROUPING_LENGTH,
     JOB_LOG_MAX_LOG_OBJECT_LENGTH,
     JOB_OVERRIDABLE_FIELDS,
+    JOB_RUNTIME_STATISTICS_MINIMUM_SAMPLES,
+    JOB_RUNTIME_STATISTICS_SAMPLE_SIZE,
 )
 from nautobot.extras.context_managers import web_request_context
 from nautobot.extras.datasources.registry import get_datasource_contents
@@ -71,6 +73,7 @@ from nautobot.extras.models import (
     ApprovalWorkflowStage,
     ApprovalWorkflowStageDefinition,
     ApprovalWorkflowStageResponse,
+    ArchivedObjectChange,
     ComputedField,
     ConfigContext,
     ConfigContextSchema,
@@ -93,6 +96,7 @@ from nautobot.extras.models import (
     Role,
     SavedView,
     ScheduledJob,
+    ScheduledJobs,
     Secret,
     SecretsGroup,
     SecretsGroupAssociation,
@@ -456,6 +460,76 @@ class ApprovalWorkflowTest(ModelTestCases.BaseModelTestCase):
         self.assertTrue(
             ApprovalWorkflowStageResponse.objects.filter(user=self.users[0], comments="Cancel this.").exists(),
         )
+
+
+class ArchivedObjectChangeTest(ModelTestCases.BaseModelTestCase):
+    model = ArchivedObjectChange
+
+    @expectedFailure
+    def test_get_docs_url(self):
+        """Docs are not yet added for this model."""
+        super().test_get_docs_url()
+
+    def test_related_changes_methods_return_none_when_no_relevant_records(self):
+        oldest = ArchivedObjectChange.objects.last()
+        self.assertIsNotNone(oldest)
+        self.assertIsNone(oldest.get_prev_change())
+        newest = ArchivedObjectChange.objects.first()
+        self.assertIsNotNone(newest)
+        self.assertIsNone(newest.get_next_change())
+
+    def test_related_changes_methods_work_correctly(self):
+        center = ArchivedObjectChange.objects.filter(action=ObjectChangeActionChoices.ACTION_UPDATE).last()
+        related = []
+        for offset in (timedelta(seconds=-2), timedelta(seconds=-1), timedelta(seconds=1), timedelta(seconds=2)):
+            related.append(
+                ArchivedObjectChange.objects.create(
+                    time=center.time + offset,
+                    user_name=center.user_name,
+                    request_id=uuid.uuid4(),
+                    action=ObjectChangeActionChoices.ACTION_UPDATE,
+                    changed_object_type_id=center.changed_object_type_id,
+                    changed_object_id=center.changed_object_id,
+                    object_repr="Related change",
+                    object_data=None,
+                    object_data_v2=center.object_data,
+                )
+            )
+
+        # Unfiltered by user
+        self.assertEqual(related[0].get_next_change(), related[1])
+        self.assertEqual(related[1].get_prev_change(), related[0])
+        self.assertEqual(related[1].get_next_change(), center)
+        self.assertEqual(center.get_prev_change(), related[1])
+        self.assertEqual(center.get_next_change(), related[2])
+        self.assertEqual(related[2].get_prev_change(), center)
+        self.assertEqual(related[2].get_next_change(), related[3])
+        self.assertEqual(related[3].get_prev_change(), related[2])
+
+        # Filtered by user
+        self.user = User.objects.create_user(username="nautobotuser")
+        self.add_permissions(
+            "extras.view_archivedobjectchange", constraints={"pk__in": [related[0].pk, center.pk, related[3].pk]}
+        )
+        self.assertEqual(related[0].get_next_change(user=self.user), center)
+        self.assertEqual(center.get_prev_change(user=self.user), related[0])
+        self.assertEqual(center.get_next_change(user=self.user), related[3])
+        self.assertEqual(related[3].get_prev_change(user=self.user), center)
+
+    def test_diff_methods_work(self):
+        created = ArchivedObjectChange.objects.filter(action=ObjectChangeActionChoices.ACTION_CREATE).last()
+        self.assertIsNotNone(created)
+        snapshots = created.get_snapshots()
+        self.assertIsNone(snapshots["prechange"])
+        self.assertIsNotNone(snapshots["postchange"])
+        self.assertIsNotNone(snapshots["differences"])
+
+        deleted = ArchivedObjectChange.objects.filter(action=ObjectChangeActionChoices.ACTION_DELETE).first()
+        self.assertIsNotNone(deleted)
+        snapshots = deleted.get_snapshots()
+        self.assertIsNotNone(snapshots["prechange"])
+        self.assertIsNone(snapshots["postchange"])
+        self.assertIsNotNone(snapshots["differences"])
 
 
 class ComputedFieldTest(ModelTestCases.BaseModelTestCase):
@@ -2259,6 +2333,81 @@ class JobModelTest(ModelTestCases.BaseModelTestCase):
         cls.job_containing_sensitive_variables = JobModel.objects.get(job_class_name="TestHasSensitiveVariables")
         cls.app_job = JobModel.objects.get(job_class_name="ExampleJob")
 
+    @staticmethod
+    def _add_job_result(
+        job, seconds, status=JobResultStatusChoices.STATUS_SUCCESS, started=True, done=True, age=timedelta(hours=1)
+    ):
+        started_at = now() - age
+        result = JobResult.objects.create(job_model=job, name=job.name, status=status)
+        JobResult.objects.filter(pk=result.pk).update(
+            date_started=started_at if started else None,
+            date_done=started_at + timedelta(seconds=seconds) if done else None,
+        )
+
+    def test_runtime_statistics_requires_minimum_samples(self):
+        job = self.app_job
+        self.assertIsNone(job.runtime_statistics)
+
+        for _ in range(JOB_RUNTIME_STATISTICS_MINIMUM_SAMPLES - 1):
+            self._add_job_result(job, 10)
+        self.assertIsNone(job.runtime_statistics)
+
+        self._add_job_result(job, 10)
+        self.assertIsNotNone(job.runtime_statistics)
+
+    def test_runtime_statistics_values(self):
+        job = self.app_job
+        for seconds in (10, 20, 30):
+            self._add_job_result(job, seconds)
+
+        stats = job.runtime_statistics
+        self.assertEqual(stats["sample_size"], 3)
+        self.assertEqual(stats["median"], timedelta(seconds=20))
+        self.assertEqual(stats["p90"], timedelta(seconds=28))
+        self.assertEqual(stats["longest"], timedelta(seconds=30))
+
+    def test_runtime_statistics_p90_is_below_the_longest_run(self):
+        job = self.app_job
+        for seconds in range(10, 110, 10):
+            self._add_job_result(job, seconds)
+
+        stats = job.runtime_statistics
+        self.assertEqual(stats["sample_size"], 10)
+        self.assertEqual(stats["p90"], timedelta(seconds=91))
+        self.assertLess(stats["p90"], stats["longest"])
+
+    def test_runtime_statistics_varies_flag(self):
+        job = self.app_job
+        for seconds in (10, 20, 30):
+            self._add_job_result(job, seconds)
+        self.assertFalse(job.runtime_statistics["varies"])
+
+        self._add_job_result(job, 600)
+        self.assertTrue(job.runtime_statistics["varies"])
+
+    def test_runtime_statistics_ignores_incomplete_runs(self):
+        job = self.app_job
+        for seconds in (10, 20, 30):
+            self._add_job_result(job, seconds)
+
+        self._add_job_result(job, 9999, status=JobResultStatusChoices.STATUS_FAILURE)
+        self._add_job_result(job, 9999, started=False)
+        self._add_job_result(job, 9999, done=False)
+
+        stats = job.runtime_statistics
+        self.assertEqual(stats["sample_size"], 3)
+        self.assertEqual(stats["longest"], timedelta(seconds=30))
+
+    def test_runtime_statistics_sample_size_is_capped(self):
+        job = self.app_job
+        self._add_job_result(job, 9999, age=timedelta(days=1))
+        for _ in range(JOB_RUNTIME_STATISTICS_SAMPLE_SIZE + 10):
+            self._add_job_result(job, 10)
+
+        stats = job.runtime_statistics
+        self.assertEqual(stats["sample_size"], JOB_RUNTIME_STATISTICS_SAMPLE_SIZE)
+        self.assertEqual(stats["longest"], timedelta(seconds=10))
+
     def test_job_class(self):
         from example_app.jobs import ExampleJob
 
@@ -2319,7 +2468,21 @@ class JobModelTest(ModelTestCases.BaseModelTestCase):
     def test_latest_result(self):
         self.assertEqual(self.local_job.latest_result, self.local_job.job_results.only("status").first())
         self.assertEqual(self.app_job.latest_result, self.app_job.job_results.only("status").first())
-        # TODO(Glenn): create some JobResults and test that this works correctly for them as well.
+
+    def test_latest_result_returns_most_recent_job_result(self):
+        older = JobResult.objects.create(job_model=self.local_job, name=self.local_job.name)
+        newer = JobResult.objects.create(job_model=self.local_job, name=self.local_job.name)
+        JobResult.objects.filter(pk=older.pk).update(date_created=now() - timedelta(days=1))
+        JobResult.objects.filter(pk=newer.pk).update(date_created=now())
+        job = JobModel.objects.get(pk=self.local_job.pk)
+        self.assertEqual(job.latest_result.pk, newer.pk)
+
+    def test_latest_result_without_job_results_queries_once(self):
+        self.local_job.job_results.all().delete()
+        job = JobModel.objects.get(pk=self.local_job.pk)
+        with self.assertNumQueries(1):
+            self.assertIsNone(job.latest_result)
+            self.assertIsNone(job.latest_result)
 
     def test_defaults(self):
         """Verify that defaults for discovered JobModel instances are as expected."""
@@ -3228,6 +3391,35 @@ class SavedViewTest(ModelTestCases.BaseModelTestCase):
         self.assertEqual(self.location_global_sv.is_shared, True)
         self.assertEqual(self.ipaddress_global_sv.is_shared, True)
 
+    def test_clean_normalizes_pagination_count_to_int(self):
+        for value in [50, "50", " 50 ", 50.0]:
+            with self.subTest(pagination_count=value):
+                self.sv.config = {"pagination_count": value}
+                self.sv.full_clean()
+                self.assertEqual(self.sv.config["pagination_count"], 50)
+                self.assertIs(type(self.sv.config["pagination_count"]), int)
+
+    def test_clean_rejects_invalid_config(self):
+        invalid_configs = [
+            {"pagination_count": {"a": 1}},
+            {"pagination_count": [1, 2]},
+            {"pagination_count": "abc"},
+            {"pagination_count": "1.5"},
+            {"pagination_count": None},
+            {"pagination_count": 0},
+            {"pagination_count": -5},
+            {"pagination_count": 1.5},
+            {"pagination_count": True},
+            [1, 2],
+            "string",
+        ]
+        for config in invalid_configs:
+            with self.subTest(config=config):
+                self.sv.config = config
+                with self.assertRaises(ValidationError) as cm:
+                    self.sv.full_clean()
+                self.assertIn("config", cm.exception.message_dict)
+
 
 @override_settings(TIME_ZONE="UTC")
 class ScheduledJobTest(ModelTestCases.BaseModelTestCase):
@@ -3919,6 +4111,74 @@ class ScheduledJobTest(ModelTestCases.BaseModelTestCase):
         self.assertIsNone(result)
         # Verify the task was never dispatched.
         scheduler.send_task.assert_not_called()
+
+    def test_apply_async_dispatches_to_renamed_job_queue(self):
+        """A JobQueue renamed after the schedule was created is used by name when the schedule fires."""
+        from nautobot.core.celery.schedulers import NautobotDatabaseScheduler
+
+        job_queue = JobQueue.objects.create(name="original-queue", queue_type=JobQueueTypeChoices.TYPE_CELERY)
+        scheduled_job = ScheduledJob.create_schedule(
+            job_model=self.job_model,
+            user=self.user,
+            name="Renamed Queue Job",
+            interval=JobExecutionType.TYPE_DAILY,
+            start_time=datetime(year=2050, month=1, day=22, hour=17, minute=0, tzinfo=get_default_timezone()),
+            job_queue=job_queue,
+            job_kwargs={},
+        )
+        self.assertNotIn("queue", scheduled_job.celery_kwargs)
+        self.assertNotIn("nautobot_job_queue_type", scheduled_job.celery_kwargs)
+        entry = NautobotScheduleEntry(model=scheduled_job)
+
+        job_queue.name = "renamed-queue"
+        job_queue.validated_save()
+
+        scheduler = mock.MagicMock(spec=NautobotDatabaseScheduler)
+        scheduler.app = mock.MagicMock()
+        mock_task = scheduler.app.tasks.get.return_value
+        NautobotDatabaseScheduler.apply_async(scheduler, entry, advance=False)
+
+        self.assertEqual(mock_task.apply_async.call_args.kwargs["queue"], "renamed-queue")
+        job_result = JobResult.objects.get(scheduled_job=scheduled_job)
+        self.assertEqual(job_result.celery_kwargs["queue"], "renamed-queue")
+
+    def test_schedule_changed_detects_first_schedule_on_fresh_install(self):
+        """
+        Regression test for https://github.com/nautobot/nautobot/issues/9864.
+
+        On a fresh install the `ScheduledJobs` tracking row does not exist until the first
+        `ScheduledJob` is saved. django-celery-beat's `schedule_changed()` compares
+        `ts > (last or ts)`, which is `False` when `last` is `None`, so beat ignores the
+        first schedule until it restarts. `NautobotDatabaseScheduler.schedule_changed()`
+        must report the appearance of the `ScheduledJobs` row as a change.
+        """
+        from nautobot.core.celery.schedulers import NautobotDatabaseScheduler
+
+        # Simulate a beat process that has been running since before the ScheduledJobs
+        # row existed: `_last_timestamp` is None and no tracking row is present.
+        scheduler = NautobotDatabaseScheduler.__new__(NautobotDatabaseScheduler)
+        scheduler._last_timestamp = None
+        ScheduledJobs.objects.all().delete()
+
+        # `close_old_connections()` is part of beat's connection management and would
+        # close the connection Django's TestCase relies on, so stub it out.
+        with mock.patch("django_celery_beat.schedulers.close_old_connections"):
+            # No scheduled jobs yet: nothing to report.
+            self.assertFalse(NautobotDatabaseScheduler.schedule_changed(scheduler))
+
+            # The first ScheduledJob save creates the ScheduledJobs row via post_save signal.
+            ScheduledJob.objects.create(
+                name="First Scheduled Job",
+                task="pass_job.TestPassJob",
+                job_model=self.job_model,
+                interval=JobExecutionType.TYPE_DAILY,
+                start_time=datetime(year=2050, month=1, day=22, hour=17, minute=0, tzinfo=get_default_timezone()),
+                time_zone=get_default_timezone(),
+            )
+            self.assertTrue(NautobotDatabaseScheduler.schedule_changed(scheduler))
+
+            # Once beat has recorded the timestamp, an unchanged row is no longer a change.
+            self.assertFalse(NautobotDatabaseScheduler.schedule_changed(scheduler))
 
     # TODO uncomment when we have a way to setup the NautobotDatabaseScheduler correctly
     # @mock.patch("nautobot.extras.utils.run_kubernetes_job_and_return_job_result")
@@ -4985,16 +5245,6 @@ class WebhookTest(ModelTestCases.BaseModelTestCase):
         for webhook in self.webhooks:
             webhook.save()
             webhook.content_types.add(device_content_type)
-
-    def test_type_error_not_raised_when_calling_check_for_conflicts(self):
-        """
-        Test type error not raised when calling Webhook.check_for_conflicts() without passing all accepted arguments
-        """
-        conflicts = Webhook.check_for_conflicts(instance=self.webhooks[1], type_create=True)
-        self.assertEqual(
-            conflicts["type_create"],
-            [f"A webhook already exists for create on DCIM | device to URL {self.url}"],
-        )
 
     def test_clean_payload_url_validation(self):
         """`Webhook.clean()` surfaces SSRF policy violations against the `payload_url` field."""

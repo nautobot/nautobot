@@ -105,7 +105,7 @@ class ApprovalWorkflowDefinition(PrimaryModel):
         try:
             model_class.objects.filter(**self.model_constraints)
         except (FieldError, AttributeError) as exc:
-            raise ValidationError({"model_constraints": f"Invalid query filter: {exc}"})
+            raise ValidationError({"model_constraints": f"Invalid query filter: {exc}"}) from exc
 
 
 @extras_features(
@@ -290,6 +290,8 @@ class ApprovalWorkflow(OrganizationalModel):
         self.decision_date = decision_date
         self.save()
         self.object_under_review.on_workflow_canceled(self)
+
+    cancel.alters_data = True
 
     def save(self, *args, **kwargs):
         """

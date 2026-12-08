@@ -189,6 +189,9 @@ AUTHENTICATION_BACKENDS = [
     "nautobot.core.authentication.ObjectPermissionBackend",
 ]
 
+# Allow IdP-initiated SAML login via Okta
+SOCIAL_AUTH_SAML_ALLOW_IDP_INITIATED = True
+
 # The https FQDN to your Nautobot instance
 SOCIAL_AUTH_SAML_SP_ENTITY_ID = "https://nautobot.example.com/"
 
@@ -263,6 +266,9 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
 !!! note
     SAML security options (such as `requestedAuthnContext`) are configured in `SOCIAL_AUTH_SAML_SECURITY_CONFIG` and apply to all configured identity providers. These settings are passed through to the underlying [`python3-saml`](https://github.com/SAML-Toolkits/python3-saml) library; the full list of available options is documented under the `security` key in the [python3-saml settings documentation](https://github.com/SAML-Toolkits/python3-saml#settings).
+
+!!! tip
+    Since Nautobot 3.2.11, which updated to use `social-auth-core` v7.x, IdP-initiated SAML login is disabled by default unless you configure `SOCIAL_AUTH_SAML_ALLOW_IDP_INITIATED = True` in `nautobot_config.py`. If you get an error like `SAML login failed: missing AuthnRequest ID` when logging in, you may be missing this configuration.
 
 #### Login with Okta SAML
 
@@ -581,6 +587,7 @@ the following in your settings:
 ```python
 SOCIAL_AUTH_PIPELINE = (
     "social_core.pipeline.social_auth.social_details",
+    "social_core.pipeline.social_auth.social_names",
     "social_core.pipeline.social_auth.social_uid",
     "social_core.pipeline.social_auth.auth_allowed",
     "social_core.pipeline.social_auth.social_user",
@@ -686,6 +693,7 @@ Setting `NAUTOBOT_SSO_ENABLE_GROUP_SYNC` to `true` installs the built-in functio
 ```python
 SOCIAL_AUTH_PIPELINE = (
     "social_core.pipeline.social_auth.social_details",
+    "social_core.pipeline.social_auth.social_names",
     "social_core.pipeline.social_auth.social_uid",
     "social_core.pipeline.social_auth.auth_allowed",
     "social_core.pipeline.social_auth.social_user",
