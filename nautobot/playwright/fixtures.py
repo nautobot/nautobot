@@ -209,7 +209,7 @@ def create_object(api):
 
 @pytest.fixture
 def create_view_only_user(create_object):
-    """Return a callable that creates a user who can view only the given object types. Teardown deletes the user.
+    """Return a callable that creates a user with the `view` permission on the given object types. Teardown deletes the user.
 
         user = create_view_only_user("dcim.location", "circuits.circuit")
         log_in(page, user["username"], user["password"])

@@ -9,7 +9,6 @@ from urllib.parse import urlparse
 from playwright.sync_api import expect
 
 from nautobot.playwright.base_page import BasePage
-from nautobot.playwright.helpers import exact_text
 
 
 class HomePage(BasePage):
@@ -18,9 +17,9 @@ class HomePage(BasePage):
     PATH = "/"
 
     _PANELS = "#draggable-homepage-panels"
-    # Replaces BasePage's _PANEL_TITLE selector, so the inherited panel(), expect_panel(), expect_no_panel() and
+    # Replaces BasePage's PANEL_TITLE selector, so the inherited panel(), expect_panel(), expect_no_panel() and
     # expect_panel_to_contain() find home page panels, whose name is the card header's <h2>.
-    _PANEL_TITLE = "#draggable-homepage-panels .card > .card-header > h2"
+    PANEL_TITLE = "#draggable-homepage-panels .card > .card-header > h2"
     # One <li> per item. A grouped item ("Connections") contains one link per member, each in its own <p>.
     _ITEM = "li.list-group-item"
     # The count badge is a direct child of a top-level item's <li>. A locked item shows a padlock instead.
@@ -47,7 +46,7 @@ class HomePage(BasePage):
 
     def item_link(self, panel_name, item_name):
         """Locator for the link named exactly *item_name* in the panel *panel_name*."""
-        return self.panel(panel_name).locator(f"{self._ITEM} a").filter(has_text=exact_text(item_name))
+        return self.panel(panel_name).locator(self._ITEM).get_by_role("link", name=item_name, exact=True)
 
     def expect_item(self, panel_name, item_name, href=None):
         """Assert (auto-retrying) that panel *panel_name* has exactly one *item_name* link, pointing at *href* if given."""
@@ -60,7 +59,7 @@ class HomePage(BasePage):
         """Assert (auto-retrying) that panel *panel_name* has no *item_name* link."""
         expect(self.item_link(panel_name, item_name)).to_have_count(0)
 
-    def item_badge(self, panel_name, item_name):
+    def _item_badge(self, panel_name, item_name):
         """Locator for the count badge of the top-level item *item_name* in panel *panel_name*.
 
         Call it only for a top-level item. For a member of a grouped item ("Connections" > "Cables"), it matches every member's badge.
@@ -74,7 +73,7 @@ class HomePage(BasePage):
         when the badge is a padlock, which the page shows when the user has only some of the item's permissions.
         """
         expect(self.item_link(panel_name, item_name)).to_have_count(1)
-        expect(self.item_badge(panel_name, item_name)).to_have_text(f"{expected:,}")
+        expect(self._item_badge(panel_name, item_name)).to_have_text(f"{expected:,}")
 
     # -------------------------------------------------------------------------
     # Collapsing
@@ -94,14 +93,20 @@ class HomePage(BasePage):
         assert response.ok, f"Saving the home page layout returned {response.status}: {response.text()}"
 
     def expect_panel_expanded(self, panel_name):
-        """Assert (auto-retrying) that panel *panel_name* is expanded: its toggle says so and its list is displayed."""
+        """Assert (auto-retrying) that panel *panel_name* is expanded.
+
+        The toggle's `aria-expanded` is "true", and the panel's list is displayed.
+        """
         panel = self.panel(panel_name)
         expect(panel.locator(self._PANEL_TOGGLE)).to_have_attribute("aria-expanded", "true")
         expect(panel.locator(self._PANEL_BODY)).to_have_class(re.compile(r"(^|\s)show(\s|$)"))
         expect(panel.locator(self._PANEL_BODY)).to_be_visible()
 
     def expect_panel_collapsed(self, panel_name):
-        """Assert (auto-retrying) that panel *panel_name* is collapsed: its toggle says so and its list is hidden."""
+        """Assert (auto-retrying) that panel *panel_name* is collapsed.
+
+        The toggle's `aria-expanded` is "false", and the panel's list is hidden.
+        """
         panel = self.panel(panel_name)
         expect(panel.locator(self._PANEL_TOGGLE)).to_have_attribute("aria-expanded", "false")
         expect(panel.locator(self._PANEL_BODY)).not_to_have_class(re.compile(r"(^|\s)show(\s|$)"))

@@ -1,1 +1,4 @@
-Added `HomePage`, `NavMenu`, the `exact_text()` helper and the `create_view_only_user` fixture to `nautobot.playwright`.
+Added `nautobot.playwright.home_page.HomePage`.
+Added the sidenav methods `nav_tab()`, `expect_nav_tab()`, `expect_no_nav_tab()`, `expand_nav_tab()`, `collapse_nav_tab()`, `expect_nav_tab_expanded()`, `expect_nav_tab_collapsed()`, `nav_group()`, `expect_nav_group()`, `nav_item_link()` and `expect_nav_item()` to `nautobot.playwright.base_page.BasePage`.
+Added `nautobot.playwright.base_page.BasePage.PANEL_TITLE`, which a page object overrides when its panels use another title element.
+Added the `create_view_only_user` fixture to `nautobot.playwright.fixtures`.
