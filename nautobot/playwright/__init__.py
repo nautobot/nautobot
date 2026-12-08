@@ -15,7 +15,7 @@ def load_tests(loader, tests, pattern):  # pylint: disable=unused-argument
 
     Re-export this in each `nautobot/<app>/tests/integration/__init__.py`:
 
-        from nautobot.playwright import load_tests  # noqa: F401
+        from nautobot.playwright import load_tests  # ruff: ignore[unused-import]
 
     Without it, where the playwright group is not installed, `nautobot-server test` fails with
     `ImportError: Failed to import test module: nautobot.<app>.tests.integration.test_<name>`

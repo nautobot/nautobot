@@ -1011,7 +1011,7 @@ class JobCreationSerializer(BaseModelSerializer):
                 try:
                     models.ScheduledJob.get_crontab(attrs["crontab"])
                 except Exception as e:
-                    raise serializers.ValidationError({"crontab": e})
+                    raise serializers.ValidationError({"crontab": "Please enter a valid crontab."}) from e
 
         return attrs
 
@@ -1058,7 +1058,7 @@ class JobMultiPartInputSerializer(serializers.Serializer):
                 try:
                     ScheduledJob.get_crontab(attrs["_schedule_crontab"])
                 except Exception as e:
-                    raise serializers.ValidationError({"_schedule_crontab": e})
+                    raise serializers.ValidationError({"_schedule_crontab": "Please enter a valid crontab."}) from e
 
         return attrs
 
@@ -1222,19 +1222,52 @@ class ObjectChangeSerializer(BaseModelSerializer):
 #
 
 
+ARCHIVED_RELATION_SCHEMA = {
+    "type": "object",
+    "properties": {"id": {"type": "string", "format": "uuid"}},
+    "nullable": True,
+}
+
+
 class ArchivedObjectChangeSerializer(ObjectChangeSerializer):
+    user = serializers.SerializerMethodField()
+
     class Meta(ObjectChangeSerializer.Meta):
         model = ArchivedObjectChange
+
+    @extend_schema_field(ARCHIVED_RELATION_SCHEMA)
+    def get_user(self, obj):
+        return {"id": str(obj.user_id)} if obj.user_id else None
 
 
 # This serializer does not inherit from JobResultSerializer. It's easier to start from BaseModelSerializer and add
 # the needed fields than to remove the `files` field that JobResultSerializer includes but ArchivedJobResult lacks.
 class ArchivedJobResultSerializer(CustomFieldModelSerializerMixin, BaseModelSerializer):
     status = ChoiceField(choices=JobResultStatusChoices, read_only=True)
+    job_model = serializers.SerializerMethodField()
+    user = serializers.SerializerMethodField()
+    scheduled_job = serializers.SerializerMethodField()
+    canceled_by = serializers.SerializerMethodField()
 
     class Meta:
         model = ArchivedJobResult
         fields = "__all__"
+
+    @extend_schema_field(ARCHIVED_RELATION_SCHEMA)
+    def get_job_model(self, obj):
+        return {"id": str(obj.job_model_id)} if obj.job_model_id else None
+
+    @extend_schema_field(ARCHIVED_RELATION_SCHEMA)
+    def get_user(self, obj):
+        return {"id": str(obj.user_id)} if obj.user_id else None
+
+    @extend_schema_field(ARCHIVED_RELATION_SCHEMA)
+    def get_scheduled_job(self, obj):
+        return {"id": str(obj.scheduled_job_id)} if obj.scheduled_job_id else None
+
+    @extend_schema_field(ARCHIVED_RELATION_SCHEMA)
+    def get_canceled_by(self, obj):
+        return {"id": str(obj.canceled_by_id)} if obj.canceled_by_id else None
 
 
 class ArchivedJobLogEntrySerializer(JobLogEntrySerializer):

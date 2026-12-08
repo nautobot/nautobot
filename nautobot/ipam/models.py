@@ -82,7 +82,7 @@ class NamespaceParentedModelMixin:
         instance = super().from_db(db, field_names, values)
         # Cache original values so clean()/save() can detect edits to immutable fields.
         tracked = set(cls._change_tracked_host_fields)
-        for field_name, value in zip(field_names, values):
+        for field_name, value in zip(field_names, values, strict=True):
             if field_name == "parent_id":
                 instance._parent_id = value
             elif field_name in tracked:
@@ -247,7 +247,7 @@ class VRF(PrimaryModel):
     """
 
     name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, db_index=True)
-    rd = models.CharField(  # noqa: DJ001  # django-nullable-model-string-field -- see below
+    rd = models.CharField(  # ruff: ignore[django-nullable-model-string-field]  # see below
         max_length=constants.VRF_RD_MAX_LENGTH,
         blank=True,
         null=True,  # because rd is optional but part of a uniqueness constraint
@@ -485,7 +485,7 @@ class VRFDeviceAssignment(BaseModel):
     virtual_device_context = models.ForeignKey(
         "dcim.VirtualDeviceContext", null=True, blank=True, on_delete=models.CASCADE, related_name="vrf_assignments"
     )
-    rd = models.CharField(  # noqa: DJ001  # django-nullable-model-string-field -- see below
+    rd = models.CharField(  # ruff: ignore[django-nullable-model-string-field]  # see below
         max_length=constants.VRF_RD_MAX_LENGTH,
         blank=True,
         null=True,  # because rd is optional but (will be) part of a uniqueness constraint
@@ -794,7 +794,7 @@ class Prefix(PrimaryModel):
         instance = super().from_db(db, field_names, values)
         # These cached values are used to detect changes during save,
         # avoiding unnecessary re-parenting of subnets and IPs if these fields have not been updated.
-        for field_name, value in zip(field_names, values):
+        for field_name, value in zip(field_names, values, strict=True):
             if field_name == "broadcast":
                 instance._broadcast = value
             elif field_name == "ip_version":

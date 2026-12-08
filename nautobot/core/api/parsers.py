@@ -69,7 +69,7 @@ def validate_import_version(value):
     try:
         version = int(value)
     except (TypeError, ValueError):
-        raise ParseError(f'Invalid {IMPORT_DOCUMENT_VERSION_KEY} "{value}"; expected an integer')
+        raise ParseError(f'Invalid {IMPORT_DOCUMENT_VERSION_KEY} "{value}"; expected an integer') from None
     if version not in SUPPORTED_IMPORT_DOCUMENT_VERSIONS:
         supported = ", ".join(str(supported) for supported in SUPPORTED_IMPORT_DOCUMENT_VERSIONS)
         raise ParseError(f'Unsupported {IMPORT_DOCUMENT_VERSION_KEY} "{value}"; this Nautobot reads {supported}')
@@ -126,8 +126,8 @@ def get_serializer_from_parser_context(parser_context):
         else:
             # REST API case
             serializer_class = parser_context["view"].get_serializer_class()
-    except (KeyError, AttributeError):
-        raise ParseError("No serializer_class was provided by the parser_context")
+    except (KeyError, AttributeError) as err:
+        raise ParseError("No serializer_class was provided by the parser_context") from err
     if serializer_class is None:
         raise ParseError("Serializer class for this parser_context is None, unable to proceed")
 
