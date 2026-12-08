@@ -28,8 +28,10 @@ def resolve_permission(name):
     try:
         app_label, codename = name.split(".")
         action, model_name = codename.rsplit("_", 1)
-    except ValueError:
-        raise ValueError(f"Invalid permission name: {name}. Must be in the format <app_label>.<action>_<model>")
+    except ValueError as err:
+        raise ValueError(
+            f"Invalid permission name: {name}. Must be in the format <app_label>.<action>_<model>"
+        ) from err
 
     return app_label, action, model_name
 
@@ -45,8 +47,8 @@ def resolve_permission_ct(name):
     app_label, action, model_name = resolve_permission(name)
     try:
         content_type = ContentType.objects.get(app_label=app_label, model=model_name)
-    except ContentType.DoesNotExist:
-        raise ValueError(f"Unknown app_label/model_name for {name}")
+    except ContentType.DoesNotExist as err:
+        raise ValueError(f"Unknown app_label/model_name for {name}") from err
 
     return content_type, action
 

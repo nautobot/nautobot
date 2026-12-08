@@ -18,6 +18,22 @@ def flat_cost_function(request):
     return 33
 
 
+def fractional_cost_function(request):
+    return 2.5
+
+
+def string_cost_function(request):
+    return "5"
+
+
+def negative_cost_function(request):
+    return -5
+
+
+def raising_cost_function(request):
+    raise RuntimeError("broken cost function")
+
+
 def method_aware_cost_function(request):
     cost = 33 if request.method in READ_METHODS else 77
     return cost
@@ -63,7 +79,7 @@ class GetCustomRateLimitingComplexityCostEstimationFunctionTestCase(SimpleTestCa
         self.assertEqual(cost, 30)
 
     @override_settings(**{SETTING: f"{THIS_MODULE}.method_aware_cost_function"})
-    def test_custom_estimation_function_can_price_by_http_method(self):
+    def test_custom_estimation_function_can_set_cost_by_http_method(self):
         custom_function = get_custom_rate_limiting_complexity_cost_estimation_function()
 
         get_dcim_devices_request = self.factory.get("/api/dcim/devices/")
@@ -83,7 +99,7 @@ class CustomRateLimitingComplexityCostEstimationFunctionMiddlewareTestCase(APITe
         return response
 
     def write_api(self):
-        """The view rejects a POST, but the middleware prices the request before the view ever runs."""
+        """The view rejects a POST, but the middleware estimates the request cost before the view ever runs."""
         url = reverse("api-status")
         response = self.client.post(url, **self.header)
         return response
@@ -92,7 +108,7 @@ class CustomRateLimitingComplexityCostEstimationFunctionMiddlewareTestCase(APITe
         RATE_LIMITING_REST_MODE="report",
         **{SETTING: f"{THIS_MODULE}.method_aware_cost_function"},
     )
-    def test_custom_function_prices_read_requests(self):
+    def test_custom_function_estimates_read_request_cost(self):
         response = self.read_api()
         complexity_cost_header = response.headers["X-Nautobot-Cost"]
 
@@ -102,7 +118,7 @@ class CustomRateLimitingComplexityCostEstimationFunctionMiddlewareTestCase(APITe
         RATE_LIMITING_REST_MODE="report",
         **{SETTING: f"{THIS_MODULE}.method_aware_cost_function"},
     )
-    def test_custom_function_prices_write_requests(self):
+    def test_custom_function_estimates_write_request_cost(self):
         response = self.write_api()
         complexity_cost_header = response.headers["X-Nautobot-Cost"]
 
@@ -131,3 +147,30 @@ class CustomRateLimitingComplexityCostEstimationFunctionMiddlewareTestCase(APITe
         rate_limit_header = response.headers["RateLimit"]
 
         self.assertIn("r=967;", rate_limit_header)
+
+    @override_settings(
+        RATE_LIMITING_REST_MODE="enforce",
+        RATE_LIMITING_REST_BUDGET=1000,
+        **{SETTING: f"{THIS_MODULE}.fractional_cost_function"},
+    )
+    def test_fractional_custom_cost_is_rounded_up_and_charged_against_budget(self):
+        response = self.read_api()
+
+        self.assertEqual(response.headers["X-Nautobot-Cost"], "3")
+        self.assertIn("r=997;", response.headers["RateLimit"])
+
+    def test_broken_custom_function_logs_an_error_and_the_request_costs_nothing(self):
+        for function_name in ("string_cost_function", "negative_cost_function", "raising_cost_function"):
+            with self.subTest(function_name=function_name):
+                with override_settings(
+                    RATE_LIMITING_REST_MODE="enforce",
+                    RATE_LIMITING_REST_BUDGET=1000,
+                    **{SETTING: f"{THIS_MODULE}.{function_name}"},
+                ):
+                    with self.assertLogs("nautobot.core.middleware", level="ERROR") as logs:
+                        response = self.read_api()
+
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.headers["X-Nautobot-Cost"], "0")
+                self.assertIn("r=1000;", response.headers["RateLimit"])
+                self.assertIn(SETTING, logs.output[0])

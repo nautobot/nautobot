@@ -69,7 +69,7 @@ class CSVParsingRelatedTestCase(TestCase):
         device = self.device
 
         request = RequestFactory().get(reverse("dcim-api:device-list"), ACCEPT="text/csv")
-        setattr(request, "accepted_media_type", ["text/csv"])
+        request.accepted_media_type = ["text/csv"]
 
         serializer = DeviceSerializer(instance=device, context={"request": request})
 
@@ -278,7 +278,7 @@ class CSVParsingRelatedTestCase(TestCase):
     def test_csv_export_chunked_natural_key_queries_produce_same_result(self):
         """Verify `natural_keys_values` is correctly calculated regardless of the CSV_NATURAL_KEY_QUERY_CHUNK value."""
         request = RequestFactory().get(reverse("dcim-api:device-list"), ACCEPT="text/csv")
-        setattr(request, "accepted_media_type", ["text/csv"])
+        request.accepted_media_type = ["text/csv"]
 
         # Baseline: one big query (chunk size large enough to fit every lookup).
         with patch.object(core_api_serializers, "CSV_NATURAL_KEY_QUERY_CHUNK", 1000):

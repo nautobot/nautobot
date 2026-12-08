@@ -369,8 +369,10 @@ class PrefixQuerySet(LocationToLocationsQuerySetMixin, BaseNetworkQuerySet):
 
         try:
             shortest_prefix_length = int(shortest_prefix_length)
-        except ValueError:
-            raise ValidationError({"shortest_prefix_length": f"Invalid prefix_length: {shortest_prefix_length}."})
+        except ValueError as err:
+            raise ValidationError(
+                {"shortest_prefix_length": f"Invalid prefix_length: {shortest_prefix_length}."}
+            ) from err
 
         # Prepare the queryset filter
         lookup_kwargs = {
@@ -389,8 +391,8 @@ class PrefixQuerySet(LocationToLocationsQuerySetMixin, BaseNetworkQuerySet):
         # If we've got any matches, the first one is our closest parent.
         try:
             return possible_ancestors[0]
-        except IndexError:
-            raise self.model.DoesNotExist(f"Could not determine parent Prefix for {cidr}")
+        except IndexError as err:
+            raise self.model.DoesNotExist(f"Could not determine parent Prefix for {cidr}") from err
 
 
 class IPAddressQuerySet(BaseNetworkQuerySet):

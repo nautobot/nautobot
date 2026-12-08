@@ -3260,7 +3260,7 @@ class CoreUpsertTests(ImportExportJobTestCase):
         user = User.objects.create(username="write-only-user")
         user.set_password("Old-Passw0rd-For-Import!")
         user.save()
-        new_secret = "New-Passw0rd-For-Import!"  # noqa: S105  # hardcoded-password-string -- ok as this is test code only
+        new_secret = "New-Passw0rd-For-Import!"
         job_result = self.run_import(
             f"username,password\nwrite-only-user,{new_secret}", model=User, match_fields="username"
         )
@@ -3724,7 +3724,7 @@ class ImportPrimaryIPTests(ImportExportJobTestCase):
         return yaml.safe_dump([record])
 
     def test_import__unassigned_primary_ip_when_not_required(self):
-        for import_format, ip in zip(("csv", "json", "yaml"), self.ips):
+        for import_format, ip in zip(("csv", "json", "yaml"), self.ips, strict=False):
             with self.subTest(import_format=import_format):
                 name = f"Primary IP Device {import_format}"
                 with override_config(PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT=False):
