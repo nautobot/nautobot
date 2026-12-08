@@ -30,15 +30,15 @@ def created_grouped_tenant(create_object):
 def created_html_select_custom_field(create_object):
     """A select custom field on locations, created for this test, whose label and one choice contain HTML markup.
 
-    The markup carries the class `import-objects-marker`, so a page that parsed it as HTML would contain an
-    element with that class. The key is unique because the instance is shared, and uses underscores because
-    a custom field key must be a valid GraphQL name.
+    The markup has the class `import-objects-marker`, so a page that parsed it as HTML would contain an
+    element with that class.
     """
     marker = "import-objects-marker"
     custom_field = create_object(
         "extras/custom-fields/",
         type="select",
-        key=unique_name("import_objects_marker").replace("-", "_"),
+        # The key must be a valid GraphQL name, so the name's dashes become underscores.
+        key=unique_name().replace("-", "_").lower(),
         label=f'<b class="{marker}">Marker Label</b>',
         content_types=["dcim.location"],
     )

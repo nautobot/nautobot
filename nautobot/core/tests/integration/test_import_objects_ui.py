@@ -24,6 +24,7 @@ class ImportObjectsUITestCase:
 
         import_page.select_content_type("circuit termination", "Circuits | circuit termination")
         import_page.expect_field("upstream_speed", description="Upstream speed, if different from port speed")
+        import_page.expect_no_field("shipping_address")
 
     def test_import_objects_ui_custom_field_label_and_choices_rendered_as_text(
         self, auth_page, base_url, created_html_select_custom_field
