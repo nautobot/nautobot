@@ -31,6 +31,12 @@ HIDDEN_INPUTS = """
 <input type="hidden" name="_return_url" value="{redirect_path}">
 """
 
+ERROR_BUTTON = (
+    '<span class="{wrapper_class}" tabindex="0" data-bs-toggle="tooltip" data-bs-title="{error}">'
+    '<a aria-disabled="true" class="btn btn-{button_class} disabled">'
+    '<span class="mdi mdi-alert"></span> {name}</a></span>\n'
+)
+
 NO_CONFIRM_BUTTON = """
 <button type="submit" form="form_id_{button_id}" class="btn btn-{button_class} {menu_item}" {disabled}>{button_text}</button>
 """
@@ -93,11 +99,11 @@ def _render_job_button_for_obj(job_button, obj, context, content_type):
     except Exception as exc:
         return (
             format_html(
-                '<a aria-disabled="true" class="btn btn-{} disabled" title="{}">'
-                '<span class="mdi mdi-alert"></span> {}</a>\n',
-                "secondary" if not job_button.group_name else "link dropdown-item",
-                exc,
-                job_button.name,
+                ERROR_BUTTON,
+                wrapper_class="d-block" if job_button.group_name else "d-inline-block",
+                error=exc,
+                button_class="link dropdown-item" if job_button.group_name else "secondary",
+                name=job_button.name,
             ),
             SAFE_EMPTY_STR,
         )

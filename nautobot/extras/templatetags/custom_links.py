@@ -12,8 +12,18 @@ from nautobot.extras.models import CustomLink
 
 register = template.Library()
 
-DISABLED_DROPDOWN_LINK = '<li><a aria-disabled="true" class="disabled dropdown-item{css_class}" title="{title}"><span class="text-secondary"><span aria-hidden="true" class="mdi mdi-alert me-4"></span>{text}</span></a></li>\n'
-DISABLED_LINK_BUTTON = '<a aria-disabled="true" class="btn btn-secondary disabled{css_class}" title="{title}"><span aria-hidden="true" class="mdi mdi-alert me-4"></span>{text}</a>\n'
+# Disabled elements have `pointer-events: none`, so the error tooltip is attached to a focusable wrapper instead.
+# See https://getbootstrap.com/docs/5.3/components/tooltips/#disabled-elements
+DISABLED_DROPDOWN_LINK = (
+    '<li><span class="d-block" tabindex="0" data-bs-toggle="tooltip" data-bs-title="{title}">'
+    '<a aria-disabled="true" class="disabled dropdown-item{css_class}"><span class="text-secondary">'
+    '<span aria-hidden="true" class="mdi mdi-alert me-4"></span>{text}</span></a></span></li>\n'
+)
+DISABLED_LINK_BUTTON = (
+    '<span class="d-inline-block" tabindex="0" data-bs-toggle="tooltip" data-bs-title="{title}">'
+    '<a aria-disabled="true" class="btn btn-secondary disabled{css_class}">'
+    '<span aria-hidden="true" class="mdi mdi-alert me-4"></span>{text}</a></span>\n'
+)
 DROPDOWN_DIVIDER = '<li><hr class="dropdown-divider"></li>\n'
 DROPDOWN_GROUP = '<li><h6 class="dropdown-header"><span aria-hidden="true" class="mdi mdi-folder-outline me-4"></span>{text}</h6></li>\n{links}\n'
 DROPDOWN_LINK = '<li><a class="dropdown-item{css_class}" href="{href}"{target}>{text}</a></li>\n'
