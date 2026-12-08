@@ -607,10 +607,22 @@ properties:
           Otherwise, the database may eventually exceed capacity.
 
       +/- 2.3.0
-          As of Nautobot 2.3.0, changelog cleanup does not run automatically. Use the `Cleanup of ObjectChange records`
+          As of Nautobot 2.3.0, changelog cleanup does not run automatically. Use the `Logs Cleanup`
           system Job to handle changelog cleanup; you may schedule this to run automatically like any other Job if
           desired. The `CHANGELOG_RETENTION` setting provides a default age cutoff for the Job but may be overridden
           at runtime if desired.
+
+      !!! warning "This setting does not apply to the Archive Old Records Job"
+          The `Archive Old Records` system Job copies old change records and Job results into archive tables and
+          deletes the originals. `Archive Old Records` has its own age threshold, which defaults to 365 days, and
+          it never reads `CHANGELOG_RETENTION`.
+
+          `Logs Cleanup` and `Archive Old Records` select records from the same live tables, and each Job uses its
+          own age threshold. The Job with the shorter threshold selects a record first, so a `Logs Cleanup` cutoff
+          shorter than the archive age threshold deletes records before `Archive Old Records` can archive them.
+          With both Jobs scheduled at their defaults, `Logs Cleanup` deletes every change record at 90 days and the
+          archive tables stay empty. See
+          [Change Log and Job Result Archiving](../../platform-functionality/log-archival.md).
     environment_variable: "NAUTOBOT_CHANGELOG_RETENTION"
     is_constance_config: true
     type: "integer"
@@ -2004,32 +2016,6 @@ properties:
     environment_variable: "NAUTOBOT_RATE_LIMITING_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION"
     type: "string"
     version_added: "3.3.0"
-  RATE_LIMITING_GRAPHQL_MODE:
-    default: "off"
-    description: "Cost-based rate limiting mode for token-authenticated GraphQL API requests."
-    details: |-
-      | Value   | Behavior                                                                                                                |
-      |---------|-------------------------------------------------------------------------------------------------------------------------|
-      | off     | Requests are neither charged nor limited.                                                                               |
-      | report  | Each request's cost is calculated and reported in the response headers. No budget is consumed and no request is denied. |
-      | enforce | Each request's cost is charged against the token's budget, and requests are denied once that budget is exhausted.       |
-
-      Only `"enforce"` consumes budget. In `report` mode the `RateLimit` header always reports a
-      full budget, so it shows the per-request cost but not what `enforce` would have rejected.
-
-      Requests without an `Authorization` header are never charged. If Redis is unreachable the
-      limiter fails open: the request is served and a full budget is reported.
-    enum:
-    - "off"
-    - "report"
-    - "enforce"
-    environment_variable: "NAUTOBOT_RATE_LIMITING_GRAPHQL_MODE"
-    see_also:
-      "Guide to Nautobot rate limiting": "./rate-limiting.md"
-      "RATE_LIMITING_REST_MODE": "#rate_limiting_rest_mode"
-      "RATE_LIMITING_REST_BUDGET": "#rate_limiting_rest_budget"
-    type: "string"
-    version_added: "3.3.0"
   RATE_LIMITING_REST_BUDGET:
     default: 1000
     description: >-
@@ -2110,14 +2096,14 @@ properties:
       | Value   | Behavior                                                                                                                |
       |---------|-------------------------------------------------------------------------------------------------------------------------|
       | off     | Requests are neither charged nor limited.                                                                               |
-      | report  | Each request's cost is calculated and reported in the response headers. No budget is consumed and no request is denied. |
-      | enforce | Each request's cost is charged against the token's budget, and requests are denied once that budget is exhausted.       |
+      | report  | Each request's cost is estimated and reported in the response headers. No budget is consumed and no request is denied. |
+      | enforce | Each request's cost is charged to the token's budget, and requests are denied once that budget is fully consumed.     |
 
       Only `enforce` consumes budget. In `report` mode the `RateLimit` header always reports a
-      full budget, so it shows the per-request cost but not what `enforce` would have rejected.
+      full budget, so it shows the per-request cost but not what `enforce` would have denied.
 
-      Requests without an `Authorization` header are never charged. If Redis is unreachable the
-      limiter fails open: the request is served and a full budget is reported.
+      Requests without an `Authorization` header are never charged. If Redis is unreachable,
+      Nautobot serves the request without charging the budget and reports the full budget.
     enum:
     - "off"
     - "report"
@@ -2297,6 +2283,19 @@ properties:
       "Guide to Nautobot request performance measurements": "./request-performance-measurements.md"
       "W3C Server Timing specification": "https://www.w3.org/TR/server-timing/"
     type: "boolean"
+    version_added: "3.3.0"
+  REST_API_MAX_DEPTH:
+    default: 5
+    description: >-
+      Maximum permitted value of the `depth` REST API query parameter (0-10).
+    details: |-
+      !!! warning
+          Higher values may permit extremely time-consuming and resource-intensive queries to be performed.
+    environment_variable: "NAUTOBOT_REST_API_MAX_DEPTH"
+    is_constance_config: true
+    see_also:
+      "REST API Depth Query Parameter": "../../platform-functionality/rest-api/overview.md#depth-query-parameter"
+    type: "integer"
     version_added: "3.3.0"
   SANITIZER_PATTERNS:
     default: []

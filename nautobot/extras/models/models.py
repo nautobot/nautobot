@@ -45,7 +45,7 @@ from nautobot.extras.querysets import ConfigContextQuerySet, NotesQuerySet
 from nautobot.extras.utils import extras_features, FeatureQuery, image_upload
 
 # Avoid breaking backward compatibility on anything that might expect these to still be defined here:
-from .jobs import Job, JOB_LOGS, JobLogEntry, JobResult, ScheduledJob, ScheduledJobs  # noqa: F401  # unused-import
+from .jobs import Job, JOB_LOGS, JobLogEntry, JobResult, ScheduledJob, ScheduledJobs  # ruff: ignore[unused-import]
 
 User = get_user_model()
 #
@@ -67,7 +67,9 @@ class ConfigContextSchemaValidationMixin:
             try:
                 Draft7Validator(schema.data_schema, format_checker=Draft7Validator.FORMAT_CHECKER).validate(data)
             except JSONSchemaValidationError as e:
-                raise ValidationError({data_field: [f"Validation using the JSON Schema {schema} failed.", e.message]})
+                raise ValidationError(
+                    {data_field: [f"Validation using the JSON Schema {schema} failed.", e.message]}
+                ) from e
 
 
 def limit_dynamic_group_choices():
@@ -294,7 +296,7 @@ class ConfigContextSchema(OrganizationalModel):
         try:
             Draft7Validator.check_schema(self.data_schema)
         except SchemaError as e:
-            raise ValidationError({"data_schema": e.message})
+            raise ValidationError({"data_schema": e.message}) from e
 
         if (
             not isinstance(self.data_schema, dict)
@@ -754,7 +756,7 @@ class GraphQLQuery(
         try:
             parse(self.query)
         except GraphQLSyntaxError as error:
-            raise ValidationError({"query": error})
+            raise ValidationError({"query": error}) from error
 
     def __str__(self):
         return self.name
@@ -1099,7 +1101,7 @@ class Webhook(
         try:
             validate_webhook_url_format(self.payload_url)
         except ValidationError as exc:
-            raise ValidationError({"payload_url": exc.messages})
+            raise ValidationError({"payload_url": exc.messages}) from exc
 
     def render_headers(self, context):
         """

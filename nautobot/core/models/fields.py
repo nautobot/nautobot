@@ -53,8 +53,8 @@ class MACAddressCharField(models.CharField):
             return None
         try:
             return EUI(value, version=48, dialect=mac_unix_expanded_uppercase)
-        except AddrFormatError:
-            raise exceptions.ValidationError(f"Invalid MAC address format: {value}")
+        except AddrFormatError as err:
+            raise exceptions.ValidationError(f"Invalid MAC address format: {value}") from err
 
     def get_prep_value(self, value):
         if not value:
@@ -341,7 +341,7 @@ class JSONArrayField(models.JSONField):
                 vals = json.loads(value)
                 value = [self.base_field.to_python(val) for val in vals]
             except (TypeError, json.JSONDecodeError) as e:
-                raise exceptions.ValidationError(e)
+                raise exceptions.ValidationError(e) from e
         return value
 
     def value_to_string(self, obj):
@@ -444,12 +444,12 @@ class PositiveRangeNumberTextField(models.TextField):
 
         try:
             self.expanded = sorted(parse_numeric_range(value))
-        except (ValueError, AttributeError):
+        except (ValueError, AttributeError) as err:
             raise exceptions.ValidationError(
                 self.error_messages["invalid"],
                 code="invalid",
                 params={"value": value},
-            )
+            ) from err
 
         converted_ranges = compress_range(self.expanded)
         normalized_range = ",".join([f"{x[0]}" if x[0] == x[1] else f"{x[0]}-{x[1]}" for x in converted_ranges])

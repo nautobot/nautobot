@@ -569,7 +569,7 @@ class Device(PrimaryModel, ConfigContextModel):
         blank=True,
         null=True,
     )
-    name = models.CharField(  # noqa: DJ001  # django-nullable-model-string-field -- intentional, see below
+    name = models.CharField(  # ruff: ignore[django-nullable-model-string-field]  # intentional, see below
         max_length=CHARFIELD_MAX_LENGTH,
         blank=True,
         null=True,  # because name is part of uniqueness constraint but is optional
@@ -2051,7 +2051,7 @@ class Module(PrimaryModel):
         blank=True,
         null=True,
     )
-    serial = models.CharField(  # noqa: DJ001  # django-nullable-model-string-field -- intentional
+    serial = models.CharField(  # ruff: ignore[django-nullable-model-string-field]  # intentional
         max_length=CHARFIELD_MAX_LENGTH,
         blank=True,
         null=True,

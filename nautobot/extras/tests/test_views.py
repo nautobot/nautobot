@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone as dt_timezone
 from http import HTTPStatus
 import json
 import re
-from unittest import expectedFailure, mock
+from unittest import mock
 import urllib.parse
 import uuid
 
@@ -1361,6 +1361,33 @@ class ApprovalWorkflowStageViewTestCase(
         self.assertHttpStatus(response, 200)
         self.assertBodyContains(response, "Can not deny canceled approval workflow.")
 
+    def test_approve_or_deny_later_stage_before_earlier_stage_is_decided(self):
+        approval_workflow = self.approval_workflows[0]
+        first_stage, later_stage = approval_workflow.approval_workflow_stages.order_by(
+            "approval_workflow_stage_definition__sequence"
+        )[:2]
+        later_stage.approval_workflow_stage_definition.approver_group.user_set.add(self.user)
+        self.add_permissions("extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage")
+
+        for action in ("approve", "deny"):
+            url = reverse(f"extras:approvalworkflowstage_{action}", args=[later_stage.pk])
+            for method in ("get", "post"):
+                with self.subTest(action=action, method=method):
+                    if method == "get":
+                        response = self.client.get(url, follow=True)
+                    else:
+                        response = self.client.post(url, data=post_data({"comments": "Out of order"}), follow=True)
+                    self.assertHttpStatus(response, 200)
+                    self.assertBodyContains(response, f"Can not {action} a stage that is not active.")
+
+        self.assertFalse(ApprovalWorkflowStageResponse.objects.filter(approval_workflow_stage=later_stage).exists())
+        later_stage.refresh_from_db()
+        self.assertEqual(later_stage.state, ApprovalWorkflowStateChoices.PENDING)
+        first_stage.refresh_from_db()
+        self.assertEqual(first_stage.state, ApprovalWorkflowStateChoices.PENDING)
+        approval_workflow.refresh_from_db()
+        self.assertEqual(approval_workflow.current_state, ApprovalWorkflowStateChoices.PENDING)
+
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_comment_endpoint(self):
         """Test the comment endpoint."""
@@ -1808,12 +1835,6 @@ class ArchivedJobResultTestCase(ViewTestCases.GetObjectViewTestCase, ViewTestCas
 
 class ArchivedObjectChangeTestCase(ViewTestCases.GetObjectViewTestCase, ViewTestCases.ListObjectsViewTestCase):
     model = ArchivedObjectChange
-
-    @expectedFailure
-    def test_filter_form_fields_are_working(self):
-        # TODO: there's a baseline breakage here for the `time__gte` and `time__lte` fields, not failing in baseline
-        # only because ObjectChangeTestCase is not a ListObjectsViewTestCase subclass (but it SHOULD be!).
-        super().test_filter_form_fields_are_working()
 
     @override_settings(PAGINATE_COUNT=50)
     def test_list_objects_linkifies_changed_objects_efficiently(self):
@@ -4865,9 +4886,9 @@ class SecretsGroupTestCase(
         )
 
         secrets = (
-            Secret.objects.create(name="secret 1", provider="text-file", parameters={"path": "/tmp"}),  # noqa: S108  # hardcoded-temp-file -- false positive
-            Secret.objects.create(name="secret 2", provider="text-file", parameters={"path": "/tmp"}),  # noqa: S108  # hardcoded-temp-file -- false positive
-            Secret.objects.create(name="secret 3", provider="text-file", parameters={"path": "/tmp"}),  # noqa: S108  # hardcoded-temp-file -- false positive
+            Secret.objects.create(name="secret 1", provider="text-file", parameters={"path": "/tmp"}),  # ruff: ignore[hardcoded-temp-file]  # false positive
+            Secret.objects.create(name="secret 2", provider="text-file", parameters={"path": "/tmp"}),  # ruff: ignore[hardcoded-temp-file]  # false positive
+            Secret.objects.create(name="secret 3", provider="text-file", parameters={"path": "/tmp"}),  # ruff: ignore[hardcoded-temp-file]  # false positive
         )
 
         SecretsGroupAssociation.objects.create(
@@ -4909,7 +4930,7 @@ class SecretsGroupTestCase(
         secret = Secret.objects.create(
             name="AWS_Secret",
             provider="text-file",
-            parameters={"path": "/tmp"},  # noqa: S108  # hardcoded-temp-file -- false positive
+            parameters={"path": "/tmp"},  # ruff: ignore[hardcoded-temp-file]  # false positive
         )
 
         form_data = {
@@ -4974,7 +4995,7 @@ class SecretsGroupTestCase(
         """
         self.add_permissions(*self.custom_test_permissions)
 
-        secret = Secret.objects.create(name="TempSecret", provider="text-file", parameters={"path": "/tmp"})  # noqa: S108  # hardcoded-temp-file -- false positive
+        secret = Secret.objects.create(name="TempSecret", provider="text-file", parameters={"path": "/tmp"})  # ruff: ignore[hardcoded-temp-file]  # false positive
         secret_pk = secret.pk
         secret.delete()
 
@@ -7865,6 +7886,26 @@ class ObjectChangeTestCase(TestCase):
 
         response = self.client.get(f"{url}?{urllib.parse.urlencode(params)}")
         self.assertHttpStatus(response, 200)
+
+    def test_objectchange_list_filtered_by_time(self):
+        """The filter form must render when bound to multi-value filter params such as `time__lte`."""
+        url = reverse("extras:objectchange_list")
+        saved_view = SavedView.objects.create(
+            name="Object Changes Before 2099",
+            owner=self.user,
+            view="extras:objectchange_list",
+            config={"filter_params": {"time__lte": ["2099-01-01 12:00:00"]}},
+        )
+        for params in (
+            {"time__lte": "2099-01-01 12:00:00"},
+            {"time__gte": "2000-01-01 12:00:00", "time__lte": "2099-01-01 12:00:00"},
+            {"time_before": "2099-01-01 12:00:00"},
+            {"saved_view": saved_view.pk},
+        ):
+            with self.subTest(params=params):
+                response = self.client.get(f"{url}?{urllib.parse.urlencode(params)}")
+                self.assertHttpStatus(response, 200)
+                self.assertTrue(response.context["filter_form"].is_valid(), response.context["filter_form"].errors)
 
     def test_objectchange(self):
         objectchange = ObjectChange.objects.first()

@@ -19,7 +19,7 @@ NON_FILTER_PARAMS = frozenset(
         "exclude",
         "sort",  # result ordering
         "api_version",  # REST API version selector
-        "q",  # NOTE: really a SearchFilter (icontains) — unpriced here
+        "q",  # NOTE: really a SearchFilter (icontains), but not included in the cost estimate
     }
 )
 
@@ -105,10 +105,14 @@ class RestReadRequestFeatures:
     indexable_lookups: int = 0
     unindexable_lookups: int = 0
 
-    def is_response_format_csv(self):
+    @property
+    def is_csv(self):
+        """True if query param includes `format=csv`."""
         return self.response_format == "csv"
 
-    def do_computed_fields_exist(self):
+    @property
+    def includes_computed_fields(self):
+        """True if query param includes `include=computed_fields`."""
         return "computed_fields" in self.opt_in_fields
 
 
@@ -198,10 +202,10 @@ def estimate_rest_read_request_cost(rest_read_request_features):
     )
     total_request_cost += unindexable_lookups_cost
 
-    if rest_read_request_features.do_computed_fields_exist():
+    if rest_read_request_features.includes_computed_fields:
         total_request_cost *= settings.RATE_LIMITING_REST_COMPUTED_FIELDS_MULTIPLIER
 
-    if rest_read_request_features.is_response_format_csv():
+    if rest_read_request_features.is_csv:
         total_request_cost *= settings.RATE_LIMITING_REST_CSV_MULTIPLIER
 
     return math.ceil(total_request_cost)

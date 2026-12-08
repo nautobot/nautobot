@@ -640,6 +640,10 @@ class ApprovalWorkflowStageUIViewSet(
             messages.error(request, "Can not approve canceled approval workflow.")
             return redirect(self.get_return_url(request, instance))
 
+        if not instance.is_active_stage:
+            messages.error(request, "Can not approve a stage that is not active.")
+            return redirect(self.get_return_url(request, instance))
+
         if request.method == "GET":
             if existing_response := ApprovalWorkflowStageResponse.objects.filter(
                 approval_workflow_stage=instance, user=request.user
@@ -699,6 +703,10 @@ class ApprovalWorkflowStageUIViewSet(
 
         if instance.approval_workflow.is_canceled:
             messages.error(request, "Can not deny canceled approval workflow.")
+            return redirect(self.get_return_url(request, instance))
+
+        if not instance.is_active_stage:
+            messages.error(request, "Can not deny a stage that is not active.")
             return redirect(self.get_return_url(request, instance))
 
         if request.method == "GET":
@@ -3029,8 +3037,8 @@ class JobUIViewSet(NautobotUIViewSet):
         if class_path:
             try:
                 job_model = queryset.get_for_class_path(class_path)
-            except JobModel.DoesNotExist:
-                raise Http404
+            except JobModel.DoesNotExist as err:
+                raise Http404 from err
         else:
             job_model = get_object_or_404(queryset, pk=pk)
 
@@ -4756,7 +4764,7 @@ class ObjectChangeUIViewSet(ObjectChangeDetailViewMixin, ObjectListViewMixin):
             request.GET.update({"time__lte": request.GET.get("time_before")})
             request.GET._mutable = False
 
-        return super().get(request=request, *args, **kwargs)
+        return super().get(*args, request=request, **kwargs)
 
 
 class ObjectChangeLogView(generic.GenericView):
@@ -5070,7 +5078,7 @@ class NoteUIViewSet(
             - Saves the instance if `commit=True`.
         """
         # Get instance without committing to DB
-        obj = super().form_save(form, commit=False, *args, **kwargs)
+        obj = super().form_save(form, commit=False, *args, **kwargs)  # ruff: ignore[star-arg-unpacking-after-keyword-arg]
 
         # Assign user info (only authenticated users can create notes)
         obj.user = self.request.user

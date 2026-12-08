@@ -51,7 +51,7 @@ def test_playwright_package_imports_without_django_settings():
     Django into the process.
     """
     env = {key: value for key, value in os.environ.items() if key not in ("NAUTOBOT_CONFIG", "DJANGO_SETTINGS_MODULE")}
-    result = subprocess.run(  # noqa: S603
+    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true]
         [sys.executable, "-c", IMPORT_PROBE],
         env=env,
         capture_output=True,
