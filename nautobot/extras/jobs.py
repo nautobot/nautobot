@@ -40,6 +40,7 @@ from nautobot.core.forms import (
     JSONField,
     restrict_form_fields,
 )
+from nautobot.core.forms.fields import DynamicModelChoiceMixin
 from nautobot.core.forms.widgets import ClearableFileInput
 from nautobot.core.models.querysets import get_related_paths, restrict_queryset, restrict_related_lookups
 from nautobot.core.utils.cache import construct_cache_key
@@ -488,13 +489,17 @@ class BaseJob:
         return file_vars
 
     @classmethod
-    def as_form_class(cls):
+    def as_form_class(cls, as_job_modal=False):
         """
         Dynamically generate a Django form class corresponding to the variables in this Job.
 
         In most cases you should use `.as_form()` instead of calling this method directly.
         """
         fields = {name: var.as_field() for name, var in cls._get_vars().items()}
+        for field in fields.values():
+            if isinstance(field, DynamicModelChoiceMixin):
+                field.embedded_search = not as_job_modal
+                field.embedded_create = False
         return type("JobForm", (JobForm,), fields)
 
     @classmethod
@@ -1139,7 +1144,6 @@ class ObjectVar(ScriptVariable):
                 "display_field": display_field,
                 "query_params": query_params,
                 "null_option": null_option,
-                "embedded_search": True,
             }
         )
 
