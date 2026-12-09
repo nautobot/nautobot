@@ -200,17 +200,17 @@ class BasePage:
     # Sidenav
     # -------------------------------------------------------------------------
 
-    def nav_tab(self, tab_name):
+    def _nav_tab(self, tab_name):
         """Locator for the sidenav tab named *tab_name*."""
         return self.page.locator(f'{self._NAV_TAB}[data-section-name="{tab_name}"]')
 
     def expect_nav_tab(self, tab_name):
         """Assert (auto-retrying) that the sidenav has exactly one tab named *tab_name*."""
-        expect(self.nav_tab(tab_name)).to_have_count(1)
+        expect(self._nav_tab(tab_name)).to_have_count(1)
 
     def expect_no_nav_tab(self, tab_name):
         """Assert (auto-retrying) that the sidenav has no tab named *tab_name*."""
-        expect(self.nav_tab(tab_name)).to_have_count(0)
+        expect(self._nav_tab(tab_name)).to_have_count(0)
 
     def expand_nav_tab(self, tab_name):
         """Open the flyout of sidenav tab *tab_name*, unless it is already open, and wait until it is displayed.
@@ -218,13 +218,13 @@ class BasePage:
         The button toggles, so clicking an open tab would close it.
         """
         if not self._is_nav_tab_expanded(tab_name):
-            self.nav_tab(tab_name).locator(self._NAV_TAB_BUTTON).click()
+            self._nav_tab(tab_name).locator(self._NAV_TAB_BUTTON).click()
         self.expect_nav_tab_expanded(tab_name)
 
     def collapse_nav_tab(self, tab_name):
         """Close the flyout of sidenav tab *tab_name*, unless it is already closed, and wait until it is hidden."""
         if self._is_nav_tab_expanded(tab_name):
-            self.nav_tab(tab_name).locator(self._NAV_TAB_BUTTON).click()
+            self._nav_tab(tab_name).locator(self._NAV_TAB_BUTTON).click()
         self.expect_nav_tab_collapsed(tab_name)
 
     def _is_nav_tab_expanded(self, tab_name):
@@ -235,32 +235,32 @@ class BasePage:
         Only `expand_nav_tab()` and `collapse_nav_tab()` call it, to decide whether to click. Tests assert the
         state with `expect_nav_tab_expanded()` or `expect_nav_tab_collapsed()`, which retry.
         """
-        return self.nav_tab(tab_name).locator(self._NAV_TAB_BUTTON).get_attribute("aria-expanded") == "true"
+        return self._nav_tab(tab_name).locator(self._NAV_TAB_BUTTON).get_attribute("aria-expanded") == "true"
 
     def expect_nav_tab_expanded(self, tab_name):
         """Assert (auto-retrying) that the flyout of sidenav tab *tab_name* is open and displayed."""
-        tab = self.nav_tab(tab_name)
+        tab = self._nav_tab(tab_name)
         expect(tab.locator(self._NAV_TAB_BUTTON)).to_have_attribute("aria-expanded", "true")
         expect(tab.locator(self._NAV_FLYOUT)).to_be_visible()
 
     def expect_nav_tab_collapsed(self, tab_name):
         """Assert (auto-retrying) that the flyout of sidenav tab *tab_name* is closed and not displayed."""
-        tab = self.nav_tab(tab_name)
+        tab = self._nav_tab(tab_name)
         expect(tab.locator(self._NAV_TAB_BUTTON)).to_have_attribute("aria-expanded", "false")
         expect(tab.locator(self._NAV_FLYOUT)).to_be_hidden()
 
-    def nav_group(self, tab_name, group_name):
+    def _nav_group(self, tab_name, group_name):
         """Locator for the <ul> of the group labeled exactly *group_name* in sidenav tab *tab_name*.
 
         Group names are not unique across tabs ("Metadata" is in both Organization and Extensibility),
         so a group is always looked up within its tab.
         """
         label = self.page.locator(self._NAV_GROUP_LABEL).and_(self.page.get_by_text(group_name, exact=True))
-        return self.nav_tab(tab_name).locator(self._NAV_GROUP).filter(has=label)
+        return self._nav_tab(tab_name).locator(self._NAV_GROUP).filter(has=label)
 
     def expect_nav_group(self, tab_name, group_name):
         """Assert (auto-retrying) that sidenav tab *tab_name* has exactly one group labeled *group_name*."""
-        expect(self.nav_group(tab_name, group_name)).to_have_count(1)
+        expect(self._nav_group(tab_name, group_name)).to_have_count(1)
 
     def nav_item_link(self, tab_name, group_name, item_name):
         """Locator for the link labeled exactly *item_name* in group *group_name* of sidenav tab *tab_name*.
@@ -268,7 +268,7 @@ class BasePage:
         The locator matches the link even while the tab's flyout is closed, but the link can be clicked only
         after `expand_nav_tab()`.
         """
-        links = self.nav_group(tab_name, group_name).locator(self._NAV_ITEM_LINK)
+        links = self._nav_group(tab_name, group_name).locator(self._NAV_ITEM_LINK)
         return links.and_(self.page.get_by_text(item_name, exact=True))
 
     def expect_nav_item(self, tab_name, group_name, item_name):

@@ -44,7 +44,7 @@ class HomePage(BasePage):
     # Items
     # -------------------------------------------------------------------------
 
-    def item_link(self, panel_name, item_name):
+    def _item_link(self, panel_name, item_name):
         """Locator for the link named exactly *item_name* in panel *panel_name*, also while the panel is collapsed."""
         return (
             self.panel(panel_name)
@@ -54,21 +54,21 @@ class HomePage(BasePage):
 
     def expect_item(self, panel_name, item_name, href=None):
         """Assert (auto-retrying) that panel *panel_name* has exactly one *item_name* link, pointing at *href* if given."""
-        link = self.item_link(panel_name, item_name)
+        link = self._item_link(panel_name, item_name)
         expect(link).to_have_count(1)
         if href is not None:
             expect(link).to_have_attribute("href", href)
 
     def expect_no_item(self, panel_name, item_name):
         """Assert (auto-retrying) that panel *panel_name* has no *item_name* link."""
-        expect(self.item_link(panel_name, item_name)).to_have_count(0)
+        expect(self._item_link(panel_name, item_name)).to_have_count(0)
 
     def _item_badge(self, panel_name, item_name):
         """Locator for the count badge of the top-level item *item_name* in panel *panel_name*.
 
         Call it only for a top-level item. For a member of a grouped item ("Connections" > "Cables"), it matches every member's badge.
         """
-        return self.item_link(panel_name, item_name).locator(self._ENCLOSING_ITEM).locator(self._ITEM_BADGE)
+        return self._item_link(panel_name, item_name).locator(self._ENCLOSING_ITEM).locator(self._ITEM_BADGE)
 
     def expect_item_count(self, panel_name, item_name, expected):
         """Assert (auto-retrying) that the badge of item *item_name* in panel *panel_name* shows the int *expected*.
@@ -76,7 +76,7 @@ class HomePage(BasePage):
         The template formats the count with `intcomma`, so 1210 is shown as "1,210". The assertion fails
         when the badge is a padlock, which the page shows when the user has only some of the item's permissions.
         """
-        expect(self.item_link(panel_name, item_name)).to_have_count(1)
+        expect(self._item_link(panel_name, item_name)).to_have_count(1)
         expect(self._item_badge(panel_name, item_name)).to_have_text(f"{expected:,}")
 
     # -------------------------------------------------------------------------
