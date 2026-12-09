@@ -195,17 +195,11 @@ class BasePage:
 
     def open_modal(self, opener, modal):
         """Click the *opener* selector and wait until the Bootstrap modal that matches *modal* has finished opening."""
-        # Bootstrap ignores a hide request while a modal is still opening, so a Cancel click straight after the
-        # opening click would leave the modal open. The shown.bs.modal listener is added before the click, so the
-        # listener cannot miss the event.
-        dialog = self.page.locator(modal)
-        dialog.evaluate(
-            "(element) => { element.removeAttribute('data-nb-shown');"
-            " element.addEventListener('shown.bs.modal', () => { element.setAttribute('data-nb-shown', 'true'); },"
-            " { once: true }); }"
-        )
+        # Bootstrap ignores a hide request while a modal is still opening. Bootstrap moves focus into the modal when
+        # opening finishes, so a Cancel click after this wait closes the modal. A modal with `data-bs-focus="false"`
+        # never gets focus, and this wait times out on it.
         self.page.locator(opener).click()
-        expect(dialog).to_have_attribute("data-nb-shown", "true")
+        expect(self.page.locator(f"{modal}:focus-within")).to_be_visible()
 
     def close_modal(self, closer, modal):
         """Click the *closer* selector and wait until the Bootstrap modal that matches *modal* has finished hiding."""
