@@ -252,8 +252,6 @@ class BasePage:
     def nav_group(self, tab_name, group_name):
         """Locator for the <ul> of the group labeled exactly *group_name* in sidenav tab *tab_name*.
 
-        The <ul> contains the group's label and the group's item links.
-
         Group names are not unique across tabs ("Metadata" is in both Organization and Extensibility),
         so a group is always looked up within its tab.
         """

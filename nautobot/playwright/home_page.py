@@ -45,8 +45,10 @@ class HomePage(BasePage):
     # -------------------------------------------------------------------------
 
     def item_link(self, panel_name, item_name):
-        """Locator for the link named exactly *item_name* in the panel *panel_name*."""
-        return self.panel(panel_name).locator(self._ITEM).get_by_role("link", name=item_name, exact=True)
+        """Locator for the link named exactly *item_name* in panel *panel_name*, also while the panel is collapsed."""
+        return self.panel(panel_name).locator(self._ITEM).get_by_role(
+            "link", name=item_name, exact=True, include_hidden=True
+        )
 
     def expect_item(self, panel_name, item_name, href=None):
         """Assert (auto-retrying) that panel *panel_name* has exactly one *item_name* link, pointing at *href* if given."""
