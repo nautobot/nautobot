@@ -12,6 +12,8 @@ Fixtures here decide which objects a DCIM test starts from.
 
 import pytest
 
+from nautobot.playwright.helpers import unique_name
+
 
 @pytest.fixture
 def created_pdu(create_object, created_device):
@@ -21,3 +23,37 @@ def created_pdu(create_object, created_device):
     power_port = create_object("dcim/power-ports/", device=device_id, name="Inlet A")
     power_outlet = create_object("dcim/power-outlets/", device=device_id, name="Outlet A", power_port=power_port["id"])
     return {**created_device, "power_port": power_port, "power_outlet": power_outlet}
+
+
+@pytest.fixture
+def created_cable_endpoints(create_object, status_for, created_location, created_device_type, created_role):
+    """Two devices, three interfaces on the first and one on the second, for the cable connect form.
+
+    The second device needs an interface, or the B-side Device dropdown, which lists only devices
+    with interfaces, leaves it out.
+    """
+    device_status = status_for("dcim.device")["id"]
+    interface_status = status_for("dcim.interface")["id"]
+    devices = [
+        create_object(
+            "dcim/devices/",
+            name=unique_name(),
+            location=created_location["id"],
+            device_type=created_device_type["id"],
+            role=created_role["id"],
+            status=device_status,
+        )
+        for _ in range(2)
+    ]
+
+    def _interface(device, name):
+        return create_object(
+            "dcim/interfaces/", device=device["id"], name=name, type="1000base-t", status=interface_status
+        )
+
+    return {
+        "device_1": devices[0],
+        "device_2": devices[1],
+        "device_1_interfaces": [_interface(devices[0], f"Interface {index}") for index in (1, 2, 3)],
+        "device_2_interface": _interface(devices[1], "Interface A"),
+    }
