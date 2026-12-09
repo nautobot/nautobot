@@ -256,7 +256,7 @@ class ListPage(BasePage):
         self._click_and_wait_for_navigation(self._EDIT_ALL)
 
     def click_delete_selected(self):
-        """Open the dropdown next to Edit Selected, click Delete Selected, and wait for the next page to load."""
+        """Open the dropdown next to Edit Selected, click Delete Selected, and wait for the confirmation page to load."""
         self.page.locator(f"{self._edit_selected} + button[data-bs-toggle='dropdown']").click()
         self._click_and_wait_for_navigation(self._delete_selected)
 
