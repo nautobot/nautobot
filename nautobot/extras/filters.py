@@ -187,151 +187,11 @@ __all__ = (
 
 
 #
-# Approval Workflows
-#
-
-
-class ApprovalWorkflowStageDefinitionFilterSet(BaseFilterSet):
-    """Filter for ApprovalWorkflowStageDefinition."""
-
-    q = SearchFilter(
-        filter_predicates={
-            "sequence": {
-                "lookup_expr": "exact",
-                "preprocessor": int,
-            },
-            "name": "icontains",
-            "min_approvers": {
-                "lookup_expr": "exact",
-                "preprocessor": int,
-            },
-            "denial_message": "icontains",
-        }
-    )
-    approval_workflow_definition = NaturalKeyOrPKMultipleChoiceFilter(
-        queryset=ApprovalWorkflowDefinition.objects.all(),
-        to_field_name="name",
-    )
-    approval_workflow = NaturalKeyOrPKMultipleChoiceFilter(
-        queryset=ApprovalWorkflow.objects.all(),
-        to_field_name="pk",
-        method="_approval_workflow",
-        label="Filter approval workflow stages by approval workflow",
-    )
-
-    def generate_query__approval_workflow(self, queryset, approval_workflows):
-        """Helper method used by _approval_workflow() method."""
-        query_params = Q()
-        for approval_workflow in approval_workflows:
-            approval_workflow_definition = approval_workflow.approval_workflow_definition
-            query_params |= Q(approval_workflow_definition=approval_workflow_definition)
-        return query_params
-
-    @extend_schema_field({"type": "string"})
-    def _approval_workflow(self, queryset, name, value):
-        """FilterSet method for getting approval workflow stages belong to an approval workflow instance"""
-        if value:
-            params = self.generate_query__approval_workflow(queryset, value)
-            if len(params) > 0:
-                return queryset.filter(params)
-            else:
-                return queryset.none()
-        return queryset
-
-    class Meta:
-        """Meta attributes for filter."""
-
-        model = ApprovalWorkflowStageDefinition
-        fields = "__all__"
-
-
-class ApprovalWorkflowFilterSet(BaseFilterSet):
-    """Filter for ApprovalWorkflow."""
-
-    q = SearchFilter(
-        filter_predicates={
-            "object_under_review_content_type__app_label": "icontains",
-            "object_under_review_content_type__model": "icontains",
-        }
-    )
-    approval_workflow_definition = NaturalKeyOrPKMultipleChoiceFilter(
-        queryset=ApprovalWorkflowDefinition.objects.all(),
-        to_field_name="name",
-    )
-    object_under_review_content_type = ContentTypeMultipleChoiceFilter(
-        choices=FeatureQuery("approval_workflows").get_choices,
-        label="Object types allowed to be associated with this Approval Workflow",
-    )
-
-    class Meta:
-        """Meta attributes for filter."""
-
-        model = ApprovalWorkflow
-        fields = "__all__"
-
-
-class ApprovalWorkflowStageFilterSet(BaseFilterSet):
-    """Filter for ApprovalWorkflowStage."""
-
-    q = SearchFilter(
-        filter_predicates={
-            "approval_workflow_stage_definition__name": "icontains",
-            "approval_workflow__approval_workflow_definition__name": "icontains",
-        }
-    )
-    decision_date = MultiValueDateTimeFilter()
-    decision_date_day = django_filters.DateFilter(field_name="decision_date", lookup_expr="date")
-
-    pending_my_approvals = django_filters.BooleanFilter(
-        method="_pending_my_approvals", label="Filter by user's pending approvals (false returns completed approvals)"
-    )
-
-    class Meta:
-        """Meta attributes for filter."""
-
-        model = ApprovalWorkflowStage
-        fields = "__all__"
-
-    def _pending_my_approvals(self, queryset, name, value):
-        user = getattr(self.request, "user", None)
-        if not user:
-            return queryset
-        pending_qs = get_pending_approval_workflow_stages(user, queryset)
-        if value:
-            return pending_qs
-        else:
-            return queryset.filter(approval_workflow_stage_responses__user=user).exclude(
-                id__in=pending_qs.values_list("id", flat=True)
-            )
-
-
-class ApprovalWorkflowStageResponseFilterSet(BaseFilterSet):
-    """Filter for ApprovalWorkflowStageResponse."""
-
-    q = SearchFilter(
-        filter_predicates={
-            "comments": "icontains",
-            "state": "icontains",
-        }
-    )
-    user = NaturalKeyOrPKMultipleChoiceFilter(
-        queryset=get_user_model().objects.all(),
-        to_field_name="username",
-    )
-
-    class Meta:
-        """Meta attributes for filter."""
-
-        model = ApprovalWorkflowStageResponse
-        fields = "__all__"
-
-
-#
 # Computed Fields
 #
 
 
-class ComputedFieldFilterSet(BaseFilterSet):
+class ComputedFieldFilterSet(BaseFilterSet, CreatedUpdatedModelFilterSetMixin):
     q = SearchFilter(
         filter_predicates={
             "label": "icontains",
@@ -362,7 +222,7 @@ class ComputedFieldFilterSet(BaseFilterSet):
 #
 
 
-class ConfigContextFilterSet(BaseFilterSet):
+class ConfigContextFilterSet(BaseFilterSet, CreatedUpdatedModelFilterSetMixin):
     q = SearchFilter(
         filter_predicates={
             "name": "icontains",
@@ -485,30 +345,6 @@ class ConfigContextFilterSet(BaseFilterSet):
 
 
 #
-# Filter for config context schema
-#
-
-
-class ConfigContextSchemaFilterSet(BaseFilterSet):
-    q = SearchFilter(
-        filter_predicates={
-            "name": "icontains",
-            "description": "icontains",
-            "data_schema": "icontains",
-        },
-    )
-    owner_content_type = ContentTypeFilter()
-
-    class Meta:
-        model = ConfigContextSchema
-        fields = [
-            "id",
-            "name",
-            "description",
-        ]
-
-
-#
 # ContentTypes
 #
 
@@ -590,7 +426,7 @@ class ContentTypeFilterSet(BaseFilterSet):
         return queryset.filter(FeatureQuery(value).get_query())
 
 
-class CustomFieldFilterSet(BaseFilterSet):
+class CustomFieldFilterSet(BaseFilterSet, CreatedUpdatedModelFilterSetMixin):
     q = SearchFilter(
         filter_predicates={
             "label": "icontains",
@@ -607,7 +443,7 @@ class CustomFieldFilterSet(BaseFilterSet):
         fields = ["id", "content_types", "label", "grouping", "required", "filter_logic", "weight"]
 
 
-class CustomFieldChoiceFilterSet(BaseFilterSet):
+class CustomFieldChoiceFilterSet(BaseFilterSet, CreatedUpdatedModelFilterSetMixin):
     q = SearchFilter(filter_predicates={"value": "icontains"})
     custom_field = NaturalKeyOrPKMultipleChoiceFilter(
         queryset=CustomField.objects.all(),
@@ -663,6 +499,165 @@ class ApprovalWorkflowDefinitionFilterSet(NautobotFilterSet):
 
         model = ApprovalWorkflowDefinition
         fields = "__all__"
+
+
+class ApprovalWorkflowStageDefinitionFilterSet(NautobotFilterSet):
+    """Filter for ApprovalWorkflowStageDefinition."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "sequence": {
+                "lookup_expr": "exact",
+                "preprocessor": int,
+            },
+            "name": "icontains",
+            "min_approvers": {
+                "lookup_expr": "exact",
+                "preprocessor": int,
+            },
+            "denial_message": "icontains",
+        }
+    )
+    approval_workflow_definition = NaturalKeyOrPKMultipleChoiceFilter(
+        queryset=ApprovalWorkflowDefinition.objects.all(),
+        to_field_name="name",
+    )
+    approval_workflow = NaturalKeyOrPKMultipleChoiceFilter(
+        queryset=ApprovalWorkflow.objects.all(),
+        to_field_name="pk",
+        method="_approval_workflow",
+        label="Filter approval workflow stages by approval workflow",
+    )
+
+    def generate_query__approval_workflow(self, queryset, approval_workflows):
+        """Helper method used by _approval_workflow() method."""
+        query_params = Q()
+        for approval_workflow in approval_workflows:
+            approval_workflow_definition = approval_workflow.approval_workflow_definition
+            query_params |= Q(approval_workflow_definition=approval_workflow_definition)
+        return query_params
+
+    @extend_schema_field({"type": "string"})
+    def _approval_workflow(self, queryset, name, value):
+        """FilterSet method for getting approval workflow stages belong to an approval workflow instance"""
+        if value:
+            params = self.generate_query__approval_workflow(queryset, value)
+            if len(params) > 0:
+                return queryset.filter(params)
+            else:
+                return queryset.none()
+        return queryset
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = ApprovalWorkflowStageDefinition
+        fields = "__all__"
+
+
+class ApprovalWorkflowFilterSet(NautobotFilterSet):
+    """Filter for ApprovalWorkflow."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "object_under_review_content_type__app_label": "icontains",
+            "object_under_review_content_type__model": "icontains",
+        }
+    )
+    approval_workflow_definition = NaturalKeyOrPKMultipleChoiceFilter(
+        queryset=ApprovalWorkflowDefinition.objects.all(),
+        to_field_name="name",
+    )
+    object_under_review_content_type = ContentTypeMultipleChoiceFilter(
+        choices=FeatureQuery("approval_workflows").get_choices,
+        label="Object types allowed to be associated with this Approval Workflow",
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = ApprovalWorkflow
+        fields = "__all__"
+
+
+class ApprovalWorkflowStageFilterSet(NautobotFilterSet):
+    """Filter for ApprovalWorkflowStage."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "approval_workflow_stage_definition__name": "icontains",
+            "approval_workflow__approval_workflow_definition__name": "icontains",
+        }
+    )
+    decision_date = MultiValueDateTimeFilter()
+    decision_date_day = django_filters.DateFilter(field_name="decision_date", lookup_expr="date")
+
+    pending_my_approvals = django_filters.BooleanFilter(
+        method="_pending_my_approvals", label="Filter by user's pending approvals (false returns completed approvals)"
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = ApprovalWorkflowStage
+        fields = "__all__"
+
+    def _pending_my_approvals(self, queryset, name, value):
+        user = getattr(self.request, "user", None)
+        if not user:
+            return queryset
+        pending_qs = get_pending_approval_workflow_stages(user, queryset)
+        if value:
+            return pending_qs
+        else:
+            return queryset.filter(approval_workflow_stage_responses__user=user).exclude(
+                id__in=pending_qs.values_list("id", flat=True)
+            )
+
+
+class ApprovalWorkflowStageResponseFilterSet(BaseFilterSet):
+    """Filter for ApprovalWorkflowStageResponse."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "comments": "icontains",
+            "state": "icontains",
+        }
+    )
+    user = NaturalKeyOrPKMultipleChoiceFilter(
+        queryset=get_user_model().objects.all(),
+        to_field_name="username",
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = ApprovalWorkflowStageResponse
+        fields = "__all__"
+
+
+#
+# Filter for config context schema
+#
+
+
+class ConfigContextSchemaFilterSet(NautobotFilterSet):
+    q = SearchFilter(
+        filter_predicates={
+            "name": "icontains",
+            "description": "icontains",
+            "data_schema": "icontains",
+        },
+    )
+    owner_content_type = ContentTypeFilter()
+
+    class Meta:
+        model = ConfigContextSchema
+        fields = [
+            "id",
+            "name",
+            "description",
+        ]
 
 
 #
@@ -875,7 +870,7 @@ class ContactAssociationFilterSet(NautobotFilterSet, StatusModelFilterSetMixin, 
 #
 
 
-class CustomLinkFilterSet(BaseFilterSet):
+class CustomLinkFilterSet(BaseFilterSet, CreatedUpdatedModelFilterSetMixin):
     q = SearchFilter(
         filter_predicates={
             "name": "icontains",
@@ -993,7 +988,7 @@ class DynamicGroupMembershipFilterSet(NautobotFilterSet):
         fields = ("id", "group", "parent_group", "operator", "weight")
 
 
-class SavedViewFilterSet(BaseFilterSet):
+class SavedViewFilterSet(BaseFilterSet, CreatedUpdatedModelFilterSetMixin):
     q = SearchFilter(filter_predicates={"name": "icontains", "owner__username": "icontains"})
     owner = NaturalKeyOrPKMultipleChoiceFilter(
         to_field_name="username",
@@ -1066,7 +1061,7 @@ class StaticGroupAssociationFilterSet(NautobotFilterSet):
 #
 
 
-class ExportTemplateFilterSet(BaseFilterSet):
+class ExportTemplateFilterSet(NautobotFilterSet):
     q = SearchFilter(
         filter_predicates={
             "name": "icontains",
@@ -1173,7 +1168,7 @@ class GitRepositoryFilterSet(NautobotFilterSet):
 #
 
 
-class GraphQLQueryFilterSet(BaseFilterSet):
+class GraphQLQueryFilterSet(BaseFilterSet, CreatedUpdatedModelFilterSetMixin):
     q = SearchFilter(
         filter_predicates={
             "name": "icontains",
@@ -1206,7 +1201,7 @@ class ImageAttachmentFilterSet(BaseFilterSet, NameSearchFilterSet):
 #
 
 
-class JobFilterSet(BaseFilterSet, CustomFieldModelFilterSetMixin):
+class JobFilterSet(NautobotFilterSet):
     q = SearchFilter(
         filter_predicates={
             "name": "icontains",
@@ -1253,7 +1248,7 @@ class JobFilterSet(BaseFilterSet, CustomFieldModelFilterSetMixin):
         ]
 
 
-class JobHookFilterSet(BaseFilterSet):
+class JobHookFilterSet(NautobotFilterSet):
     q = SearchFilter(filter_predicates={"name": "icontains"})
     content_types = ContentTypeMultipleChoiceFilter(
         choices=ChangeLoggedModelsQuery().get_choices,
@@ -1433,7 +1428,7 @@ class ScheduledJobFilterSet(BaseFilterSet):
 #
 
 
-class JobButtonFilterSet(BaseFilterSet):
+class JobButtonFilterSet(BaseFilterSet, CreatedUpdatedModelFilterSetMixin):
     q = SearchFilter(
         filter_predicates={
             "name": "icontains",
@@ -1485,7 +1480,7 @@ class MetadataTypeFilterSet(NautobotFilterSet):
         fields = "__all__"
 
 
-class MetadataChoiceFilterSet(BaseFilterSet):
+class MetadataChoiceFilterSet(BaseFilterSet, CreatedUpdatedModelFilterSetMixin):
     q = SearchFilter(
         filter_predicates={
             "value": "icontains",
@@ -1549,7 +1544,7 @@ class ObjectMetadataFilterSet(NautobotFilterSet):
 #
 
 
-class NoteFilterSet(BaseFilterSet):
+class NoteFilterSet(BaseFilterSet, CreatedUpdatedModelFilterSetMixin):
     q = SearchFilter(
         filter_predicates={
             "user_name": "icontains",
@@ -1618,7 +1613,7 @@ class ObjectChangeFilterSet(BaseFilterSet):
 #
 
 
-class RelationshipFilterSet(BaseFilterSet):
+class RelationshipFilterSet(BaseFilterSet, CreatedUpdatedModelFilterSetMixin):
     q = SearchFilter(
         filter_predicates={
             "label": "icontains",
@@ -1678,11 +1673,7 @@ class RelationshipAssociationFilterSet(BaseFilterSet):
 #
 
 
-class SecretFilterSet(
-    BaseFilterSet,
-    CustomFieldModelFilterSetMixin,
-    CreatedUpdatedModelFilterSetMixin,
-):
+class SecretFilterSet(NautobotFilterSet):
     """Filterset for the Secret model."""
 
     q = SearchFilter(
@@ -1704,11 +1695,7 @@ class SecretFilterSet(
         fields = ("id", "name", "provider", "created", "last_updated", "tags")
 
 
-class SecretsGroupFilterSet(
-    BaseFilterSet,
-    CustomFieldModelFilterSetMixin,
-    CreatedUpdatedModelFilterSetMixin,
-):
+class SecretsGroupFilterSet(NautobotFilterSet):
     """Filterset for the SecretsGroup model."""
 
     q = SearchFilter(
@@ -1826,7 +1813,7 @@ class TeamFilterSet(ContactTeamFilterSet):
 #
 
 
-class WebhookFilterSet(BaseFilterSet):
+class WebhookFilterSet(BaseFilterSet, CreatedUpdatedModelFilterSetMixin):
     q = SearchFilter(
         filter_predicates={
             "name": "icontains",

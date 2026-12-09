@@ -39,7 +39,6 @@ from nautobot.dcim.models import (
     RearPort,
     RearPortTemplate,
 )
-from nautobot.extras.filter_mixins import CustomFieldModelFilterSetMixin, RelationshipModelFilterSetMixin
 
 
 class CableTerminationModelFilterSetMixin(django_filters.FilterSet):
@@ -75,7 +74,9 @@ class CableTerminationModelFilterSetMixin(django_filters.FilterSet):
         return queryset.filter(Q(cable_termination__isnull=True) | Q(cable_termination__cable__in=value))
 
 
-class DeviceComponentTemplateModelFilterSetMixin(NameSearchFilterSet, CustomFieldModelFilterSetMixin):
+class DeviceComponentTemplateModelFilterSetMixin(
+    NameSearchFilterSet,
+):
     device_type = NaturalKeyOrPKMultipleChoiceFilter(
         queryset=DeviceType.objects.all(),
         to_field_name="model",
@@ -103,7 +104,7 @@ class ModularDeviceComponentTemplateModelFilterSetMixin(DeviceComponentTemplateM
     )
 
 
-class DeviceComponentModelFilterSetMixin(CustomFieldModelFilterSetMixin):
+class DeviceComponentModelFilterSetMixin(django_filters.FilterSet):
     q = SearchFilter(
         filter_predicates={
             "name": "icontains",
@@ -124,7 +125,7 @@ class DeviceComponentModelFilterSetMixin(CustomFieldModelFilterSetMixin):
     )
 
 
-class ModularDeviceComponentModelFilterSetMixin(DeviceComponentModelFilterSetMixin, RelationshipModelFilterSetMixin):
+class ModularDeviceComponentModelFilterSetMixin(DeviceComponentModelFilterSetMixin):
     module = NaturalKeyOrPKMultipleChoiceFilter(
         queryset=Module.objects.all(),
         to_field_name="module_type__model",
