@@ -20,7 +20,6 @@ from django.shortcuts import get_object_or_404, redirect
 from django.utils.decorators import method_decorator
 from django.utils.http import parse_etags
 from django.views.decorators.gzip import gzip_page
-from django_redis import get_redis_connection
 from drf_spectacular.plumbing import get_relative_url, set_query_parameters
 from drf_spectacular.renderers import OpenApiJsonRenderer
 from drf_spectacular.utils import extend_schema
@@ -714,48 +713,60 @@ class NautobotSpectacularAPIView(SpectacularAPIView):
         # version specified as parameter to the view always takes precedence. after
         # that we try to source version through the schema view's own versioning_class.
         version = self.api_version or request.version or self._get_version_parameter(request)
-        # Read and write every key on the Redis primary. A replica can lag behind, and after an
-        # invalidation it could still return the entries that were just deleted.
-        try:
-            cache_options = {"client": get_redis_connection(write=True)}
-        except NotImplementedError:
-            # The cache backend is not django-redis.
-            cache_options = {}
 
-        # The generation is a random value that is part of every cache key below. An invalidation deletes
-        # all `openapi_schema_cache_*` keys, the generation key among them, and the next request creates
-        # a new generation. A request that was still generating the schema during the invalidation then
-        # stores its result under the old generation, where no later request looks. Its outdated schema
-        # cannot become the cached one.
+        # What is stored in the cache. Each entry is listed under the variable that holds its key:
         #
-        # This needs no lock:
-        # - `cache.add` is atomic (`SET NX` in Redis). If several requests find no generation at the
-        #   same time, one of them creates it and the others use that one.
-        # - A deleted generation is never used again, because a request never writes back a generation
+        # - `epoch_key` holds `epoch_id`: a random value that names the current epoch (see below for the
+        #   epoch definition).
+        # - `current_schema_id_key` holds `schema_id`: the id of the schema that is served now. Each
+        #   generated schema gets a new random id, so it can be associated with its content digests (JSON|YAML).
+        # - `schema_key` holds `schema`: the schema that has this id.
+        # - `digest_key` holds `digest`: the SHA-256 of that schema as it is rendered in one format, JSON
+        #   or YAML. The ETag is made from it.
+        #
+        # `key_prefix` is a join of the API and Nautobot versions, `REST_API_MAX_DEPTH`, and `epoch_id`, so a
+        # change in any of them selects a different cached schema.
+        #
+        # The schema and its digests are stored once and never overwritten, so a digest always belongs to
+        # the schema that has the same id.
+
+        # What is `epoch`: a time period between invalidations, identified by a unique `epoch_id`, which is
+        # part of every other cache key (a `key_prefix` component).
+        # Generating a schema takes seconds. If the cached schemas are invalidated while a request is
+        # generating one (e.g., due to a custom field/relationship change), the request's generated schema
+        # becomes outdated and, if cached, would keep being served to clients. Attaching schemas to their
+        # associated epochs solves this problem - an invalidation deletes every `openapi_schema_cache_*` key,
+        # including the `epoch_key`. The first request after that creates a new `epoch_id`, which is used for
+        # its schema cache entries. Requests that generated a schema during the invalidation complete with
+        # storing it under the keys of the old epoch, which will not be used to serve new requests and will
+        # auto-expire.
+        #
+        # Concurrency: no locking is needed, because:
+        # - `cache.add` is atomic (`SET NX` in Redis). If several requests find no epoch at the same
+        #   time, one of them starts it and the others use that one.
+        # - The id of an ended epoch is never used again, because a request never writes back an id
         #   that it read earlier.
-        # - Entries stored under a deleted generation are never read. They expire after seven days.
-        generation_key = "openapi_schema_cache_generation"
-        generation = cache.get(generation_key, **cache_options)
-        if generation is None:
+        # - Entries stored under an ended epoch are never read. They expire after seven days.
+        epoch_key = "openapi_schema_cache_epoch"
+        epoch_id = cache.get(epoch_key)
+        if epoch_id is None:
             candidate = uuid4().hex
-            if cache.add(generation_key, candidate, timeout=None, **cache_options):
-                generation = candidate
+            if cache.add(epoch_key, candidate, timeout=settings.PERSISTENT_CACHE_TIMEOUT):
+                epoch_id = candidate
             else:
-                # Another request created the generation first.
-                generation = cache.get(generation_key, **cache_options)
-                if generation is None:
-                    # An invalidation deleted that generation before this request could read it.
+                # Another request started the epoch first.
+                epoch_id = cache.get(epoch_key)
+                if epoch_id is None:
+                    # The id of that epoch is not there: an invalidation ended the epoch before this
+                    # request could read the id, or a Redis replica that answered does not have it yet.
                     # Generate the schema for this request only, without caching it and without an ETag.
                     return super()._get_schema_response(request)
 
         # Invalidate cache on a change in API version, a change in Nautobot version, or a change in REST_API_MAX_DEPTH
         max_depth = get_settings_or_config("REST_API_MAX_DEPTH", fallback=REST_API_MAX_DEPTH_DEFAULT)
-        cache_key = f"openapi_schema_cache_v2_{version}_{settings.VERSION}_{max_depth}_{generation}"
-        # Each generated schema is stored under a new random id, and this key holds the id of the current
-        # one. A stored schema and its digests are never overwritten, so a digest always belongs to the
-        # schema that is stored under the same id.
-        artifact_id_key = f"{cache_key}_artifact"
-        artifact_id = cache.get(artifact_id_key, **cache_options)
+        key_prefix = f"openapi_schema_cache_v2_{version}_{settings.VERSION}_{max_depth}_{epoch_id}"
+        current_schema_id_key = f"{key_prefix}_current_schema_id"
+        schema_id = cache.get(current_schema_id_key)
         renderer = request.accepted_renderer
         # `If-None-Match` is compared weakly: `W/"x"` and `"x"` are the same ETag.
         validators = {tag.removeprefix("W/") for tag in parse_etags(request.headers.get("If-None-Match", ""))}
@@ -765,24 +776,26 @@ class NautobotSpectacularAPIView(SpectacularAPIView):
         }
 
         schema = digest = None
-        if artifact_id is not None:
-            schema_key = f"{cache_key}_{artifact_id}"
-            digest = cache.get(f"{schema_key}_{renderer.format}_digest", **cache_options)
+        if schema_id is not None:
+            schema_key = f"{key_prefix}_{schema_id}"
+            digest_key = f"{schema_key}_{renderer.format}_digest"
+            digest = cache.get(digest_key)
             if digest is not None:
                 etag = f'"{digest}-{renderer.format}"'
                 # Return 304 only if the schema that this digest was computed from is still cached.
                 # `has_key` checks that without fetching the schema from Redis.
-                if (etag in validators or "*" in validators) and cache.has_key(schema_key, **cache_options):
+                if (etag in validators or "*" in validators) and cache.has_key(schema_key):
                     return HttpResponseNotModified(headers={**headers, "ETag": f"W/{etag}"})
-            schema = cache.get(schema_key, **cache_options)
+            schema = cache.get(schema_key)
 
         cache_values = {}
         if schema is None:
             generator = self.generator_class(urlconf=self.urlconf, api_version=version, patterns=self.patterns)
             schema = generator.get_schema(request=request, public=self.serve_public)
-            artifact_id = uuid4().hex
-            schema_key = f"{cache_key}_{artifact_id}"
-            cache_values = {artifact_id_key: artifact_id, schema_key: schema}
+            schema_id = uuid4().hex
+            schema_key = f"{key_prefix}_{schema_id}"
+            digest_key = f"{schema_key}_{renderer.format}_digest"
+            cache_values = {current_schema_id_key: schema_id, schema_key: schema}
             digest = None
 
         if digest is None:
@@ -791,8 +804,8 @@ class NautobotSpectacularAPIView(SpectacularAPIView):
             # and differ in the other. The ETag is weak (`W/`) because the response body is not always
             # these exact bytes: a client can ask for indented JSON, and the response can be compressed.
             digest = hashlib.sha256(renderer.render(schema)).hexdigest()
-            cache_values[f"{schema_key}_{renderer.format}_digest"] = digest
-            cache.set_many(cache_values, timeout=60 * 60 * 24 * 7, **cache_options)
+            cache_values[digest_key] = digest
+            cache.set_many(cache_values, timeout=60 * 60 * 24 * 7)
 
         etag = f'"{digest}-{renderer.format}"'
         headers["ETag"] = f"W/{etag}"

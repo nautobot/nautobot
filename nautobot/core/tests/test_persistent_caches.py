@@ -9,7 +9,6 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
 from django.test import override_settings
 from django.urls import reverse
-from django_redis import get_redis_connection
 from drf_spectacular.renderers import OpenApiJsonRenderer
 
 from nautobot.core.api.views import NautobotSpectacularAPIView
@@ -132,6 +131,12 @@ class PersistentCacheTest(TestCase):
 
     def _create_tenant_group_child(self):
         TenantGroup(name=self._next_name("Persistent Cache Child Group"), parent=self.tenant_group).validated_save()
+
+    def _read_openapi_schema_epoch_id(self):
+        """Request the OpenAPI schema, which starts an epoch if there is none, and return the id of that epoch."""
+        with patch.object(NautobotSpectacularAPIView.generator_class, "get_schema", return_value={}):
+            self._get_openapi_schema()
+        return cache.get("openapi_schema_cache_epoch")
 
     # The caches themselves
 
@@ -306,6 +311,13 @@ class PersistentCacheTest(TestCase):
                 "ttl": True,
             },
             {
+                "name": "OpenAPI schema cache epoch",
+                "keys": ["openapi_schema_cache_epoch"],
+                "read": self._read_openapi_schema_epoch_id,
+                "write": self._create_custom_field,
+                "ttl": True,
+            },
+            {
                 # Bounded by the default `CACHES` timeout instead, since it is a per-instance cache.
                 "name": "TreeModel.cacheable_descendants_pks()",
                 "keys": [
@@ -378,8 +390,7 @@ class PersistentCacheTest(TestCase):
         """
         A request with a matching ETag gets 304.
 
-        The view answers it from the small cache entries, without reading the schema, and it reads them from the
-        Redis primary.
+        The view answers it from the small cache entries, without reading the schema.
         """
         schema = {"info": {"title": "Original schema"}}
         get_schema.return_value = schema
@@ -398,9 +409,6 @@ class PersistentCacheTest(TestCase):
         ]
         self.assertTrue(schema_reads)
         self.assertNotIn(schema_key, [call.args[0] for call in schema_reads])
-        redis_primary = get_redis_connection(write=True)
-        for call in schema_reads:
-            self.assertIs(call.kwargs["client"], redis_primary)
         get_schema.assert_called_once()
 
     @patch.object(NautobotSpectacularAPIView.generator_class, "get_schema")
@@ -574,57 +582,57 @@ class PersistentCacheTest(TestCase):
         self.assertNotEqual(refreshed["ETag"], initial["ETag"])
 
     @patch.object(NautobotSpectacularAPIView.generator_class, "get_schema")
-    def test_openapi_request_that_loses_the_generation_race_uses_the_winning_generation(self, get_schema):
+    def test_openapi_request_that_loses_the_race_to_start_an_epoch_uses_the_winning_epoch(self, get_schema):
         """
-        Two requests can find no generation at the same time, and only one of them can create it.
+        Two requests can find no epoch at the same time, and only one of them can start it.
 
-        The request whose `cache.add` fails uses the generation that the other request created.
+        The request whose `cache.add` fails uses the epoch that the other request started.
         """
         get_schema.return_value = {"info": {"title": "Original schema"}}
-        generation_key = "openapi_schema_cache_generation"
+        epoch_key = "openapi_schema_cache_epoch"
         add_to_cache = cache.add
 
         def lose_the_race(key, value, **kwargs):
-            if key != generation_key:
+            if key != epoch_key:
                 return add_to_cache(key, value, **kwargs)
-            # Another request creates the generation after this request looked for it and before its `add`.
-            cache.set(generation_key, "generation of the other request", timeout=None)
+            # Another request starts the epoch after this request looked for it and before its `add`.
+            cache.set(epoch_key, "epoch id of the other request", timeout=None)
             return False
 
         with patch.object(cache, "add", side_effect=lose_the_race):
             initial = self._get_openapi_schema()
 
         self.assertEqual(initial.status_code, 200)
-        self.assertEqual(cache.get(generation_key), "generation of the other request")
-        # The schema was cached under that generation, so the next request is answered from it.
+        self.assertEqual(cache.get(epoch_key), "epoch id of the other request")
+        # The schema was cached under that epoch, so the next request is answered from it.
         revalidated = self._get_openapi_schema(if_none_match=initial["ETag"])
         self.assertEqual(revalidated.status_code, 304)
         get_schema.assert_called_once()
 
     @patch.object(NautobotSpectacularAPIView.generator_class, "get_schema")
-    def test_openapi_request_that_finds_the_winning_generation_invalidated_is_served_uncached(self, get_schema):
+    def test_openapi_request_that_finds_the_winning_epoch_ended_is_served_uncached(self, get_schema):
         """
-        A request whose `cache.add` fails can find that an invalidation has already deleted the new generation.
+        A request whose `cache.add` fails can find that an invalidation has already ended the new epoch.
 
         It then returns a schema without an ETag and caches nothing.
         """
         schema = {"info": {"title": "Original schema"}}
         get_schema.return_value = schema
-        generation_key = "openapi_schema_cache_generation"
+        epoch_key = "openapi_schema_cache_epoch"
         add_to_cache = cache.add
 
-        def lose_the_race_to_an_invalidated_generation(key, value, **kwargs):
-            # The `add` fails, and the generation is gone when this request reads it again.
-            return False if key == generation_key else add_to_cache(key, value, **kwargs)
+        def lose_the_race_to_an_ended_epoch(key, value, **kwargs):
+            # The `add` fails, and the id of the epoch is gone when this request reads it again.
+            return False if key == epoch_key else add_to_cache(key, value, **kwargs)
 
-        with patch.object(cache, "add", side_effect=lose_the_race_to_an_invalidated_generation):
+        with patch.object(cache, "add", side_effect=lose_the_race_to_an_ended_epoch):
             response = self._get_openapi_schema()
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), schema)
         self.assertFalse(response.has_header("ETag"))
         self.assertEqual(cache.keys("openapi_schema_cache_*"), [])
-        # The next request creates a generation and caches the schema as usual.
+        # The next request starts an epoch and caches the schema as usual.
         cached = self._get_openapi_schema()
         self.assertTrue(cached.has_header("ETag"))
         self.assertEqual(get_schema.call_count, 2)
