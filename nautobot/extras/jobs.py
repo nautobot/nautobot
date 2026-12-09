@@ -1139,6 +1139,7 @@ class ObjectVar(ScriptVariable):
                 "display_field": display_field,
                 "query_params": query_params,
                 "null_option": null_option,
+                "embedded_search": True,
             }
         )
 

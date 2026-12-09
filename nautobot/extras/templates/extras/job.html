@@ -14,7 +14,7 @@
                 <li class="breadcrumb-item">Submission and Scheduling</li>
             </ol>
         </div>
-        <form action="" method="post" enctype="multipart/form-data" class="h-100 vstack">
+        <form id="nb-job-form" action="" method="post" enctype="multipart/form-data" class="h-100 vstack">
             {% csrf_token %}
             <div class="row justify-content-center flex-fill">
                 <div class="col-xl-8 col-lg-10">
@@ -126,6 +126,7 @@
             </div>
         </form>
     </div>
+    {% include 'inc/embedded_action_modal.html' with form_id="nb-job-form" %}
 {% endblock %}
 {% block javascript %}
     {{ block.super }}
