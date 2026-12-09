@@ -5,7 +5,7 @@
 -->
 # Closes #<ISSUE NUMBER GOES HERE>
 
-# Attestation
+# Who: Attestation
 <!--
     Check one box. If you check the third, name the files or functions underneath it.
 -->
@@ -13,14 +13,14 @@
 - [ ] AI-assisted, and I can explain every line of this diff.
 - [ ] AI-assisted, and I cannot explain all of it. The parts I am unsure of:
 
-# The Change
+# Why: Impact
 <!--
-    A few sentences on what this pull request changes, the way you would answer a developer who asked "what's this PR?" in passing. Use Nautobot terms: filterset, filter form, job. Leave the method, function, and file names for Technical Details.
+    What is different for a Nautobot user or developer once this merges? This is often covered in detail in the original issue, but provide a brief human reable summary here. For a bug fix, say what they saw before and what they see now.
 -->
 
-# Impact
+# What: The Change
 <!--
-    What is different for a Nautobot user or developer once this merges? For a bug fix, say what they saw before and what they see now.
+    A sentence or short paragraph on what this pull request changes, the way you would answer a developer who asked "what's this PR?" in passing. Use Nautobot terms: filterset, filter form, job. Leave the method, function, and file names for Technical Details.
 -->
 
 # Manual Testing
@@ -43,7 +43,7 @@
 -->
 
 <details>
-<summary>Technical Details</summary>
+<summary>How: Technical Details</summary>
 
 <!--
     Models, methods, fields, migrations, settings, and files you changed, and how they fit together. Use ## subheadings for a large feature. Generated summaries are fine here.
