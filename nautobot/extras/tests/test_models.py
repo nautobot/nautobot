@@ -4494,6 +4494,19 @@ class SecretTest(ModelTestCases.BaseModelTestCase):
             os.remove(path)
             os.rmdir(os.path.dirname(path))
 
+    def test_text_file_templated_path_traversal_rejected(self):
+        """A templated path that renders with `..` from the object's attributes is rejected."""
+        for name in ["..", "../etc", "nyc/../.."]:
+            with self.subTest(name=name):
+                self.location.name = name
+                with self.assertRaises(SecretParametersError) as handler:
+                    self.text_file_secret_templated.get_value(obj=self.location)
+                self.assertEqual(
+                    str(handler.exception),
+                    f'SecretParametersError: Secret "{self.text_file_secret_templated}" '
+                    '(provider "TextFileSecretsProvider"): Illegal character sequence in path',
+                )
+
     def test_unknown_provider(self):
         """An unknown/unsupported provider raises an exception."""
         self.environment_secret.provider = "it-is-a-mystery"
