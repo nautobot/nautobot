@@ -10,7 +10,7 @@ model:
 """
 
 import re
-from urllib.parse import parse_qsl, urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from playwright.sync_api import expect, TimeoutError as PlaywrightTimeoutError
 
@@ -93,7 +93,7 @@ class ListPage(BasePage):
 
         `navigate()` and `_edit_selected` build their URLs and selectors from this path.
         """
-        return self.LIST_PATH.partition("?")[0]
+        return urlsplit(self.LIST_PATH).path
 
     def navigate(self, **params):
         """Go to the list view.
@@ -101,7 +101,7 @@ class ListPage(BasePage):
         Add the query *params* to the query string of `LIST_PATH`, if it has one. For example, pass a
         filter that limits the list to the records that the test created.
         """
-        query = {**dict(parse_qsl(self.LIST_PATH.partition("?")[2])), **params}
+        query = {**dict(parse_qsl(urlsplit(self.LIST_PATH).query)), **params}
         self._goto(f"{self._list_url_path}?{urlencode(query)}" if query else self._list_url_path)
 
     def click_add(self):
