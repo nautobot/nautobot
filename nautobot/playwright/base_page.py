@@ -209,16 +209,9 @@ class BasePage:
 
     def close_modal(self, closer, modal):
         """Click the *closer* selector and wait until the Bootstrap modal that matches *modal* has finished hiding."""
-        # A modal that is still hiding keeps its backdrop and blocks a second modal from opening. The hidden.bs.modal
-        # listener is added before the click, so the listener cannot miss the event.
-        dialog = self.page.locator(modal)
-        dialog.evaluate(
-            "(element) => { element.removeAttribute('data-nb-hidden');"
-            " element.addEventListener('hidden.bs.modal', () => { element.setAttribute('data-nb-hidden', 'true'); },"
-            " { once: true }); }"
-        )
+        # Bootstrap ignores a request to open the modal again until its hide transition sets `display: none`.
         self.page.locator(closer).click()
-        expect(dialog).to_have_attribute("data-nb-hidden", "true")
+        expect(self.page.locator(modal)).to_be_hidden()
 
     # -------------------------------------------------------------------------
     # Theme modal
