@@ -45,7 +45,10 @@ class ApiDocsPage(BasePage):
         operation.get_by_role("button", name="Execute").click()
 
     def expect_response_status(self, tag, operation_id, status):
-        """Assert (auto-retrying) that the response to the request sent from the endpoint block has status *status*."""
+        """Assert that the response to the request sent from the endpoint block has status *status*.
+
+        Playwright retries the check until the status cell contains *status* or `_RESPONSE_TIMEOUT` ends.
+        """
         expect(self.operation(tag, operation_id).locator(self._RESPONSE_STATUS)).to_have_text(
             status, timeout=self._RESPONSE_TIMEOUT
         )
