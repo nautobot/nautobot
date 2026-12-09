@@ -10,7 +10,7 @@ model:
 """
 
 import re
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode, urlsplit
 import warnings
 
 from playwright.sync_api import expect
@@ -22,7 +22,7 @@ from nautobot.playwright.bulk_edit_page import BulkEditPage
 class ListPage(BasePage):
     """Shared list-view behavior."""
 
-    LIST_PATH = ""  # REQUIRED in subclass, e.g. "/dcim/locations/"
+    LIST_PATH = ""  # REQUIRED in subclass, e.g. "/dcim/locations/". It may end in a query, e.g. "?display=list".
 
     # Rendered by the add_button tag on every list view that has an add URL.
     _ADD_BUTTON = "#add-button"
@@ -86,9 +86,22 @@ class ListPage(BasePage):
     # Navigation and table reads
     # -------------------------------------------------------------------------
 
+    @property
+    def _list_url_path(self):
+        """Return `LIST_PATH` without its query string.
+
+        `navigate()` and `_edit_selected` build their URLs and selectors from this path.
+        """
+        return urlsplit(self.LIST_PATH).path
+
     def navigate(self, **params):
-        """Go to the list view, optionally with given query *params*, e.g. for pinning it to test-owned records."""
-        self._goto(f"{self.LIST_PATH}?{urlencode(params)}" if params else self.LIST_PATH)
+        """Go to the list view.
+
+        Add the query *params* to the query string of `LIST_PATH`, if it has one. For example, pass a
+        filter that limits the list to the records that the test created.
+        """
+        query = {**dict(parse_qsl(urlsplit(self.LIST_PATH).query)), **params}
+        self._goto(f"{self._list_url_path}?{urlencode(query)}" if query else self._list_url_path)
 
     def click_add(self):
         """Click Add and wait for the add form to load."""
@@ -192,7 +205,7 @@ class ListPage(BasePage):
     @property
     def _edit_selected(self):
         """Selector for Edit Selected. The formaction includes the active filter, and it has no name."""
-        return f"button[formaction^='{self.LIST_PATH}edit/']:not([name])"
+        return f"button[formaction^='{self._list_url_path}edit/']:not([name])"
 
     @property
     def _delete_selected(self):
