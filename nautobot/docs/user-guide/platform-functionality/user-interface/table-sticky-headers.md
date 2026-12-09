@@ -10,6 +10,6 @@ Choosing which columns a list view shows is covered in [Configurable Table Colum
 
 ## Browser Support
 
-Table sticky headers rely on a CSS feature that is currently available only in Chromium-based browsers, such as Chrome and Edge. Firefox and Safari do not support it yet.
+Table sticky headers rely on a CSS feature that is currently available only in Chromium-based browsers, such as Chrome and Edge, from version 156 onwards. Firefox and Safari do not support it yet.
 
 In browsers not supporting table sticky headers, list views behave exactly as they did before: the headers scroll with the table.

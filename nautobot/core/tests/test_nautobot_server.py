@@ -1,6 +1,6 @@
 """Tests for the 'nautobot-server' CLI command."""
 
-# ruff: noqa: S603,S607
+# ruff: file-ignore[subprocess-without-shell-equals-true,start-process-with-partial-path]
 #       Ruff doesn't like subprocess, and especially our calling "nautobot-server" instead of "/path/to/nautobot-server"
 #       We might consider calling nautobot.core.cli.main() directly instead of using subprocess, but then
 #       we should watch for leakage of information and settings when calling nautobot from nautobot.

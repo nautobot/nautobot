@@ -574,6 +574,7 @@ nav:
       - Platform Functionality:
           - Approval Workflows: "user-guide/platform-functionality/approval-workflow.md"
           - Change Logging: "user-guide/platform-functionality/change-logging.md"
+          - Change Log and Job Result Archiving: "user-guide/platform-functionality/log-archival.md"
           - Computed Fields: "user-guide/platform-functionality/computedfield.md"
           - Custom Fields: "user-guide/platform-functionality/customfield.md"
           - Custom Links: "user-guide/platform-functionality/customlink.md"
@@ -773,6 +774,7 @@ nav:
           - Release Checklist: "development/core/release-checklist.md"
   - Release Notes:
       - "release-notes/index.md"
+      - Version 3.4: "release-notes/version-3.4.md"
       - Version 3.3: "release-notes/version-3.3.md"
       - Version 3.2: "release-notes/version-3.2.md"
       - Version 3.1: "release-notes/version-3.1.md"

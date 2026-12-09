@@ -36,8 +36,11 @@ from nautobot.dcim.models import (
 )
 from nautobot.dcim.tests import test_views
 from nautobot.extras.api.serializers import (
+    ArchivedJobResultSerializer,
+    ArchivedObjectChangeSerializer,
     ConfigContextSerializer,
     JobResultSerializer,
+    ObjectChangeSerializer,
     RelationshipAssociationSerializer,
     SavedViewSerializer,
 )
@@ -1080,6 +1083,61 @@ class ArchivedJobResultTest(APIViewTestCases.GetObjectViewTestCase, APIViewTestC
 
 class ArchivedObjectChangeTest(APIViewTestCases.GetObjectViewTestCase, APIViewTestCases.ListObjectsViewTestCase):
     model = ArchivedObjectChange
+
+
+class ArchivedAliasFieldTest(APITestCase):
+    def test_archived_object_change_exposes_every_object_change_field_name(self):
+        self.assertEqual(set(ObjectChangeSerializer().fields) - set(ArchivedObjectChangeSerializer().fields), set())
+
+    def test_archived_object_change_aliases_the_demoted_user_identifier(self):
+        archived_object_change = ArchivedObjectChange.objects.create(
+            id=uuid.uuid4(),
+            time=now(),
+            user_id=uuid.uuid4(),
+            user_name="archived-user",
+            request_id=uuid.uuid4(),
+            action=ObjectChangeActionChoices.ACTION_UPDATE,
+            changed_object_type_id=ContentType.objects.get_for_model(Location).pk,
+            changed_object_id=uuid.uuid4(),
+            change_context=ObjectChangeEventContextChoices.CONTEXT_ORM,
+            object_repr="an archived location",
+            object_data={},
+            object_data_v2={},
+        )
+        self.add_permissions("extras.view_archivedobjectchange")
+        url = reverse("extras-api:archivedobjectchange-detail", kwargs={"pk": archived_object_change.pk})
+
+        response = self.client.get(url, **self.header)
+
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual(response.data["user"], {"id": str(archived_object_change.user_id)})
+        self.assertEqual(response.data["user_id"], str(archived_object_change.user_id))
+
+    def test_archived_job_result_exposes_every_job_result_field_name_apart_from_files(self):
+        self.assertEqual(set(JobResultSerializer().fields) - set(ArchivedJobResultSerializer().fields), {"files"})
+
+    def test_archived_job_result_aliases_the_demoted_identifiers(self):
+        archived_job_result = ArchivedJobResult.objects.create(
+            id=uuid.uuid4(),
+            job_model_id=uuid.uuid4(),
+            name="an archived job result",
+            date_created=now(),
+            user_id=uuid.uuid4(),
+            user_name="archived-user",
+            status=JobResultStatusChoices.STATUS_SUCCESS,
+        )
+        self.add_permissions("extras.view_archivedjobresult")
+        url = reverse("extras-api:archivedjobresult-detail", kwargs={"pk": archived_job_result.pk})
+
+        response = self.client.get(url, **self.header)
+
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual(response.data["job_model"], {"id": str(archived_job_result.job_model_id)})
+        self.assertEqual(response.data["job_model_id"], str(archived_job_result.job_model_id))
+        self.assertEqual(response.data["user"], {"id": str(archived_job_result.user_id)})
+        self.assertEqual(response.data["user_id"], str(archived_job_result.user_id))
+        self.assertIsNone(response.data["scheduled_job"])
+        self.assertIsNone(response.data["canceled_by"])
 
 
 #
@@ -6314,7 +6372,7 @@ class SecretTest(APIViewTestCases.APIViewTestCase):
             test_secret = Secret.objects.create(
                 name="secret-check-test-not-accessible",
                 provider="text-file",
-                parameters={"path": "/tmp/does-not-matter"},  # noqa: S108  # hardcoded-temp-file -- false positive
+                parameters={"path": "/tmp/does-not-matter"},  # ruff: ignore[hardcoded-temp-file]  # false positive
             )
             response = self.client.get(reverse("extras-api:secret-check", kwargs={"pk": test_secret.pk}), **self.header)
             self.assertHttpStatus(response, status.HTTP_403_FORBIDDEN)
@@ -6339,7 +6397,7 @@ class SecretTest(APIViewTestCases.APIViewTestCase):
             test_secret = Secret.objects.create(
                 name="secret-check-test-failed",
                 provider="text-file",
-                parameters={"path": "/tmp/does-not-exist"},  # noqa: S108  # hardcoded-temp-file -- false positive
+                parameters={"path": "/tmp/does-not-exist"},  # ruff: ignore[hardcoded-temp-file]  # false positive
             )
             response = self.client.get(reverse("extras-api:secret-check", kwargs={"pk": test_secret.pk}), **self.header)
             self.assertHttpStatus(response, status.HTTP_200_OK)

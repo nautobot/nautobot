@@ -14,6 +14,12 @@ Saving an object without changing any of its field values no longer creates a ch
 
 `Webhook.check_for_conflicts()`, `JobHook.check_for_conflicts()`, and `SeleniumTestCase.assertNoAccessibilityViolations()` have been removed, and static files under `drf_spectacular_sidecar/` are no longer available. Models can opt out of the import and export Jobs by setting `is_importable_model` or `is_exportable_model` to `False`.
 
+#### Configure `REST_API_MAX_DEPTH` If Needed
+
+You may wish to audit your logs of existing REST API `GET` requests to see what values of the `depth` query parameter are being used, as the default maximum value of this parameter has been decreased ([see below](#rest-api-maximum-depth-default)).
+
+If the new default maximum of 5 is too restrictive for your clients' usage, you can configure [`REST_API_MAX_DEPTH`](../user-guide/administration/configuration/settings.md#rest_api_max_depth) to a higher value. Conversely, you may wish to configure a lower maximum value to limit clients' abilities to perform highly expensive REST queries.
+
 ## Release Overview
 
 ### Added
@@ -39,7 +45,7 @@ Continous UI improvements include:
 
 #### Change Log and Job Result Archiving
 
-The new "Archive Old Records" system Job finds change records and Job results that are older than a given number of days. It moves them, together with the Job results' log and console entries, out of the main tables and into separate archive tables, which are designed so they can later be moved to a separate database. Archiving keeps the main tables small and fast while preserving the full history for audits. Archived records have their own views, APIs, and permissions.
+The new "Archive Old Records" system Job finds change records and Job results that are older than a given number of days. It moves them, together with the Job results' log and console entries, out of the main tables and into separate archive tables, which are designed so they can later be moved to a separate database. [Archiving](../user-guide/platform-functionality/log-archival.md) keeps the main tables small and fast while preserving the full history for audits. Archived records have their own views, APIs, and permissions.
 
 #### REST API Rate Limiting
 
@@ -68,12 +74,78 @@ A save that changes none of an object's field values no longer creates a change 
 
 The IP address and interface of an existing IP Address Assignment can no longer be changed, including through the REST API. Delete the assignment and create a new one instead.
 
+#### REST API Maximum `depth` Default
+
+The default maximum value of a REST API `GET` query `depth` parameter has been decreased from 10 to 5, as higher values tend to be extremely expensive to evaluate and are rarely used in practice. If your deployment needs a higher maximum (up to the previous limit of 10) or a lower maximum (to limit the usage of highly expensive REST queries, down to a minimum of 0), an administrator can configure the new [`REST_API_MAX_DEPTH`](../user-guide/administration/configuration/settings.md#rest_api_max_depth) as needed.
+
 ### Dependencies
 
 As in every Nautobot minor release, 3.3.0 includes updates to many of Nautobot's dependencies. These updates should generally be transparent to end users, but Apps relying on these dependencies may in turn require minor updates for compatibility.
 
 <!-- pyml disable-num-lines 2 blanks-around-headers -->
 <!-- towncrier release notes start -->
+
+## v3.3.0 (2027-12-07)
+
+No significant changes.
+
+## v3.3.0b2 (2026-12-04)
+
+### Added in v3.3.0b2
+
+- [#9674](https://github.com/nautobot/nautobot/issues/9674) - Added support for `REST_API_MAX_DEPTH` enforcement via `nautobot_config.py` or admin configuration.
+- [#9861](https://github.com/nautobot/nautobot/issues/9861) - Added `BasePage.open_modal()` and the `wait_for_job_result` fixture to `nautobot.playwright`.
+- [#9876](https://github.com/nautobot/nautobot/issues/9876) - Added `RATE_LIMITING_REST_ROW_COST` setting.
+
+### Changed in v3.3.0b2
+
+- [#9674](https://github.com/nautobot/nautobot/issues/9674) - Changed the default maximum `depth` query parameter value permitted in REST API `GET` requests from 10 to 5. The new `REST_API_MAX_DEPTH` configuration parameter can be set to permit a higher value (up to a maximum of 10) if desired.
+- [#9863](https://github.com/nautobot/nautobot/issues/9863) - Changed the "Logs Cleanup" system Job to require permission to delete Job log entries and Job console entries when deleting Job results.
+- [#9863](https://github.com/nautobot/nautobot/issues/9863) - Changed the "Archive Old Records" and "Logs Cleanup" system Jobs to skip, and report, records referenced through a foreign key that has no reverse relation (a `related_name` ending in `+`), or through a cascade that refers back to a model already in the cascade.
+- [#9876](https://github.com/nautobot/nautobot/issues/9876) - Refined REST rate-limiting cost-estimation algorithm to better handle the `limit` query parameter.
+- [#9903](https://github.com/nautobot/nautobot/issues/9903) - Updated REST API serialization for ArchivedObjectChange and ArchivedJobResult to be more similar to the ObjectChange and JobResult serialization.
+- [#9913](https://github.com/nautobot/nautobot/issues/9913) - Added a database index on `ArchivedJobResult.date_done`.
+- [#9913](https://github.com/nautobot/nautobot/issues/9913) - Added a database index on `ArchivedJobResult.user_name`.
+- [#9913](https://github.com/nautobot/nautobot/issues/9913) - Added a database index on `ArchivedJobLogEntry.created`.
+- [#9913](https://github.com/nautobot/nautobot/issues/9913) - Added a database index on `ArchivedJobConsoleEntry.timestamp`.
+- [#9913](https://github.com/nautobot/nautobot/issues/9913) - Added a database index on `JobConsoleEntry.timestamp`.
+
+### Removed in v3.3.0b2
+
+- [#9876](https://github.com/nautobot/nautobot/issues/9876) - Removed `RATE_LIMITING_REST_PAGINATION_COST` setting.
+
+### Fixed in v3.3.0b2
+
+- [#9639](https://github.com/nautobot/nautobot/issues/9639) - Fixed the "Logs Cleanup" system Job failing with a foreign key violation when a record deleted along with a Job result or change log had many-to-many relationships.
+- [#9639](https://github.com/nautobot/nautobot/issues/9639) - Fixed the "Logs Cleanup" system Job deleting, or failing to delete, Job results and change logs whose deletion is blocked by a `PROTECT`, `RESTRICT` or `DO_NOTHING` relationship; these records are now skipped and reported.
+- [#9861](https://github.com/nautobot/nautobot/issues/9861) - Fixed `BasePage.open_theme_modal()` returning before the theme modal finished opening, so a Cancel click straight after it could leave the modal open.
+- [#9863](https://github.com/nautobot/nautobot/issues/9863) - Fixed the "Archive Old Records" system Job deleting log entries without archiving them, or failing part way through, when a log entry of an archived Job result was referenced by another record.
+- [#9863](https://github.com/nautobot/nautobot/issues/9863) - Fixed the "Archive Old Records" system Job archiving records whose deletion would also delete, or be blocked by, records several relationships away.
+- [#9863](https://github.com/nautobot/nautobot/issues/9863) - Fixed the "Archive Old Records" system Job skipping records that are only referenced through `SET_NULL`, `SET_DEFAULT` or many-to-many relationships.
+- [#9863](https://github.com/nautobot/nautobot/issues/9863) - Fixed the "Archive Old Records" and "Logs Cleanup" system Jobs deleting records that the user running the Job is not permitted to delete, such as Job log entries or records deleted by a cascade; the records whose deletion would delete them are now skipped and reported.
+- [#9863](https://github.com/nautobot/nautobot/issues/9863) - Fixed the "Archive Old Records" system Job ignoring object permission constraints on adding archived records; records whose archived copy the user is not permitted to add now stay live and are reported.
+- [#9864](https://github.com/nautobot/nautobot/issues/9864) - Fixed Celery beat ignoring the first `ScheduledJob` created on a fresh install until beat restarts; `NautobotDatabaseScheduler.schedule_changed()` now treats the appearance of the `ScheduledJobs` tracking row as a schedule change.
+- [#9869](https://github.com/nautobot/nautobot/issues/9869) - Fixed the search box of a multi-select form field growing wider than the field, which hid the end of a long search term as it was typed.
+- [#9875](https://github.com/nautobot/nautobot/issues/9875) - Fixed the Jobs list page loading slowly or failing with a 502 error when the database holds many Job Results.
+- [#9898](https://github.com/nautobot/nautobot/issues/9898) - Fixed REST write requests and fractional custom costs not being charged to the token's budget in `enforce` rate limiting mode.
+- [#9898](https://github.com/nautobot/nautobot/issues/9898) - Fixed GraphQL API requests being charged to the REST rate limiting budget as write requests.
+- [#9898](https://github.com/nautobot/nautobot/issues/9898) - Fixed an invalid or failing custom complexity cost function breaking or bypassing rate limiting; Nautobot now logs an error and uses a cost of 0.
+- [#9908](https://github.com/nautobot/nautobot/issues/9908) - Fixed the Location filter on the Prefix list view only offering Locations whose Location Type permits VLANs rather than Prefixes.
+
+### Documentation in v3.3.0b2
+
+- [#9861](https://github.com/nautobot/nautobot/issues/9861) - Added a "Writing Playwright Tests" developer guide that covers page objects, test data, assertions and waits for core and App tests.
+- [#9898](https://github.com/nautobot/nautobot/issues/9898) - Overhauled the Rate Limiting documentation.
+- [#9899](https://github.com/nautobot/nautobot/issues/9899) - Built out Archived Logs documentation.
+- [#9910](https://github.com/nautobot/nautobot/issues/9910) - Documented the minimum browser version required for table sticky headers.
+- [#9912](https://github.com/nautobot/nautobot/issues/9912) - Add cross link to archive logging documentation in release notes.
+
+### Housekeeping in v3.3.0b2
+
+- [#9883](https://github.com/nautobot/nautobot/issues/9883) - Enabled Ruff preview rules `noqa-comments`, `rule-codes-in-selectors`, and `rule-codes-in-suppression-comments` and addressed all issues flagged by these rules.
+- [#9883](https://github.com/nautobot/nautobot/issues/9883) - Disabled for all test files the Ruff rules `hardcoded-password-func-arg`, `hardcoded-password-string`, and `suspicious-non-cryptographic-random-usage`.
+- [#9883](https://github.com/nautobot/nautobot/issues/9883) - Enabled Ruff rule group `B` and addressed all issues flagged by that group of rules.
+- [#9906](https://github.com/nautobot/nautobot/issues/9906) - Added explicit permissions to the `ci_integration` and `ci_pullrequest` GitHub actions.
 
 ## v3.3.0b1 (2026-11-20)
 

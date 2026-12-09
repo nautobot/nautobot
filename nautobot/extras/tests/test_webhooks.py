@@ -43,7 +43,7 @@ class WebhookTest(APITestCase):
         # verification (the default), so the worker takes the requests.Session.send path that these tests mock.
         # No actual network traffic occurs because Session.send is patched.
         MOCK_URL = "https://8.8.8.8/"
-        MOCK_SECRET = "LOOKATMEIMASECRETSTRING"  # noqa: S105  # hardcoded-password-string -- OK as this is test code
+        MOCK_SECRET = "LOOKATMEIMASECRETSTRING"
 
         webhooks = (
             Webhook.objects.create(

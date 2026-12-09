@@ -21,8 +21,8 @@ class IPAMConfig(NautobotConfig):
         from graphene_django.converter import convert_django_field, convert_field_to_string
 
         from nautobot.ipam.fields import VarbinaryIPField
-        import nautobot.ipam.jobs
-        import nautobot.ipam.signals  # noqa: F401  # unused-import -- but this import installs the signals
+        import nautobot.ipam.jobs  # ruff: ignore[unused-import]  # this import registers the jobs
+        import nautobot.ipam.signals  # ruff: ignore[unused-import]  # this import registers the signal handlers
 
         # Register VarbinaryIPField to be converted to a string type
         convert_django_field.register(VarbinaryIPField)(convert_field_to_string)
