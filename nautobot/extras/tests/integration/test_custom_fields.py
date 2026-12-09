@@ -445,7 +445,7 @@ class CustomFieldTestCase:
 
     @pytest.mark.behavioral
     def test_toggle_back_preserves_validation_values(self, auth_page, base_url, api, create_object):
-        """Validation rules typed in, hidden by switching to integer, and shown again by switching back to text are still saved."""
+        """A minimum, maximum and regex typed in are still saved after a switch to integer, which hides the regex, and back to text."""
         label = unique_name()
         form = start_device_custom_field(auth_page, base_url, create_object, label, "text")
         form.fill_validation(minimum=1, maximum=22, regex="^keep_me$")

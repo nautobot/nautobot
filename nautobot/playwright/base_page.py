@@ -280,7 +280,7 @@ class BasePage:
         expect(self.panel(title).get_by_role("cell", name=text, exact=True)).to_be_visible()
 
     def expect_no_panel_cell(self, title, text):
-        """Assert (auto-retrying) that the panel titled *title* exists and has no table cell whose text is exactly *text*."""
+        """Assert (auto-retrying) that the panel titled *title* exists and has no table cell whose text is exactly *text*, also while the panel is collapsed."""
         panel = self.panel(title)
         expect(panel).to_have_count(1)
-        expect(panel.get_by_role("cell", name=text, exact=True)).to_have_count(0)
+        expect(panel.get_by_role("cell", name=text, exact=True, include_hidden=True)).to_have_count(0)
