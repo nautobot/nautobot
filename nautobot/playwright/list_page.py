@@ -96,7 +96,11 @@ class ListPage(BasePage):
         return self.LIST_PATH.partition("?")[0]
 
     def navigate(self, **params):
-        """Go to the list view, adding query *params* to any query that `LIST_PATH` has, e.g. to pin it to test-owned records."""
+        """Go to the list view.
+
+        Add the query *params* to the query string of `LIST_PATH`, if it has one. For example, pass a
+        filter that limits the list to the records that the test created.
+        """
         query = {**dict(parse_qsl(self.LIST_PATH.partition("?")[2])), **params}
         self._goto(f"{self._list_url_path}?{urlencode(query)}" if query else self._list_url_path)
 
