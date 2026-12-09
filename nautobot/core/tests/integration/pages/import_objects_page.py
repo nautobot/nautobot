@@ -103,7 +103,7 @@ class ImportObjectsPage(BasePage):
         return self.page.locator(modal)
 
     def expect_no_element_with_class(self, name, class_name):
-        """Assert (auto-retrying) that the field *name*'s row and choices modal hold no element with the class *class_name*.
+        """Assert (auto-retrying) that the field *name*'s row and choices modal contain no element with the class *class_name*.
 
         Proves that text containing `class="<class_name>"` was inserted as text, not parsed as HTML.
         """
