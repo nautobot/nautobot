@@ -26,6 +26,8 @@ A page object extends one of the base classes in `nautobot.playwright`:
 | `ObjectFormPage` (`nautobot.playwright.object_form_page`) | an add or edit form: text fields, related-object pickers, submit and field errors | `ADD_PATH` |
 | `BasePage` (`nautobot.playwright.base_page`) | any other page | nothing |
 
+A create form's "Add a new" and "Search" buttons next to a related-object field open one shared modal. `ObjectFormPage.embedded_modal()` returns it as an `EmbeddedModal` (`nautobot.playwright.embedded_modal`), which fills, picks, creates and searches inside the modal.
+
 Before you write a page object method, check whether a base class already has it. Before you write a fixture, run `poetry run pytest --fixtures <path to tests/integration>` to list the fixtures that already exist.
 
 A page object for a list view needs only its path. The methods for rows, columns and the filter drawer are inherited from `ListPage`:
@@ -126,6 +128,8 @@ These apply to more than one page. The base classes have a method for each one, 
 |---|---|
 | Select2 options for location and parent pickers show the full ancestry path, so an exact match on the name fails. On other pickers a loose match can pick a different option whose text contains the name. | `pick_filter_value(field, value, exact=False)` for location and parent fields, and the default `exact=True` for the others |
 | Each list view has a Select2 search box in the page for every filter field, so an unscoped search box selector will pick the wrong one. | `select2_filter_search()` and `select2_filter_pick()` |
+| A form in a modal can have Select2 fields with the same names as the form behind it, so a field selector that is not scoped to the modal finds the field behind it. | `select2_filter_pick(field, ..., within=modal)`, or `EmbeddedModal.pick()` for the embedded create and search modal |
+| Bootstrap ignores a request to close a modal while the modal is still opening. A modal that is still hiding keeps its backdrop, which covers the page. | `open_modal(opener, modal)` and `close_modal(closer, modal)` |
 | Messages that appear after an action are displayed as an alert or as a toast, and a toast hides itself after a delay. | `expect_flash_message(text)`, called immediately after the action |
 | Checkboxes you check on one page of a list are lost when you open another page, because htmx replaces the entire table. A bulk action then covers only the rows checked on the open page. | `select_all_matching(expected)`. It confirms that the list shows "Select all _expected_ … matching query", then checks that checkbox to select every matching record on all pages. |
 | The "Edit Selected" bulk edit button is hard to find with a selector. Its URL changes when a filter is active, so an exact match fails, and the "Edit All" button submits to the same URL, so a loose match finds both buttons. | `click_edit_selected()` |

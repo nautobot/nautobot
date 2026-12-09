@@ -108,12 +108,14 @@ class BasePage:
     # Select2 fields
     # -------------------------------------------------------------------------
 
-    def select2_filter_search(self, field_name, search=""):
+    def select2_filter_search(self, field_name, search="", within=None):
         """Click the Select2 field named *field_name* and type *search* into its search box.
 
-        The dropdown stays open, so the caller can then assert on its options or click one of them.
+        The dropdown stays open, so the caller can then assert on its options or click one of them. Pass *within* to
+        find the field only inside that locator, for a modal form whose field names are also on the page behind it.
         """
-        self.page.locator(f"select[name='{field_name}'] + span.select2-container").first.click()
+        root = within or self.page
+        root.locator(f"select[name='{field_name}'] + span.select2-container").first.click()
         # Scope to the open dropdown: list views keep every filter field's Select2 search
         # input in the DOM simultaneously, so an unscoped .first picks the wrong field.
         search_input = self.page.locator(".select2-container--open .select2-search__field").first
@@ -128,7 +130,7 @@ class BasePage:
         """Assert (auto-retrying) that the open dropdown shows "No results found"."""
         expect(self.page.locator(self._OPEN_DROPDOWN_MESSAGE)).to_have_text("No results found")
 
-    def select2_filter_pick(self, field_name, search="", pick_text=None, exact=True):
+    def select2_filter_pick(self, field_name, search="", pick_text=None, exact=True, within=None):
         """Type-and-pick in an API-backed Select2 field, addressed by field *name*.
 
         Filter fields and create/edit form fields use the `nautobot-select2-api` pattern.
@@ -144,8 +146,10 @@ class BasePage:
             exact (bool): Exact text match for *pick_text*. Pass False for fields whose
                 options render an ancestry path (e.g. locations: "Parent → Child"), where
                 an exact match on the bare name would never hit.
+            within (Locator): Find the field only inside this locator, e.g. a modal. The open
+                dropdown is searched on the whole page, because only one is open at a time.
         """
-        self.select2_filter_search(field_name, search)
+        self.select2_filter_search(field_name, search, within=within)
         if pick_text is not None:
             # Wait for the target text itself, not just any option: AJAX-backed results
             # flicker (Searching → empty → populated) and a generic wait can resolve
@@ -202,6 +206,19 @@ class BasePage:
         self.page.locator(opener).click()
         expect(dialog).to_have_attribute("data-nb-shown", "true")
 
+    def close_modal(self, closer, modal):
+        """Click the *closer* selector and wait until the Bootstrap modal that matches *modal* has finished hiding."""
+        # A modal that is still hiding keeps its backdrop and blocks a second modal from opening. The hidden.bs.modal
+        # listener is added before the click, so the listener cannot miss the event.
+        dialog = self.page.locator(modal)
+        dialog.evaluate(
+            "(element) => { element.removeAttribute('data-nb-hidden');"
+            " element.addEventListener('hidden.bs.modal', () => { element.setAttribute('data-nb-hidden', 'true'); },"
+            " { once: true }); }"
+        )
+        self.page.locator(closer).click()
+        expect(dialog).to_have_attribute("data-nb-hidden", "true")
+
     # -------------------------------------------------------------------------
     # Theme modal
     # -------------------------------------------------------------------------
@@ -215,8 +232,8 @@ class BasePage:
         self.open_modal(self._THEME_MODAL_BUTTON, self._THEME_MODAL)
 
     def cancel_theme_modal(self):
-        """Click the theme modal's Cancel button."""
-        self.theme_modal().locator(self._THEME_MODAL_CANCEL).click()
+        """Click the theme modal's Cancel button and wait until the modal has finished hiding."""
+        self.close_modal(f"{self._THEME_MODAL} {self._THEME_MODAL_CANCEL}", self._THEME_MODAL)
 
     def expect_theme_modal_open(self):
         """Assert (auto-retrying) that the page has one theme modal and it is open, with a backdrop."""
