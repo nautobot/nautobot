@@ -24,7 +24,8 @@ LAYOUT = {
     },
 }
 
-# What the limited-permission user may view: one item each in Organization and Circuits, nothing in Power.
+# The object types that the limited-permission user may view. The user can view one item in Organization and
+# one item in Circuits, and no item in Power.
 LIMITED_OBJECT_TYPES = ("dcim.location", "circuits.circuit")
 
 
