@@ -6,7 +6,7 @@ from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.http import urlencode
@@ -73,7 +73,7 @@ from nautobot.extras.models import (
     Team,
 )
 from nautobot.ipam.constants import BGP_ASN_MAX, BGP_ASN_MIN
-from nautobot.ipam.models import IPAddress, IPAddressToInterface, VLAN, VLANLocationAssignment, VRF
+from nautobot.ipam.models import IPAddress, VLAN, VLANLocationAssignment, VRF
 from nautobot.tenancy.forms import TenancyFilterForm, TenancyForm
 from nautobot.tenancy.models import Tenant, TenantGroup
 from nautobot.virtualization.models import Cluster, ClusterGroup, VirtualMachine
@@ -2238,6 +2238,12 @@ class PlatformFilterForm(NautobotFilterForm):
 class DeviceForm(
     UnassignedPrimaryIPFormMixin, LocatableModelFormMixin, NautobotModelForm, TenancyForm, LocalContextModelForm
 ):
+    class PrimaryIPChoiceField(forms.ModelChoiceField):
+        def label_from_instance(self, obj):
+            if obj.relevant_interfaces:
+                return f"{obj.address} ({obj.relevant_interfaces[0]})"
+            return f"{obj.address} (NAT)"
+
     rack_group = DynamicModelChoiceField(
         queryset=RackGroup.objects.all(),
         required=False,
@@ -2280,6 +2286,18 @@ class DeviceForm(
         queryset=Platform.objects.all(),
         required=False,
         query_params={"manufacturer": ["$manufacturer", "null"]},
+    )
+    primary_ip4 = PrimaryIPChoiceField(
+        queryset=None,  # overridden in __init__, below
+        label="Primary IPv4 Address",
+        widget=StaticSelect2(),
+        required=False,
+    )
+    primary_ip6 = PrimaryIPChoiceField(
+        queryset=None,  # overridden in __init__, below
+        label="Primary IPv6 Address",
+        widget=StaticSelect2(),
+        required=False,
     )
     secrets_group = DynamicModelChoiceField(queryset=SecretsGroup.objects.all(), required=False)
     cluster_group = DynamicModelChoiceField(
@@ -2352,52 +2370,25 @@ class DeviceForm(
         }
         widgets = {
             "face": StaticSelect2(),
-            "primary_ip4": StaticSelect2(),
-            "primary_ip6": StaticSelect2(),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
         if self.instance.present_in_database:
-            # Gather PKs of all interfaces belonging to this Device or a peer VirtualChassis member
-            interface_ids = self.instance.all_interfaces.values_list("pk", flat=True)
+            # Gather queryset of all interfaces belonging to this Device or a peer VirtualChassis member
+            all_interfaces = self.instance.all_interfaces
 
-            # Load the interface IP assignments once, with their interfaces and NAT IPs, for both IP versions
-            interface_ip_assignments = list(
-                IPAddressToInterface.objects.filter(interface__in=interface_ids)
-                .select_related("ip_address", "interface")
-                .prefetch_related("ip_address__nat_outside_list")
-            )
-
-            # Compile list of choices for primary IPv4 and IPv6 addresses
+            # Compile queryset of choices for primary IPv4 and IPv6 addresses
             for ip_version in [4, 6]:
-                ip_choices = [(None, "—")]
+                ip_queryset = (
+                    IPAddress.objects.filter(ip_version=ip_version)
+                    .filter(Q(interfaces__in=all_interfaces) | Q(nat_inside__interfaces__in=all_interfaces))
+                    .distinct()
+                    .prefetch_related(Prefetch("interfaces", queryset=all_interfaces, to_attr="relevant_interfaces"))
+                )
 
-                # Collect interface IPs
-                if interface_ip_assignments:
-                    ip_list = [
-                        (
-                            assignment.ip_address.id,
-                            f"{assignment.ip_address.address} ({assignment.interface})",
-                        )
-                        for assignment in interface_ip_assignments
-                        if assignment.ip_address.ip_version == ip_version
-                    ]
-                    ip_choices.append(("Interface IPs", ip_list))
-
-                    # Collect NAT IPs
-                    nat_ips = []
-                    for ip_assignment in interface_ip_assignments:
-                        nat_ips.extend(
-                            [
-                                (ip.id, f"{ip.address} (NAT)")
-                                for ip in ip_assignment.ip_address.nat_outside_list.all()
-                                if ip.ip_version == ip_version
-                            ]
-                        )
-                    ip_choices.append(("NAT IPs", nat_ips))
-                self.fields[f"primary_ip{ip_version}"].choices = ip_choices
+                self.fields[f"primary_ip{ip_version}"].queryset = ip_queryset
 
             # If editing an existing device, exclude it from the list of occupied rack units. This ensures that a device
             # can be flipped from one face to another.
@@ -2419,9 +2410,9 @@ class DeviceForm(
 
         else:
             # An object that doesn't exist yet can't have any IPs assigned to it
-            self.fields["primary_ip4"].choices = []
+            self.fields["primary_ip4"].queryset = IPAddress.objects.none()
             self.fields["primary_ip4"].widget.attrs["readonly"] = True
-            self.fields["primary_ip6"].choices = []
+            self.fields["primary_ip6"].queryset = IPAddress.objects.none()
             self.fields["primary_ip6"].widget.attrs["readonly"] = True
 
         # Rack position
