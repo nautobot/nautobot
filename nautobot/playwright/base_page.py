@@ -31,6 +31,9 @@ class BasePage:
     _HEADER = "#header"
     # The one modal every page includes; the favorite form is loaded into it over HTMX.
     _GENERIC_MODAL = "#nautobot-generic-modal"
+    # The open Select2 dropdown. Select2 adds the select2-container--open class to both the widget
+    # and its dropdown, so this selector matches only the dropdown.
+    _OPEN_DROPDOWN = ".select2-container--open .select2-dropdown"
     # Options and the "No results found" message in the open Select2 dropdown. The message
     # `li` also has the option class, so count options by their text.
     _OPEN_DROPDOWN_OPTIONS = ".select2-container--open .select2-results__option:not([role='group'])"

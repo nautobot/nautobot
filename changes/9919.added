@@ -1,0 +1,1 @@
+Added an `_OPEN_DROPDOWN` selector for the open Select2 dropdown to the Playwright `BasePage`.

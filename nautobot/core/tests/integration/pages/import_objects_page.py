@@ -29,9 +29,6 @@ class ImportObjectsPage(BasePage):
     # inside the selection, and clearing an option also opens the dropdown.
     _CONTENT_TYPE_FIELD = "content_type"
     _CONTENT_TYPE_CLEAR = "#select2-id_content_type-container .select2-selection__clear"
-    # Select2 adds the select2-container--open class to both the widget and its dropdown,
-    # so this selector matches only the dropdown.
-    _OPEN_DROPDOWN = ".select2-container--open .select2-dropdown"
     # The script hides the table when no content type is selected, but leaves the old rows in the tbody.
     _FIELDS_TABLE = "#csv-fields-table"
     _FIELD_ROWS = "#csv-fields-tbody > tr"
@@ -59,7 +56,7 @@ class ImportObjectsPage(BasePage):
     def open_full_form(self):
         """From a list view, open the import modal, follow its link to the full-page form, and wait for the field table."""
         self.open_import_modal()
-        self._click_and_wait_for_navigation(self._FULL_FORM_LINK)
+        self._click_and_wait_for_navigation(f"{self._GENERIC_MODAL} {self._FULL_FORM_LINK}")
         expect(self.page.locator(self._FIELDS_TABLE)).to_be_visible()
 
     # -------------------------------------------------------------------------
@@ -105,6 +102,14 @@ class ImportObjectsPage(BasePage):
         self.open_modal(self._CHOICES_BUTTON.format(name=name), modal)
         return self.page.locator(modal)
 
-    def expect_no_element_with_class(self, class_name):
-        """Assert (auto-retrying) that no element on the page has the class *class_name*, so text with that class was not parsed as HTML."""
-        expect(self.page.locator(f".{class_name}")).to_have_count(0)
+    def expect_no_element_with_class(self, name, class_name):
+        """Assert (auto-retrying) that the field *name*'s row and choices modal hold no element with the class *class_name*.
+
+        Proves that text containing `class="<class_name>"` was inserted as text, not parsed as HTML.
+        """
+        row = self.field_row(name)
+        modal = self.page.locator(self._CHOICES_MODAL.format(name=name))
+        # A count of 0 also passes for a row or modal that is not there, so check that each one is there first.
+        for container in (row, modal):
+            expect(container).to_have_count(1)
+            expect(container.locator(f".{class_name}")).to_have_count(0)
