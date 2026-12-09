@@ -27,9 +27,9 @@ class BulkEditPage(BasePage):
         """IDs of the objects the bulk edit form will submit, read from its hidden pk inputs. Reads once, with no retry."""
         return [pk.get_attribute("value") for pk in self.page.locator(self._BULK_EDIT_PKS).all()]
 
-    def set_null(self, name):
-        """Check the Set null box of the bulk edit form's field *name*."""
-        self.page.locator(f"#id_{name}_nullify").check()
+    def set_null(self, field_name):
+        """Check the Set null box of the bulk edit form's field *field_name*."""
+        self.page.locator(f"#id_{field_name}_nullify").check()
 
     def apply_bulk_edit(self) -> str:
         """Submit the form and return the job result ID as soon as the browser starts loading the job result page."""
