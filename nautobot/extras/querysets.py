@@ -255,8 +255,8 @@ class JobQuerySet(RestrictedQuerySet):
     def get_for_class_path(self, class_path):
         try:
             module_name, job_class_name = class_path.rsplit(".", 1)
-        except ValueError:  # not a class_path perhaps?
-            raise self.model.DoesNotExist()
+        except ValueError as err:  # not a class_path perhaps?
+            raise self.model.DoesNotExist() from err
         return self.get(
             module_name=module_name,
             job_class_name=job_class_name,

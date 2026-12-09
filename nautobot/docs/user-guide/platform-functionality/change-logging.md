@@ -20,6 +20,9 @@ When a request is made, a UUID is generated and attached to any change records r
 
 Change records are exposed in the API via the read-only endpoint `/api/extras/object-changes/`. They may also be exported via the web UI in CSV format.
 
++++ 3.3.0
+    The "Archive Old Records" system Job copies change records older than a given age into a separate archive table and deletes the originals. The archived records stay readable through their own views and REST API endpoints. See [Change Log and Job Result Archiving](log-archival.md). An object's Change Log tab lists live change records only, so an archived record appears in the Archived Change Log and no longer on the object.
+
 Change records can also be accessed via the read-only GraphQL endpoint `/api/graphql/`. An example query to fetch change logs by action:
 
 ```graphql

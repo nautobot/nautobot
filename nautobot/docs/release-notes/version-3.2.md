@@ -289,6 +289,48 @@ As usual for Nautobot minor-version releases, 3.2.0 includes updates to many of 
 <!-- pyml disable-num-lines 2 blanks-around-headers -->
 <!-- towncrier release notes start -->
 
+## v3.2.11 (2026-12-02)
+
+### Security in v3.2.11
+
+- [#9880](https://github.com/nautobot/nautobot/issues/9880) - Updated dependency `netutils` to `>=1.19.3,<2` to mitigate GHSA-pmc7-66pj-9r9q.
+- [#9882](https://github.com/nautobot/nautobot/issues/9882) - Updated development NPM dependency `cross-spawn` to `7.1.2` to mitigate Windows-specific vulnerability CVE-2026-137199.
+- [#9885](https://github.com/nautobot/nautobot/issues/9885) - Updated development NPM dependency `terser` to `5.51.4` to mitigate CVE-2026-140012.
+- [#9888](https://github.com/nautobot/nautobot/issues/9888) - Updated dependency `social-auth-core` to `>=7.3.0,<7.4` to mitigate many security vulnerabilities.
+- [#9888](https://github.com/nautobot/nautobot/issues/9888) - Updated dependency `social-auth-app-django` to `>=8.2.0,<8.3`.
+- [#9894](https://github.com/nautobot/nautobot/issues/9894) - Updated dependency `django` to `>=5.2.20,<5.3` to mitigate multiple vulnerabilities.
+
+### Changed in v3.2.11
+
+- [#9888](https://github.com/nautobot/nautobot/issues/9888) - As a consequence of the update to `social-auth-core` 7.x, IdP-initiated SAML logins are now disabled by default. Administrators who wish to allow this feature must now explicitly set `SOCIAL_AUTH_SAML_ALLOW_IDP_INITIATED = True` in their `nautobot_config.py`.
+- [#9890](https://github.com/nautobot/nautobot/issues/9890) - Updated marketplace manifest with upcoming 3.3 Release Cycle new apps: Lifecycle Planner, Custom Dashboards, Automated Topology, SSoT Enterprise, Agentic Governance, NautobotAI
+
+### Fixed in v3.2.11
+
+- [#9862](https://github.com/nautobot/nautobot/issues/9862) - Fixed bulk delete, bulk rename and bulk disconnect failing to apply when the selection included an object that the user does not have permission to delete or change.
+- [#9865](https://github.com/nautobot/nautobot/issues/9865) - Fixed missing sidebar and tree icons caused by invalid CSS in the built stylesheet.
+- [#9866](https://github.com/nautobot/nautobot/issues/9866) - Fixed the Device and Virtual Machine edit and detail pages running extra database queries for every interface IP assignment when building the primary IP choices.
+- [#9893](https://github.com/nautobot/nautobot/issues/9893) - Fixed an `AttributeError` when rendering an object list view filtered by a multi-value filter, such as `/extras/object-changes/?time__lte=...`, whose filter form field accepts only a single value.
+
+### Dependencies in v3.2.11
+
+- [#9871](https://github.com/nautobot/nautobot/issues/9871) - Updated NPM dependency `bootstrap` to `^5.3.9`.
+- [#9871](https://github.com/nautobot/nautobot/issues/9871) - Updated NPM dependency `graphql-ws` to `^6.4.3`.
+- [#9872](https://github.com/nautobot/nautobot/issues/9872) - Updated dependency `pyyaml` to `>=6.0.4,<6.1`.
+- [#9872](https://github.com/nautobot/nautobot/issues/9872) - Updated dependency `nh3` to `>=0.3.8,<0.4`.
+- [#9872](https://github.com/nautobot/nautobot/issues/9872) - Updated dependency `regex` to `>=2026.11.30`.
+
+### Housekeeping in v3.2.11
+
+- [#9838](https://github.com/nautobot/nautobot/issues/9838) - Enhanced the `prepare_release` GitHub workflow to allow explicitly providing a previous tag to compare against.
+- [#9838](https://github.com/nautobot/nautobot/issues/9838) - Fixed the `prepare_release` GitHub workflow not bumping the version when creating a prerelease. It still skips bumping the version **if** the version is a non-"0" prerelease number **and** a corresponding GitHub release tag doesn't already exist.
+- [#9859](https://github.com/nautobot/nautobot/issues/9859) - Updated the `pypa/gh-action-pypi-publish` action used in publishing releases to PyPI to v1.14.3.
+- [#9871](https://github.com/nautobot/nautobot/issues/9871) - Updated NPM development dependency `postcss` to `^8.5.34`.
+- [#9871](https://github.com/nautobot/nautobot/issues/9871) - Updated NPM development dependency `postcss-loader` to `^8.2.2`.
+- [#9872](https://github.com/nautobot/nautobot/issues/9872) - Updated development dependency `faker` to `^40.63.0`.
+- [#9872](https://github.com/nautobot/nautobot/issues/9872) - Updated development dependency `mkdocstrings-python` to `~2.0.11`.
+- [#9872](https://github.com/nautobot/nautobot/issues/9872) - Updated development dependency `pymarkdownlnt` to `~0.9.42`.
+
 ## v3.2.10 (2026-11-23)
 
 ### Security in v3.2.10

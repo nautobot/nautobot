@@ -505,7 +505,7 @@ class BaseManyToManyQuerySetMixin:
         super().__init_subclass__(**kwargs)
         combined_field_map = {}
         for base in reversed(cls.__mro__):
-            if hasattr(base, "FIELD_MAP") and isinstance(getattr(base, "FIELD_MAP"), dict):
+            if hasattr(base, "FIELD_MAP") and isinstance(base.FIELD_MAP, dict):
                 combined_field_map.update(base.FIELD_MAP)
         cls.FIELD_MAP = combined_field_map
 

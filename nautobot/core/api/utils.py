@@ -267,7 +267,7 @@ def nested_serializers_for_models(models, prefix=""):
 
 def is_api_request(request):
     """
-    Return True of the request is being made via the REST API.
+    Return True if the request is being made via the REST API.
     """
     api_path = reverse("api-root")
     return request.path_info.startswith(api_path)

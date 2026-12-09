@@ -1079,8 +1079,8 @@ class BaseInterface(RelationshipModel):
             try:
                 status_as_dict = InterfaceStatusChoices.as_dict()
                 status = query.get(name=status_as_dict.get(InterfaceStatusChoices.STATUS_ACTIVE))
-            except Status.DoesNotExist:
-                raise ValidationError({"status": "Default status 'active' does not exist"})
+            except Status.DoesNotExist as err:
+                raise ValidationError({"status": "Default status 'active' does not exist"}) from err
             self.status = status
 
         # Only "tagged" interfaces may have tagged VLANs assigned. ("tagged all" implies all VLANs are assigned.)

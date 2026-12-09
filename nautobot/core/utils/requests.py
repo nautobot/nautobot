@@ -145,8 +145,8 @@ def ensure_content_type_and_field_name_in_query_params(query_params):
         model = model_contenttype.model_class()
         if model is None:
             raise ValidationError(f"model for content_type: <{model_contenttype}> not found", code=500)
-    except ContentType.DoesNotExist:
-        raise ValidationError("content_type not found", code=404)
+    except ContentType.DoesNotExist as err:
+        raise ValidationError("content_type not found", code=404) from err
     field_name = query_params.get("field_name")
 
     return field_name, model
@@ -226,6 +226,36 @@ def resolve_filter_params(query_params, non_filter_params, filterset, get_saved_
     if get_saved_view_filter_params is None:
         return filter_params
     return get_saved_view_filter_params()
+
+
+def convert_dict_to_querydict(data):
+    """
+    Convert a dictionary of single values and/or lists of values into an immutable `QueryDict`.
+
+    This is the inverse of `normalize_querydict` and `convert_querydict_to_dict`. Use it when binding a Django form
+    to data from one of those dicts, such as list view `filter_params`. A form bound to a plain dict passes a list
+    value directly to a single-value field such as `DateTimeField`, which fails to clean it. With a `QueryDict`,
+    single-value widgets call `.get()` (last value) and multi-value widgets call `.getlist()` (all values), as they
+    would for request data.
+
+    Args:
+        data (dict): Dictionary to convert, with each value either a single value or a list of values.
+
+    Returns:
+        (QueryDict): Immutable QueryDict containing the same keys and values.
+
+    Examples:
+        >>> convert_dict_to_querydict({"foo": "1", "bar": ["2", "3"]})
+        >>> <QueryDict: {'foo': ['1'], 'bar': ['2', '3']}>
+    """
+    querydict = QueryDict(mutable=True)
+    for key, value in (data or {}).items():
+        if isinstance(value, (list, tuple)):
+            querydict.setlist(key, list(value))
+        else:
+            querydict[key] = value
+    querydict._mutable = False
+    return querydict
 
 
 def normalize_querydict(querydict, form_class=None, filterset=None):

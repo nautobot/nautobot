@@ -83,14 +83,16 @@ For the exhaustive list of exposed metrics, visit the `/metrics` endpoint on you
 
 +++ 3.3.0
 
-When Nautobot [rate-limiting](../configuration/rate-limiting.md) features are enabled, these metrics will be tracked.
+When Nautobot [rate limiting](../configuration/rate-limiting.md) is enabled, Nautobot records these metrics.
 
 | Name                                          | Description                                                               | Type      |
 |-----------------------------------------------|---------------------------------------------------------------------------|-----------|
-| `nautobot_rate_limiting_rest_complexity_cost`       | Cumulative complexity cost charged for rate limiting                      | Counter   |
-| `nautobot_rate_limiting_rest_backend_errors`  | Budget charge attempts that could not be completed against the Redis backend (incl. exception type label) | Counter |
+| `nautobot_rate_limiting_rest_complexity_cost`       | Sum of the cost estimates of all REST API requests. This includes requests in `report` mode, requests without a token, and denied requests, so it can be higher than the cost actually charged to budgets. | Counter   |
+| `nautobot_rate_limiting_rest_backend_errors`  | Budget charges that failed because of an error from Redis. Has an `exception_type` label with the exception class name. | Counter |
 
-Each metric is labeled by hashing the user's provided token. When a token cannot be found `Anonymous` is used as a label.
+Both metrics have a `hashed_token` label, which is the first 16 characters of the SHA-256 hash of the request's `Authorization` header. Requests without an `Authorization` header use the label `Anonymous`.
+
+See [Using Prometheus Metrics](../configuration/rate-limiting.md#using-prometheus-metrics) for how these metrics support rate limiting outside Nautobot and adding more servers.
 
 ## Request Performance Measurements
 

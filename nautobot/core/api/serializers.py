@@ -959,11 +959,11 @@ class WritableNestedSerializer(BaseModelSerializer):
             # PK is an int for this model. This is usually the Group or Content-Type model
             try:
                 pk = int(data)
-            except (TypeError, ValueError):
+            except (TypeError, ValueError) as err:
                 raise ValidationError(
                     "Related objects must be referenced by ID or by dictionary of attributes. Received an "
                     f"unrecognized value: {data}"
-                )
+                ) from err
 
         else:
             # We assume a type of UUIDField for all other models
@@ -972,16 +972,16 @@ class WritableNestedSerializer(BaseModelSerializer):
             try:
                 # Ensure the pk is a valid UUID
                 pk = uuid.UUID(str(data))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError) as err:
                 raise ValidationError(
                     "Related objects must be referenced by ID or by dictionary of attributes. Received an "
                     f"unrecognized value: {data}"
-                )
+                ) from err
 
         try:
             return queryset.get(pk=pk)
-        except ObjectDoesNotExist:
-            raise ValidationError(f"Related object not found using the provided ID: {pk}")
+        except ObjectDoesNotExist as err:
+            raise ValidationError(f"Related object not found using the provided ID: {pk}") from err
 
 
 class PolymorphicProxySerializer(_PolymorphicProxySerializer):
@@ -1146,7 +1146,7 @@ class RelationshipModelSerializerMixin(ValidatedModelSerializer):
                 add_objects = []
                 remove_assocs = []
 
-                for obj, assoc in zip(existing_objects, existing_associations):
+                for obj, assoc in zip(existing_objects, existing_associations, strict=True):
                     if obj not in expected_objects:
                         remove_assocs.append(assoc)
                 for obj in expected_objects:

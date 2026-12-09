@@ -60,7 +60,7 @@ class FilterTestCases:
             values_with_count = queryset.values(field_name).annotate(count=Count(field_name)).order_by("count")
             for value in values_with_count:
                 # randomly break out of loop after 2 values have been selected
-                if len(test_values) > 1 and random.choice([True, False]):  # noqa: S311  # suspicious-non-cryptographic-random-usage
+                if len(test_values) > 1 and random.choice([True, False]):  # ruff: ignore[suspicious-non-cryptographic-random-usage]
                     break
                 if value[field_name] and value["count"] < qs_count:
                     qs_count -= value["count"]
@@ -282,7 +282,9 @@ class FilterTestCases:
                     contact_status, _ = Status.objects.get_or_create(name="Active")
                     contact_status.content_types.add(ContentType.objects.get_for_model(ContactAssociation))
 
-                for contact, team, instance in zip(Contact.objects.all()[:3], Team.objects.all()[:3], self.queryset):
+                for contact, team, instance in zip(
+                    Contact.objects.all()[:3], Team.objects.all()[:3], self.queryset, strict=False
+                ):
                     ContactAssociation.objects.create(
                         contact=contact,
                         associated_object=instance,
@@ -432,7 +434,7 @@ class FilterTestCases:
             original_value = getattr(obj, obj_field_name)
             # Create random lowercase string to use for icontains lookup
             max_length = obj_field.max_length or CHARFIELD_MAX_LENGTH
-            randomized_attr_value = "".join(random.choices(string.ascii_lowercase, k=max_length))  # noqa: S311 # pseudo-random generator
+            randomized_attr_value = "".join(random.choices(string.ascii_lowercase, k=max_length))  # ruff: ignore[suspicious-non-cryptographic-random-usage] # pseudo-random generator
             try:
                 setattr(obj, obj_field_name, randomized_attr_value)
                 obj.save()
