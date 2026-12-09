@@ -112,7 +112,8 @@ class BasePage:
         """Click the Select2 field named *field_name* and type *search* into its search box.
 
         The dropdown stays open, so the caller can then assert on its options or click one of them. Pass *within* to
-        find the field only inside that locator, for a modal form whose field names are also on the page behind it.
+        find the field only inside that locator. Use it for a form in a modal when the page behind the modal has
+        fields with the same names.
         """
         root = within or self.page
         root.locator(f"select[name='{field_name}'] + span.select2-container").first.click()

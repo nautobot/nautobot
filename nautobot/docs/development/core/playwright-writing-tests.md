@@ -26,7 +26,7 @@ A page object extends one of the base classes in `nautobot.playwright`:
 | `ObjectFormPage` (`nautobot.playwright.object_form_page`) | an add or edit form: text fields, related-object pickers, submit and field errors | `ADD_PATH` |
 | `BasePage` (`nautobot.playwright.base_page`) | any other page | nothing |
 
-A create form's "Add a new" and "Search" buttons next to a related-object field open one shared modal. `ObjectFormPage.embedded_modal()` returns it as an `EmbeddedModal` (`nautobot.playwright.embedded_modal`), which fills, picks, creates and searches inside the modal.
+A create form's "Add a new" and "Search" buttons next to a related-object field open one shared modal. `ObjectFormPage.embedded_modal()` returns it as an `EmbeddedModal` (`nautobot.playwright.embedded_modal`), which has methods to fill in fields, pick options in Select2 fields, create an object, and search for objects inside the modal.
 
 Before you write a page object method, check whether a base class already has it. Before you write a fixture, run `poetry run pytest --fixtures <path to tests/integration>` to list the fixtures that already exist.
 

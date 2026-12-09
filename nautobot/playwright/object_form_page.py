@@ -59,7 +59,7 @@ class ObjectFormPage(BasePage):
         self.select2_filter_pick(field_name, search=search or record["display"], pick_text=record["display"])
 
     def embedded_modal(self):
-        """Return the modal that the form's "Add a new" and "Search" buttons open next to a related-object field."""
+        """Return the `EmbeddedModal` that opens when the user clicks "Add a new" or "Search" next to a related field."""
         return EmbeddedModal(self)
 
     def submit(self):
