@@ -89,7 +89,10 @@ class ListPage(BasePage):
 
     @property
     def _list_url_path(self):
-        """`LIST_PATH` without its query, for the URLs and selectors built from it."""
+        """Return `LIST_PATH` without its query string.
+
+        `navigate()` and `_edit_selected` build their URLs and selectors from this path.
+        """
         return self.LIST_PATH.partition("?")[0]
 
     def navigate(self, **params):
