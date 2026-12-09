@@ -96,7 +96,7 @@ class BasePage:
         """Type *value* into the text input or textarea named *field_name*."""
         self.page.locator(self._TEXT_FIELD.format(field_name=field_name)).fill(value)
 
-    def _wait_for_job_result_redirect(self, button) -> str:
+    def wait_for_job_result_redirect(self, button) -> str:
         """Wait until the browser starts loading a job result page after the caller clicks *button*, and return the job result's ID."""
         try:
             self.page.wait_for_url(self._JOB_RESULT_URL, wait_until="commit")

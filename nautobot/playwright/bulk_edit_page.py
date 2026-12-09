@@ -34,4 +34,4 @@ class BulkEditPage(BasePage):
     def apply_bulk_edit(self) -> str:
         """Submit the form and return the job result ID as soon as the browser starts loading the job result page."""
         self.page.locator(self._BULK_EDIT_APPLY).click()
-        return self._wait_for_job_result_redirect("Apply")
+        return self.wait_for_job_result_redirect("Apply")

@@ -26,4 +26,4 @@ class BulkDeletePage(BasePage):
     def confirm_bulk_delete(self) -> str:
         """Confirm the deletion and return the job result ID as soon as the browser starts loading the job result page."""
         self.page.locator(self._BULK_DELETE_CONFIRM).click()
-        return self._wait_for_job_result_redirect("Confirm")
+        return self.wait_for_job_result_redirect("Confirm")
