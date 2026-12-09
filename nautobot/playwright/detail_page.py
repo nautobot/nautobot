@@ -88,6 +88,20 @@ class DetailPage(BasePage):
         expect(pane).not_to_contain_text(text)
 
     # -------------------------------------------------------------------------
+    # Panels inside a tab
+    # -------------------------------------------------------------------------
+
+    def _tab_panel(self, tab_id, title):
+        """Return the locator for the panels titled *title* inside the tab *tab_id*."""
+        return self.panel(title, within=self._tab_pane(tab_id))
+
+    def expect_tab_panel_to_contain(self, tab_id, title, text):
+        """Assert (auto-retrying) that tab *tab_id* has exactly one visible panel titled *title* and that the panel contains *text*."""
+        panel = self._tab_panel(tab_id, title)
+        expect(panel).to_be_visible()
+        expect(panel).to_contain_text(text)
+
+    # -------------------------------------------------------------------------
     # Relationships panel
     # -------------------------------------------------------------------------
 
@@ -99,7 +113,7 @@ class DetailPage(BasePage):
         Every relationship on the object is a row in the same panel, so the panel's
         presence alone does not show that one association is in it.
         """
-        panel = self.panel(self._RELATIONSHIPS_PANEL, within=self._tab_pane(tab_id))
+        panel = self._tab_panel(tab_id, self._RELATIONSHIPS_PANEL)
         return panel.locator("tr").filter(has_text=side_label).filter(has_text=peer_name)
 
     def expect_relationship_peer(self, tab_id, side_label, peer_name):

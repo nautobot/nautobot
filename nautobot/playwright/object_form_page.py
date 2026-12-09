@@ -11,6 +11,7 @@ import re
 from playwright.sync_api import expect
 
 from nautobot.playwright.base_page import BasePage
+from nautobot.playwright.embedded_modal import EmbeddedModal
 
 
 class ObjectFormPage(BasePage):
@@ -56,6 +57,10 @@ class ObjectFormPage(BasePage):
         Pass *search* when the API search does not match the `display` text.
         """
         self.select2_filter_pick(field_name, search=search or record["display"], pick_text=record["display"])
+
+    def embedded_modal(self):
+        """Return the `EmbeddedModal` that opens when the user clicks "Add a new" or "Search" next to a related field."""
+        return EmbeddedModal(self)
 
     def submit(self):
         """Click Create or Update and wait for the next page to load.
