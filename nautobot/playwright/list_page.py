@@ -10,7 +10,7 @@ model:
 """
 
 import re
-from urllib.parse import urlencode
+from urllib.parse import parse_qsl, urlencode
 
 from playwright.sync_api import expect, TimeoutError as PlaywrightTimeoutError
 
@@ -20,7 +20,7 @@ from nautobot.playwright.base_page import BasePage
 class ListPage(BasePage):
     """Shared list-view behavior."""
 
-    LIST_PATH = ""  # REQUIRED in subclass, e.g. "/dcim/locations/"
+    LIST_PATH = ""  # REQUIRED in subclass, e.g. "/dcim/locations/". It may end in a query, e.g. "?display=list".
 
     # Rendered by the add_button tag on every list view that has an add URL.
     _ADD_BUTTON = "#add-button"
@@ -87,9 +87,15 @@ class ListPage(BasePage):
     # Navigation and table reads
     # -------------------------------------------------------------------------
 
+    @property
+    def _list_url_path(self):
+        """`LIST_PATH` without its query, for the URLs and selectors built from it."""
+        return self.LIST_PATH.partition("?")[0]
+
     def navigate(self, **params):
-        """Go to the list view, optionally with given query *params*, e.g. for pinning it to test-owned records."""
-        self._goto(f"{self.LIST_PATH}?{urlencode(params)}" if params else self.LIST_PATH)
+        """Go to the list view, adding query *params* to any query that `LIST_PATH` has, e.g. to pin it to test-owned records."""
+        query = {**dict(parse_qsl(self.LIST_PATH.partition("?")[2])), **params}
+        self._goto(f"{self._list_url_path}?{urlencode(query)}" if query else self._list_url_path)
 
     def click_add(self):
         """Click Add and wait for the add form to load."""
@@ -193,7 +199,7 @@ class ListPage(BasePage):
     @property
     def _edit_selected(self):
         """Selector for Edit Selected. The formaction includes the active filter, and it has no name."""
-        return f"button[formaction^='{self.LIST_PATH}edit/']:not([name])"
+        return f"button[formaction^='{self._list_url_path}edit/']:not([name])"
 
     def select_row(self, name):
         """Check the pk checkbox of the data row whose link text is exactly *name*."""
