@@ -3,6 +3,7 @@ import uuid
 
 from constance.test import override_config
 from django.db import connection
+from django.db.models import Q
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 
@@ -296,20 +297,23 @@ class DeviceTestCase(FormTestCases.BaseFormTestCase):
             query_counts.append(len(queries))
         self.assertEqual(query_counts[0], query_counts[1])
 
-    def test_primary_ip_choices(self):
+    def test_primary_ip_queryset(self):
         device = self._device_with_interface_ips("Device with IPs", 2)
         form = DeviceForm(instance=device)
-        ipv4_choices = form.fields["primary_ip4"].choices
-        self.assertEqual(ipv4_choices[0], (None, "—"))
-        self.assertEqual(ipv4_choices[1][0], "Interface IPs")
-        self.assertCountEqual([label for _, label in ipv4_choices[1][1]], ["10.0.0.1/16 (eth1)", "10.0.0.2/16 (eth2)"])
-        self.assertEqual(ipv4_choices[2][0], "NAT IPs")
-        self.assertCountEqual([label for _, label in ipv4_choices[2][1]], ["10.0.1.1/16 (NAT)", "10.0.1.2/16 (NAT)"])
-        ipv6_choices = form.fields["primary_ip6"].choices
-        self.assertCountEqual(
-            [label for _, label in ipv6_choices[1][1]], ["2001:db8::1/64 (eth1)", "2001:db8::2/64 (eth2)"]
+        ipv4_queryset = form.fields["primary_ip4"].queryset
+        self.assertQuerySetEqual(
+            ipv4_queryset,
+            IPAddress.objects.filter(ip_version=4).filter(
+                Q(interfaces__in=device.all_interfaces) | Q(nat_inside__interfaces__in=device.all_interfaces)
+            ),
         )
-        self.assertEqual(ipv6_choices[2], ("NAT IPs", []))
+        ipv6_queryset = form.fields["primary_ip6"].queryset
+        self.assertQuerySetEqual(
+            ipv6_queryset,
+            IPAddress.objects.filter(ip_version=6).filter(
+                Q(interfaces__in=device.all_interfaces) | Q(nat_inside__interfaces__in=device.all_interfaces)
+            ),
+        )
 
     def _create_unassigned_ipv4_addresses(self, count):
         namespace = Namespace.objects.create(name="Primary IP Test Namespace")
@@ -348,8 +352,20 @@ class DeviceTestCase(FormTestCases.BaseFormTestCase):
 
     @override_config(PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT=False)
     def test_unassigned_and_interface_primary_ip_both_selected(self):
-        ip_1, ip_2 = self._create_unassigned_ipv4_addresses(2)
-        form = DeviceForm(data=self._non_racked_device_data(primary_ip4=ip_1.pk, unassigned_primary_ip4=ip_2.pk))
+        device = self._device_with_interface_ips("Device with IPs", 2)
+        (ip_1,) = self._create_unassigned_ipv4_addresses(1)
+        form = DeviceForm(
+            instance=device,
+            data={
+                "primary_ip4": device.interfaces.get(name="eth1").ip_addresses.first().pk,
+                "unassigned_primary_ip4": ip_1.pk,
+                "name": device.name,
+                "role": self.device_role.pk,
+                "device_type": self.device_type.pk,
+                "location": self.location.pk,
+                "status": self.device_status.pk,
+            },
+        )
         self.assertFalse(form.is_valid())
         self.assertIn("unassigned_primary_ip4", form.errors)
 
