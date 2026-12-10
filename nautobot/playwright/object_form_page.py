@@ -1,9 +1,10 @@
 """Shared page object for object add and edit forms.
 
-Subclasses set ADD_PATH:
+Subclasses set ADD_PATH, and EDIT_PATH when a test opens the edit form by URL:
 
     class DeviceCreatePage(ObjectFormPage):
         ADD_PATH = "/dcim/devices/add/"
+        EDIT_PATH = "/dcim/devices/{pk}/edit/"
 """
 
 import re
@@ -17,6 +18,7 @@ class ObjectFormPage(BasePage):
     """Open, fill and submit an object add or edit form."""
 
     ADD_PATH = ""  # REQUIRED in subclass, e.g. "/dcim/devices/add/"
+    EDIT_PATH = ""  # Set in a subclass that opens the edit form by URL, e.g. "/dcim/devices/{pk}/edit/"
 
     _HEADING = "#page-title"
     # A text field renders as an input or, for longer text such as JSON, a textarea.
@@ -40,6 +42,13 @@ class ObjectFormPage(BasePage):
     def navigate(self):
         """Go to the empty add form and wait for its submit button."""
         self._goto(self.ADD_PATH)
+        expect(self.page.locator(self._SUBMIT_BUTTON)).to_be_attached()
+
+    def navigate_to_edit(self, pk):
+        """Go to the edit form of the object *pk* and wait for its submit button."""
+        if not self.EDIT_PATH:
+            raise ValueError(f"{type(self).__name__} must set EDIT_PATH (e.g. '/dcim/devices/{{pk}}/edit/').")
+        self._goto(self.EDIT_PATH.format(pk=pk))
         expect(self.page.locator(self._SUBMIT_BUTTON)).to_be_attached()
 
     def expect_heading(self, text):
