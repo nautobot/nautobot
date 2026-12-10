@@ -43,7 +43,7 @@
 -->
 
 <details>
-<summary>How: Technical Details</summary>
+<summary><h1>How: Technical Details</h1></summary>
 
 <!--
     List the models, methods, fields, migrations, settings, and files that you changed, and explain how they work together. Use ## subheadings for a large feature. Generated summaries are fine here.
