@@ -3,8 +3,8 @@
 Shared modal and JS used by `object_create_base.html` and `job.html` in support of the "embedded search"
 and "embedded create" features associated with DynamicModelChoiceField and DynamicModelMultipleChoiceField.
 
-When including this template, you must specify 'form_id', which is the id of the form containing the fields that support
-embedded actions.
+The object chosen in the modal is written back to the same-named field of the form that contains the button that
+opened the modal, so the page can contain any number of forms, each with any id or none.
 {% endcomment %}
 <div aria-labelledby="embedded-action-modal-title"
      aria-modal="true"
@@ -34,16 +34,15 @@ embedded actions.
             })();
 
             /*
-             * The server returns a JSON object only when object creation or search was successful, otherwise the
-             * server will return a rendered HTML template, which HTMX can swap in as normal content. 
-             * In the latter case, do nothing here and let HTMX default behaviors handle the rest.
+             * The server returns a JSON object only when object creation or search was successful. Otherwise, the
+             * server returns a rendered HTML template, and HTMX can insert it into the modal in the usual way.
+             * In that latter case, this handler does nothing and lets the HTMX default behaviors handle the response.
              */
             if (obj) {
                 event.preventDefault(); // Prevent HTMX swap - JSON does not look nice when rendered as text.
 
-                const targetField = document.querySelector(
-                    `#{{ form_id }} select[name="${window.nb.embeddedAction.targetFieldName}"]`,
-                );
+                const { targetFieldName, targetForm } = window.nb.embeddedAction;
+                const targetField = targetForm?.querySelector(`select[name="${targetFieldName}"]`);
                 if (targetField) {
                     const targetFieldValue = [...targetField.selectedOptions].map((option) => ({
                         text: option.innerText,
@@ -66,15 +65,16 @@ embedded actions.
             }
         };
 
-        const handleStart = ({ targetFieldName }) => {
+        const handleStart = ({ targetFieldName, targetForm }) => {
             const modal = document.querySelector('#embedded_action_modal');
             const content = modal.querySelector('.modal-content');
             content.innerHTML =
                 '<div class="spinner-border mx-auto my-16"><span class="visually-hidden">Loading...</span></div>';
             window.nb.embeddedAction.targetFieldName = targetFieldName;
+            window.nb.embeddedAction.targetForm = targetForm;
         };
 
         window.nb = window.nb || {};
-        window.nb.embeddedAction = { handleEnd, handleStart, targetFieldName: null };
+        window.nb.embeddedAction = { handleEnd, handleStart, targetFieldName: null, targetForm: null };
     })();
 </script>

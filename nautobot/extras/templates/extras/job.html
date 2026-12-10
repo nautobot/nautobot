@@ -14,7 +14,7 @@
                 <li class="breadcrumb-item">Submission and Scheduling</li>
             </ol>
         </div>
-        <form id="nb-job-form" action="" method="post" enctype="multipart/form-data" class="h-100 vstack">
+        <form action="" method="post" enctype="multipart/form-data" class="h-100 vstack">
             {% csrf_token %}
             <div class="row justify-content-center flex-fill">
                 <div class="col-xl-8 col-lg-10">
@@ -126,10 +126,14 @@
             </div>
         </form>
     </div>
-    {% include 'inc/embedded_action_modal.html' with form_id="nb-job-form" %}
 {% endblock %}
 {% block javascript %}
     {{ block.super }}
+    {% comment %}
+        Included here rather than in `block content` so that it stays on the page for Jobs whose templates
+        replace `block content` entirely.
+    {% endcomment %}
+    {% include 'inc/embedded_action_modal.html' %}
     <script>
         (() => {
             window.addEventListener('DOMContentLoaded', () => {

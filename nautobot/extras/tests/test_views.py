@@ -7088,6 +7088,46 @@ class JobTestCase(
         self.assertEqual(errors, ["role: Select a valid choice. That choice is not one of the available choices."])
         self.assertEqual(JobResult.objects.filter(job_model=job_model).count(), job_result_count)
 
+    def test_run_object_vars_embedded_search_only_outside_modal(self):
+        """Object variables get an embedded-search button, never an embedded-create one, and neither in a Job modal."""
+        job_model = Job.objects.get_for_class_path("object_vars.TestObjectVars")
+        job_model.enabled = True
+        job_model.validated_save()
+        # Embedded create would otherwise render, since the user is allowed to create the related objects.
+        self.add_permissions("extras.run_job", "extras.add_role")
+        run_url = reverse("extras:job_run", kwargs={"pk": job_model.pk})
+        search_button = f'hx-get="{reverse("search_content_type", kwargs={"content_type": "extras.role"})}'
+        create_button = f'hx-get="{reverse("extras:role_add")}'
+        htmx_modal_headers = {"HX-Request": "true", "HX-Trigger": "job-form-modal"}
+
+        # Each submission lacks the required `role`, so the view re-renders the form rather than running the Job.
+        cases = (
+            ("job form page", lambda: self.client.get(run_url), True),
+            ("job form page with errors", lambda: self.client.post(run_url, self.data_run_immediately), True),
+            (
+                "job modal",
+                lambda: self.client.post(run_url, {"render_job_form": True}, headers=htmx_modal_headers),
+                False,
+            ),
+            (
+                "job modal with errors",
+                lambda: self.client.post(
+                    run_url, {**self.data_run_immediately, "job_form_modal": True}, headers=htmx_modal_headers
+                ),
+                False,
+            ),
+        )
+        for label, get_response, expect_search in cases:
+            with self.subTest(label):
+                response = get_response()
+                self.assertHttpStatus(response, 200)
+                content = response.content.decode(response.charset)
+                self.assertEqual(content.count(search_button), 2 if expect_search else 0)
+                self.assertNotIn(create_button, content)
+                if expect_search:
+                    # The modal that the search button opens.
+                    self.assertIn('id="embedded_action_modal"', content)
+
     @mock.patch("nautobot.extras.views.get_worker_count", return_value=1)
     @mock.patch("nautobot.extras.models.mixins.ApprovableModelMixin.begin_approval_workflow")
     def test_immediate_job_run_with_args_no_trigger_approval(self, mock_begin_approval_workflow, _):

@@ -503,7 +503,7 @@ class BaseJob:
         return type("JobForm", (JobForm,), fields)
 
     @classmethod
-    def as_form(cls, data=None, files=None, initial=None, approval_view=False):
+    def as_form(cls, data=None, files=None, initial=None, approval_view=False, as_job_modal=False):
         """
         Return a Django form with job-specific fields only (Job Data section).
 
@@ -512,7 +512,7 @@ class BaseJob:
 
         To limit object variables to objects that a user may view, pass the form to `restrict_form_fields()`.
         """
-        form = cls.as_form_class()(data, files, initial=initial)
+        form = cls.as_form_class(as_job_modal=as_job_modal)(data, files, initial=initial)
 
         try:
             job_model = JobModel.objects.get(module_name=cls.__module__, job_class_name=cls.__name__)
