@@ -187,7 +187,7 @@ class BasePage:
         """Assert (auto-retrying) that the Select2 widget for the dropdown field *field_name* is shown."""
         expect(self._select2_field(field_name)).to_be_visible()
 
-    def expect_no_select2_field(self, field_name):
+    def expect_select2_field_hidden(self, field_name):
         """Assert (auto-retrying) that the Select2 widget for the dropdown field *field_name* is present but hidden."""
         widget = self._select2_field(field_name)
         expect(widget).to_have_count(1)

@@ -171,7 +171,7 @@ class BulkOperationsTestCase:
         self.assert_edited_count(self.expected_counts["all"])
 
     def test_bulk_edit_one_item(self):
-        """Editing one selected row edits only that record."""
+        """Editing one selected row edits exactly one record."""
         self.list_page.select_first_row()
         self.list_page.click_edit_selected()
         self.bulk_edit_page.expect_url_contains(f"{self.list_path}edit/")
@@ -209,7 +209,7 @@ class BulkOperationsTestCase:
         self.assert_edited_count(self.expected_counts["filtered"], **self.filter_by)
 
     def test_bulk_edit_one_filtered_item(self):
-        """Editing one row of a filtered list edits only that record."""
+        """Editing one row of a filtered list edits exactly one record, which the filter selects."""
         self.apply_filter()
         self.list_page.expect_row_count(self.expected_counts["filtered"])
 
@@ -265,7 +265,7 @@ class BulkOperationsTestCase:
         self.list_page.expect_row_count(0)
 
     def test_bulk_delete_one_item(self):
-        """Deleting one selected row deletes only that record."""
+        """Deleting one selected row deletes exactly one record."""
         self.list_page.select_first_row()
         self.list_page.click_delete_selected()
         self.bulk_delete_page.expect_url_contains(f"{self.list_path}delete/")
@@ -309,7 +309,7 @@ class BulkOperationsTestCase:
         self.list_page.expect_row_count(self.expected_counts["all"] - self.expected_counts["filtered"])
 
     def test_bulk_delete_one_filtered_items(self):
-        """Deleting one row of a filtered list deletes only that record."""
+        """Deleting one row of a filtered list deletes exactly one record, which the filter selects."""
         self.apply_filter()
         self.list_page.expect_row_count(self.expected_counts["filtered"])
 

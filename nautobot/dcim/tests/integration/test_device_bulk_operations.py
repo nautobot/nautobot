@@ -20,7 +20,7 @@ class DeviceBulkOperationsTestCase(bulk_operations.BulkOperationsTestCase):
             "dcim/location-types/", name=f"{prefix}-location-type", content_types=["dcim.device"]
         )
         location_status = status_for("dcim.location")["id"]
-        locations = [
+        other_location, filtered_location = [
             create_object(
                 "dcim/locations/",
                 name=f"{prefix}-location-{index}",
@@ -80,4 +80,4 @@ class DeviceBulkEditNullifyTestCase:
 
         device_bulk_edit_form.set_null("platform")
 
-        device_bulk_edit_form.expect_no_select2_field("platform")
+        device_bulk_edit_form.expect_select2_field_hidden("platform")
