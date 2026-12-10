@@ -93,3 +93,21 @@ class VirtualMachineFormTestCase(TestCase):
         virtual_machine = form.save()
         virtual_machine.refresh_from_db()
         self.assertEqual(virtual_machine.primary_ip4, ip)
+
+    @override_config(PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT=False)
+    def test_unassigned_primary_ip_rejects_ip_assigned_to_vm_interface(self):
+        other_vm = self._virtual_machine_with_interface_ips("Other VM", 1)
+        other_interface = other_vm.interfaces.get(name="eth1")
+        for field_name, ip_version in (("unassigned_primary_ip4", 4), ("unassigned_primary_ip6", 6)):
+            with self.subTest(field_name=field_name):
+                ip = other_interface.ip_addresses.get(ip_version=ip_version)
+                form = VirtualMachineForm(
+                    data={
+                        "name": "Primary IP Test VM",
+                        "status": self.vm_status.pk,
+                        "cluster": self.cluster.pk,
+                        field_name: ip.pk,
+                    }
+                )
+                self.assertFalse(form.is_valid())
+                self.assertIn(field_name, form.errors)

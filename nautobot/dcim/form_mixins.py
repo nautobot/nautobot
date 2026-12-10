@@ -62,14 +62,14 @@ class UnassignedPrimaryIPFormMixin(forms.Form):
     """
 
     unassigned_primary_ip4 = DynamicModelChoiceField(
-        queryset=IPAddress.objects.all(),
+        queryset=IPAddress.objects.filter(ip_version=4, interfaces__isnull=True, vm_interfaces__isnull=True),
         required=False,
         query_params={"ip_version": 4, "has_interface_assignments": False},
         label="Unassigned primary IPv4",
         help_text="An IPv4 address that is not assigned to any interface",
     )
     unassigned_primary_ip6 = DynamicModelChoiceField(
-        queryset=IPAddress.objects.all(),
+        queryset=IPAddress.objects.filter(ip_version=6, interfaces__isnull=True, vm_interfaces__isnull=True),
         required=False,
         query_params={"ip_version": 6, "has_interface_assignments": False},
         label="Unassigned primary IPv6",
