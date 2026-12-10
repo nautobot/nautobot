@@ -1,13 +1,13 @@
 <!--
     Open a feature request or bug report first and link it below. We may not be able to accept a change we have not discussed.
 
-    AI-assisted pull requests are welcome, but please consider maintainers review every PR. Generating a lot of code is easy in modern times, but excessive reviews and feedback slows down progress. Open the PR you stand behind, understand, and would be willing to review yourself.
+    AI-assisted pull requests are welcome, but please remember that a maintainer reviews every PR. Generating a lot of code is easy now, but a large number of reviews and feedback rounds slows down progress. Open a PR only if you understand it, can vouch for it, and would be willing to review it yourself.
 -->
 # Closes #<ISSUE NUMBER GOES HERE>
 
 # Who: Attestation
 <!--
-    Check one box. If you check the third, name the files or functions underneath it.
+    Check one box. If you check the third box, list the files or functions that you are unsure of on the lines under it.
 -->
 - [ ] No AI tool was used.
 - [ ] AI-assisted, and I can explain every line of this diff.
@@ -27,7 +27,7 @@
 <!--
     Write this yourself. Do not generate it.
 
-    What you did on a running Nautobot: pages, API calls, commands, and what you saw. Unit tests do not count here; record those in the TODO list. If you have not run this change, write "not yet run".
+    Describe what you did on a running Nautobot instance: the pages that you opened, the API calls and commands that you ran, and what you saw. Do not list unit tests here; record them in the TODO list. If you have not run this change, write "not yet run".
 -->
 
 # Alternatives Considered
@@ -39,14 +39,14 @@
 
 # Screenshots
 <!--
-    Before and after images for a bug fix, a screenshot of a new feature in use, example payloads for an API change.
+    Add before and after images for a bug fix, a screenshot of a new feature in use, or example payloads for an API change.
 -->
 
 <details>
 <summary>How: Technical Details</summary>
 
 <!--
-    Models, methods, fields, migrations, settings, and files you changed, and how they fit together. Use ## subheadings for a large feature. Generated summaries are fine here.
+    List the models, methods, fields, migrations, settings, and files that you changed, and explain how they work together. Use ## subheadings for a large feature. Generated summaries are fine here.
 -->
 
 </details>
@@ -59,4 +59,4 @@
 - [ ] Unit and integration tests
 - [ ] Documentation updates (when adding or changing a feature)
 - [ ] Example App updates (when adding or changing a feature)
-- [ ] Remaining work and design constraints noted in The Change or Technical Details
+- [ ] Note the remaining work and design constraints in The Change or Technical Details
