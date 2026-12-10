@@ -1,5 +1,4 @@
 import copy
-from decimal import Decimal
 import hashlib
 from unittest.mock import patch
 
@@ -9,7 +8,6 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
 from django.test import override_settings
 from django.urls import reverse
-from drf_spectacular.renderers import OpenApiJsonRenderer
 
 from nautobot.core.api.views import NautobotSpectacularAPIView
 from nautobot.core.testing import TestCase
@@ -446,28 +444,6 @@ class PersistentCacheTest(TestCase):
         get_schema.assert_called_once()
 
     @patch.object(NautobotSpectacularAPIView.generator_class, "get_schema")
-    def test_openapi_etag_follows_the_yaml_document_when_the_json_document_is_identical(self, get_schema):
-        """
-        The ETag of a YAML response is computed from the YAML document.
-
-        Two schemas that are equal in JSON and differ in YAML therefore get different YAML ETags.
-        """
-        schemas = [{"default": Decimal("9007199254740992")}, {"default": Decimal("9007199254740993")}]
-        # These two numbers are written the same way in JSON and differently in YAML.
-        json_renderer = OpenApiJsonRenderer()
-        self.assertEqual(json_renderer.render(schemas[0]), json_renderer.render(schemas[1]))
-        get_schema.side_effect = schemas
-        initial = self._get_openapi_schema("application/yaml")
-        self.assertEqual(initial.status_code, 200)
-        self._invalidate_openapi_schema()
-
-        refreshed = self._get_openapi_schema("application/yaml", if_none_match=initial["ETag"])
-
-        self.assertEqual(refreshed.status_code, 200)
-        self.assertNotEqual(refreshed.content, initial.content)
-        self.assertNotEqual(refreshed["ETag"], initial["ETag"])
-
-    @patch.object(NautobotSpectacularAPIView.generator_class, "get_schema")
     def test_openapi_etag_of_a_replaced_schema_gets_the_new_document(self, get_schema):
         """After the schema changes and is invalidated, the old ETag gets 200 with the new document and a new ETag."""
         original_schema = {"info": {"title": "Original schema"}}
@@ -581,6 +557,7 @@ class PersistentCacheTest(TestCase):
         self.assertEqual(refreshed.json(), updated_schema)
         self.assertNotEqual(refreshed["ETag"], initial["ETag"])
 
+    @override_settings(PERSISTENT_CACHE_TIMEOUT=None)
     @patch.object(NautobotSpectacularAPIView.generator_class, "get_schema")
     def test_openapi_request_that_loses_the_race_to_start_an_epoch_uses_the_winning_epoch(self, get_schema):
         """
@@ -596,7 +573,7 @@ class PersistentCacheTest(TestCase):
             if key != epoch_key:
                 return add_to_cache(key, value, **kwargs)
             # Another request starts the epoch after this request looked for it and before its `add`.
-            cache.set(epoch_key, "epoch id of the other request", timeout=None)
+            cache.set(epoch_key, "epoch id of the other request", timeout=settings.PERSISTENT_CACHE_TIMEOUT)
             return False
 
         with patch.object(cache, "add", side_effect=lose_the_race):

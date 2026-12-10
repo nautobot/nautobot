@@ -782,8 +782,10 @@ class NautobotSpectacularAPIView(SpectacularAPIView):
             digest = cache.get(digest_key)
             if digest is not None:
                 etag = f'"{digest}-{renderer.format}"'
-                # Return 304 only if the schema that this digest was computed from is still cached.
-                # `has_key` checks that without fetching the schema from Redis.
+                # This check is defensive. An invalidation changes the epoch, which already makes this digest
+                # unreachable. Corner case it covers: schema entry being gone while its digest and the epoch
+                # remain - the request then regenerates the schema vs getting the 304 answer.
+                # `has_key` checks that without fetching the schema from Redis, so, it's cheap.
                 if (etag in validators or "*" in validators) and cache.has_key(schema_key):
                     return HttpResponseNotModified(headers={**headers, "ETag": f"W/{etag}"})
             schema = cache.get(schema_key)
