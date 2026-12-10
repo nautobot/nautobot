@@ -67,9 +67,9 @@ class TextFileSecretsProvider(SecretsProvider):
         rendered_parameters = secret.rendered_parameters(obj=obj)
         if "path" not in rendered_parameters:
             raise SecretParametersError(secret, cls, 'The "path" parameter is mandatory!')
-        path = rendered_parameters["path"]
-        if ".." in path:
-            raise SecretParametersError(secret, cls, "Illegal character sequence in path")
+        form = cls.ParametersForm(rendered_parameters)
+        if not form.is_valid():
+            raise SecretParametersError(secret, cls, f"Rendered path is invalid: {'; '.join(form.non_field_errors())}")
         if not os.path.isfile(rendered_parameters["path"]):
             raise SecretValueNotFoundError(secret, cls, f'File "{rendered_parameters["path"]}" not found!')
         with open(rendered_parameters["path"], "rt", encoding="utf8") as file_handle:

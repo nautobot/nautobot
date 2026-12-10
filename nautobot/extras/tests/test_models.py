@@ -4504,7 +4504,7 @@ class SecretTest(ModelTestCases.BaseModelTestCase):
                 self.assertEqual(
                     str(handler.exception),
                     f'SecretParametersError: Secret "{self.text_file_secret_templated}" '
-                    '(provider "TextFileSecretsProvider"): Illegal character sequence in path',
+                    '(provider "TextFileSecretsProvider"): Rendered path is invalid: Illegal character sequence in path',
                 )
 
     def test_unknown_provider(self):
