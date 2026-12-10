@@ -3388,6 +3388,31 @@ class DeviceTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         self.assertHttpStatus(self.client.post(**request), 302)
         self.assertInstanceEqual(self._get_queryset().order_by("last_updated").last(), form_data)
 
+    def test_device_primary_ip_choices_exclude_ips_without_view_permission(self):
+        """The edit form offers as primary IP choices only the device's IP addresses the user may view."""
+        device = Device.objects.filter(interfaces__isnull=False).first()
+        interface = device.interfaces.first()
+        namespace = Namespace.objects.create(name="Primary IP Permissions Namespace")
+        Prefix.objects.create(prefix="10.0.0.0/24", namespace=namespace, status=self.prefix_status)
+        Prefix.objects.create(prefix="2001:db8::/64", namespace=namespace, status=self.prefix_status)
+        visible_ip4, hidden_ip4, visible_ip6, hidden_ip6 = (
+            IPAddress.objects.create(address=address, namespace=namespace, status=self.ipaddr_status)
+            for address in ("10.0.0.1/24", "10.0.0.2/24", "2001:db8::1/64", "2001:db8::2/64")
+        )
+        interface.add_ip_addresses([visible_ip4, hidden_ip4, visible_ip6, hidden_ip6])
+
+        self.add_permissions("dcim.change_device")
+        self.add_permissions("ipam.view_ipaddress", constraints={"pk__in": [str(visible_ip4.pk), str(visible_ip6.pk)]})
+
+        response = self.client.get(self._get_url("edit", device))
+        self.assertBodyContains(response, f'value="{visible_ip4.pk}"')
+        self.assertBodyContains(response, f'value="{visible_ip6.pk}"')
+        body = extract_page_body(response.content.decode(response.charset))
+        self.assertNotIn(str(hidden_ip4.pk), body)
+        self.assertNotIn(str(hidden_ip6.pk), body)
+        self.assertNotIn(str(hidden_ip4.address), body)
+        self.assertNotIn(str(hidden_ip6.address), body)
+
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_local_config_context_schema_validation_pass(self):
         """
