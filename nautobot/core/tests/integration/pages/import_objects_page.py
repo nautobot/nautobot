@@ -19,7 +19,7 @@ from nautobot.playwright.base_page import BasePage
 class ImportObjectsPage(BasePage):
     """The Import Objects modal on a list view, and the full-page form it links to."""
 
-    # Rendered on a list view for a user who may add or change its objects.
+    # A list view renders these two controls for a user who may add or change its objects.
     _ACTIONS_DROPDOWN = "#actions-dropdown"
     _IMPORT_BUTTON = "#import-button"
     # The link is in the modal, below the content type field.
@@ -103,8 +103,8 @@ class ImportObjectsPage(BasePage):
     def expect_no_element_with_class(self, name, class_name):
         """Assert (auto-retrying) that the field *name*'s row has no element with the class *class_name*.
 
-        The row holds the field's choices modal, so this also checks the modal.
-        Proves that text containing `class="<class_name>"` was inserted as text, not parsed as HTML.
+        The row contains the field's choices modal, so this assertion also checks the modal.
+        A pass shows that text containing `class="<class_name>"` was inserted as text, not parsed as HTML.
         """
         row = self._field_row(name)
         # A count of 0 also passes for a row that is not there, so check that the row is there first.
