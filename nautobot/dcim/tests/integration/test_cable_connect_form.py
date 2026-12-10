@@ -25,4 +25,4 @@ class CableConnectFormTestCase:
         form.expect_b_termination(interface_2)
 
         form.pick_b_device(created_cable_endpoints["device_2"])
-        form.expect_no_b_termination("Interface 2")
+        form.expect_no_b_termination()

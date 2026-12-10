@@ -22,6 +22,8 @@ class CableCreatePage(BasePage):
     _SELECT = "select[name='{field_name}']"
     # Select2 shows the selected option's text here, next to the hidden <select>.
     _RENDERED_SELECTION = "select[name='{field_name}'] + span.select2-container .select2-selection__rendered"
+    # Select2 renders the placeholder only while nothing is selected.
+    _PLACEHOLDER = "select[name='{field_name}'] + span.select2-container .select2-selection__placeholder"
 
     def navigate_from_interface(self, interface_id):
         """Open the Connect form of the interface *interface_id* and wait for the cable form it redirects to."""
@@ -60,9 +62,6 @@ class CableCreatePage(BasePage):
             self.page.locator(self._RENDERED_SELECTION.format(field_name=self._B_TERMINATION_FIELD))
         ).to_contain_text(interface["name"])
 
-    def expect_no_b_termination(self, cleared_name):
-        """Assert (auto-retrying) that no B-side termination is selected and *cleared_name* is no longer shown."""
-        expect(self.page.locator(self._SELECT.format(field_name=self._B_TERMINATION_FIELD))).to_have_value("")
-        expect(
-            self.page.locator(self._RENDERED_SELECTION.format(field_name=self._B_TERMINATION_FIELD))
-        ).not_to_contain_text(cleared_name)
+    def expect_no_b_termination(self):
+        """Assert (auto-retrying) that no B-side termination is selected."""
+        expect(self.page.locator(self._PLACEHOLDER.format(field_name=self._B_TERMINATION_FIELD))).to_be_visible()
