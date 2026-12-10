@@ -57,7 +57,7 @@ class CableCreatePage(BasePage):
         expect(self.page.locator(self._SELECT.format(field_name=self._B_TERMINATION_FIELD))).to_have_value(
             interface["id"]
         )
-        # The rendered selection can also hold the clear button's "×", so match by containment.
+        # The rendered selection also contains the clear button's "×", so match by containment.
         expect(
             self.page.locator(self._RENDERED_SELECTION.format(field_name=self._B_TERMINATION_FIELD))
         ).to_contain_text(interface["name"])
