@@ -41,6 +41,7 @@ from nautobot.core.forms import (
     restrict_form_fields,
 )
 from nautobot.core.forms.widgets import ClearableFileInput
+from nautobot.core.logging import job_log_context
 from nautobot.core.models.querysets import get_related_paths, restrict_queryset, restrict_related_lookups
 from nautobot.core.utils.cache import construct_cache_key
 from nautobot.core.utils.config import get_settings_or_config
@@ -1471,9 +1472,17 @@ def run_job(self, job_class_path, *args, **kwargs):
     - `Job.after_return(status, result_or_exception, self.request.id, args, kwargs, einfo)`
 
     Finally, it either returns any data returned from `Job.run()` or re-raises any exception encountered.
-    """
 
-    job, event_payload = _prepare_job(job_class_path, self.request, kwargs)
+    Every log record created while this runs, from any logger, is tagged with the Job's class path and
+    JobResult ID; see `nautobot.core.logging.job_log_context()`.
+    """
+    with job_log_context(job_class_path=job_class_path, job_result_id=self.request.id):
+        return _run_job(self, job_class_path, *args, **kwargs)
+
+
+def _run_job(task, job_class_path, *args, **kwargs):
+    """Implementation of `run_job`, called inside its Job log context. `task` is the bound Celery task."""
+    job, event_payload = _prepare_job(job_class_path, task.request, kwargs)
 
     result = None
     status = None
@@ -1481,7 +1490,7 @@ def run_job(self, job_class_path, *args, **kwargs):
         job_class_name=job.job_model.job_class_name, module_name=job.job_model.module_name
     ).inc()
     try:
-        before_start_result = job.before_start(self.request.id, args, kwargs)
+        before_start_result = job.before_start(task.request.id, args, kwargs)
         if not job._failed:
             # Call job(), which automatically calls job.run():
             result = job(*args, **kwargs)
@@ -1493,20 +1502,20 @@ def run_job(self, job_class_path, *args, **kwargs):
         status = JobResultStatusChoices.STATUS_SUCCESS if not job._failed else JobResultStatusChoices.STATUS_FAILURE
 
         if status == JobResultStatusChoices.STATUS_SUCCESS:
-            job.on_success(result, self.request.id, args, kwargs)
+            job.on_success(result, task.request.id, args, kwargs)
         else:
-            job.on_failure(result, self.request.id, args, kwargs, None)
+            job.on_failure(result, task.request.id, args, kwargs, None)
         finished_jobs_counter.labels(
             job_class_name=job.job_model.job_class_name, module_name=job.job_model.module_name, status=status
         ).inc()
 
-        job.after_return(status, result, self.request.id, args, kwargs, None)
+        job.after_return(status, result, task.request.id, args, kwargs, None)
 
         if status == JobResultStatusChoices.STATUS_SUCCESS:
             return result
 
         # Report a failure, but with a result rather than an exception and einfo:
-        self.update_state(
+        task.update_state(
             state=status,
             meta=result,
         )
@@ -1536,8 +1545,8 @@ def run_job(self, job_class_path, *args, **kwargs):
     except Exception as exc:
         status = JobResultStatusChoices.STATUS_FAILURE
         einfo = ExceptionInfo(sys.exc_info())
-        job.on_failure(exc, self.request.id, args, kwargs, einfo)
-        job.after_return(JobResultStatusChoices.STATUS_FAILURE, exc, self.request.id, args, kwargs, einfo)
+        job.on_failure(exc, task.request.id, args, kwargs, einfo)
+        job.after_return(JobResultStatusChoices.STATUS_FAILURE, exc, task.request.id, args, kwargs, einfo)
         event_payload["einfo"] = {
             "exc_type": type(exc).__name__,
             "exc_message": sanitize(str(exc)),

@@ -1,6 +1,7 @@
 import datetime
 from io import StringIO
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -1106,6 +1107,83 @@ class JobTransactionTest(TransactionTestCase):
         self.assertEqual(job_result.warning_log_count, 2)
         self.assertIsNotNone(job_result.error_log_count)
         self.assertEqual(job_result.error_log_count, 3)
+
+    def _capture_task_log_records(self):
+        """Attach a handler to the `celery.task` logger (the parent of all Job loggers) and return its records."""
+        records = []
+
+        class CaptureHandler(logging.Handler):
+            def emit(self, record):
+                records.append(record)
+
+        handler = CaptureHandler()
+        task_logger = logging.getLogger("celery.task")
+        task_logger.addHandler(handler)
+        self.addCleanup(task_logger.removeHandler, handler)
+        return records
+
+    def assert_no_job_log_context(self):
+        """Assert that a log record created now (outside any Job) carries no Job log context attributes."""
+        record = logging.getLogRecordFactory()("test", logging.INFO, __file__, 0, "outside a job", (), None)
+        self.assertFalse(hasattr(record, "job_class_path"))
+        self.assertFalse(hasattr(record, "job_result_id"))
+
+    def test_job_log_context_tags_log_records(self):
+        """
+        Test that log records created while a Job runs carry its class path and JobResult ID, from any logger.
+        """
+        records = self._capture_task_log_records()
+
+        job_result = create_job_result_and_run_job("pass_job", "TestPassJob")
+        self.assertEqual(job_result.status, JobResultStatusChoices.STATUS_SUCCESS)
+
+        by_message = {record.getMessage(): record for record in records}
+        expected_messages = [
+            # Logged by Nautobot through `job.logger` in _prepare_job(), before before_start() is called.
+            next(message for message in by_message if message.startswith("Running job")),
+            # Logged by the Job through its module-level `get_task_logger(__name__)` logger, not `self.logger`.
+            "Success",
+            # Logged by Nautobot in _cleanup_job(), after the Job has returned.
+            "Job completed",
+        ]
+        for message in expected_messages:
+            with self.subTest(message=message):
+                self.assertEqual(by_message[message].job_class_path, "pass_job.TestPassJob")
+                self.assertEqual(by_message[message].job_result_id, str(job_result.id))
+
+        self.assert_no_job_log_context()
+
+    def test_job_log_context_reset_after_job_failure(self):
+        """
+        Test that a Job raising an exception still tags its log records and doesn't leak its context afterward.
+        """
+        records = self._capture_task_log_records()
+
+        job_result = create_job_result_and_run_job("fail", "TestFailJob")
+        self.assertEqual(job_result.status, JobResultStatusChoices.STATUS_FAILURE)
+
+        record = next(record for record in records if record.getMessage() == "I'm a test job that fails!")
+        self.assertEqual(record.job_class_path, "fail.TestFailJob")
+        self.assertEqual(record.job_result_id, str(job_result.id))
+
+        self.assert_no_job_log_context()
+
+    def test_job_log_context_distinguishes_jobs(self):
+        """
+        Test that consecutive Jobs each tag their own log records with their own class path and JobResult ID.
+        """
+        records = self._capture_task_log_records()
+
+        pass_result = create_job_result_and_run_job("pass_job", "TestPassJob")
+        fail_result = create_job_result_and_run_job("fail", "TestFailJob")
+
+        tagged = {
+            (record.job_class_path, record.job_result_id) for record in records if hasattr(record, "job_class_path")
+        }
+        self.assertEqual(
+            tagged,
+            {("pass_job.TestPassJob", str(pass_result.id)), ("fail.TestFailJob", str(fail_result.id))},
+        )
 
     def test_object_vars(self):
         """
