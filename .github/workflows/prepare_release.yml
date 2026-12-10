@@ -4,7 +4,7 @@ on: # yamllint disable-line rule:truthy rule:comments
   workflow_dispatch:
     inputs:
       bump_rule:
-        description: "Select the version bump type"
+        description: "Select the version bump rule"
         required: true
         default: "patch"
         type: "choice"
@@ -23,6 +23,10 @@ on: # yamllint disable-line rule:truthy rule:comments
         default: ""
       previous_tag:
         description: "The previous version tag that GitHub's generated release notes start from (defaults to the latest tag on this branch)"
+        required: false
+        default: ""
+      manual_version:
+        description: "You may (if desired) manually specify the new version number (e.g. '3.4.5rc1'); this will override any 'bump rule' selected above"
         required: false
         default: ""
 
@@ -75,25 +79,34 @@ jobs:
         id: "versioning"
         env:
           GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
+          MANUAL_VERSION: "${{ github.event.inputs.manual_version }}"
         run: |
-          # Bump the version based on the user input
           CURRENT_VER=$(poetry version --short)
-          set +e  # continue running if the next command fails
-          GITHUB_RELEASE_EXISTS=$(gh release view v$CURRENT_VER --json publishedAt --jq '.publishedAt')
-          set -e
+          export CURRENT_VER
 
-          # Always bump the version if the current version ends in a0, b0, or rc0
-          if [[ $CURRENT_VER == *a0 || $CURRENT_VER == *b0 || $CURRENT_VER == *rc0 ]]; then
-            poetry version ${{ github.event.inputs.bump_rule }}
-          # Keep the current version without bumping it if the bump rule is "prerelease", the current version
-          # is already a prerelease (ends in a, b, or rc plus a number), and no GitHub release exists for it yet
-          elif [[ "${{ github.event.inputs.bump_rule }}" == "prerelease" && "$CURRENT_VER" =~ (a|b|rc)[0-9]+$ && -z "$GITHUB_RELEASE_EXISTS" ]]; then
-            echo "Prerelease v$CURRENT_VER does not exist in GitHub, using this version as-is"
+          if [ -n "$MANUAL_VERSION" ]; then
+            # User explicitly specified the version number.
+            # Validate it as a Python package version string and assert that it's newer than the current version.
+            poetry run python3 -c 'import os; from packaging.version import Version; assert Version(os.getenv("MANUAL_VERSION")) > Version(os.getenv("CURRENT_VER")), "Provided version is not newer than the existing version"'
+            poetry version "$MANUAL_VERSION"
           else
-            poetry version ${{ github.event.inputs.bump_rule }}
+            set +e  # continue running if the next command fails
+            GITHUB_RELEASE_EXISTS=$(gh release view v$CURRENT_VER --json publishedAt --jq '.publishedAt')
+            set -e
+
+            # Always bump the version if the current version ends in a0, b0, or rc0
+            if [[ $CURRENT_VER == *a0 || $CURRENT_VER == *b0 || $CURRENT_VER == *rc0 ]]; then
+              poetry version ${{ github.event.inputs.bump_rule }}
+            # Keep the current version without bumping it if the bump rule is "prerelease", the current version
+            # is already a prerelease (ends in a, b, or rc plus a number), and no GitHub release exists for it yet
+            elif [[ "${{ github.event.inputs.bump_rule }}" == "prerelease" && "$CURRENT_VER" =~ (a|b|rc)[0-9]+$ && -z "$GITHUB_RELEASE_EXISTS" ]]; then
+              echo "Prerelease v$CURRENT_VER does not exist in GitHub, using this version as-is"
+            else
+              poetry version ${{ github.event.inputs.bump_rule }}
+            fi
           fi
 
-          # Capture the New version string for use in other steps
+          # Capture the new version string for use in other steps
           NEW_VER=$(poetry version --short)
           echo "NEW_VERSION=$NEW_VER" >> $GITHUB_ENV
           echo "RELEASE_BRANCH=release/$NEW_VER" >> $GITHUB_ENV
@@ -186,7 +199,7 @@ jobs:
         env:
           GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
         run: |
-          if [[ "${{ github.event.inputs.bump_rule }}" == "prerelease" ]]; then
+          if [[ "${{ env.NEW_VERSION }}" =~ (dev|a|b|rc)[0-9]+$ ]]; then
             RELEASE_FLAGS="--prerelease"
           elif [[ "${{ github.event.inputs.target_branch }}" == "main" ]]; then
             RELEASE_FLAGS="--latest"
