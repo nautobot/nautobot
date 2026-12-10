@@ -37,7 +37,7 @@ class DeviceBulkOperationsTestCase(bulk_operations.BulkOperationsTestCase):
             create_object(
                 "dcim/devices/",
                 name=f"{prefix}-device-{index}",
-                location=locations[0]["id"],
+                location=other_location["id"],
                 device_type=device_type["id"],
                 role=role["id"],
                 status=device_status,
@@ -46,7 +46,7 @@ class DeviceBulkOperationsTestCase(bulk_operations.BulkOperationsTestCase):
             create_object(
                 "dcim/devices/",
                 name=f"{prefix}-device-{index}",
-                location=locations[1]["id"],
+                location=filtered_location["id"],
                 device_type=device_type["id"],
                 role=role["id"],
                 status=device_status,
