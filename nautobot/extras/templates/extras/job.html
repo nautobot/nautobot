@@ -129,6 +129,11 @@
 {% endblock %}
 {% block javascript %}
     {{ block.super }}
+    {% comment %}
+        Included here rather than in `block content` so that it stays on the page for Jobs whose templates
+        replace `block content` entirely.
+    {% endcomment %}
+    {% include 'inc/embedded_action_modal.html' %}
     <script>
         (() => {
             window.addEventListener('DOMContentLoaded', () => {
