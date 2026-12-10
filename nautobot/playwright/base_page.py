@@ -28,6 +28,7 @@ class BasePage:
     _FAVORITE_STAR = "[data-nb-favorite-current]"
     # One anchor per entry in the sidenav favorites flyout, whose `href` is the favorited link.
     _FAVORITE_ENTRY = ".nb-sidenav-favorites-container li a"
+    _NAV = "nav#sidenav"
     # The sidenav has one `li[data-section-name]` per tab. Every sidenav lookup starts from this element, because the
     # Favorites flyout uses the same group and link classes but has no `data-section-name`. A tab, group or item that
     # the user may not view is not in the DOM.
@@ -209,7 +210,8 @@ class BasePage:
         expect(self._nav_tab(tab_name)).to_have_count(1)
 
     def expect_no_nav_tab(self, tab_name):
-        """Assert (auto-retrying) that the sidenav has no tab named *tab_name*."""
+        """Assert (auto-retrying) that the sidenav is on the page and has no tab named *tab_name*."""
+        expect(self.page.locator(self._NAV)).to_have_count(1)
         expect(self._nav_tab(tab_name)).to_have_count(0)
 
     def expand_nav_tab(self, tab_name):

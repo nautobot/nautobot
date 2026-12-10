@@ -60,7 +60,8 @@ class HomePage(BasePage):
             expect(link).to_have_attribute("href", href)
 
     def expect_no_item(self, panel_name, item_name):
-        """Assert (auto-retrying) that panel *panel_name* has no *item_name* link."""
+        """Assert (auto-retrying) that panel *panel_name* is on the page and has no *item_name* link."""
+        self.expect_panel(panel_name)
         expect(self._item_link(panel_name, item_name)).to_have_count(0)
 
     def _item_badge(self, panel_name, item_name):
