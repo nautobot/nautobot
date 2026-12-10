@@ -6,17 +6,17 @@ the A side already filled in from the query string.
 
 from playwright.sync_api import expect
 
-from nautobot.playwright.base_page import BasePage
+from nautobot.playwright.object_form_page import ObjectFormPage
 
 
-class CableCreatePage(BasePage):
+class CableCreatePage(ObjectFormPage):
     """The Cable create form, reached from an interface's Connect action."""
 
     ADD_PATH = "/dcim/cables/add/"
     INTERFACE_CONNECT_PATH = "/dcim/interfaces/{pk}/connect/interface/"
 
-    # Each lane side has a parent field (the Device) and a termination field (the Interface), named by side
-    # and connector number. A plain cable has one connector on each side.
+    # Each side of a lane has a parent field (the Device) and a termination field (the Interface). Each field
+    # name includes the side and the connector number. A plain cable has one connector on each side.
     _B_PARENT_FIELD = "b_conn_1_parent"
     _B_TERMINATION_FIELD = "b_conn_1_termination"
     _SELECT = "select[name='{field_name}']"
@@ -26,14 +26,14 @@ class CableCreatePage(BasePage):
     _PLACEHOLDER = "select[name='{field_name}'] + span.select2-container .select2-selection__placeholder"
 
     def navigate_from_interface(self, interface_id):
-        """Open the Connect form of the interface *interface_id* and wait for the cable form it redirects to."""
+        """Open the Connect URL of the interface *interface_id* and wait for the cable form that it redirects to."""
         self._goto(self.INTERFACE_CONNECT_PATH.format(pk=interface_id))
         self.expect_url_contains(self.ADD_PATH)
-        expect(self.page.locator(self._SELECT.format(field_name=self._B_TERMINATION_FIELD))).to_be_attached()
+        expect(self.page.locator(self._SUBMIT_BUTTON)).to_be_attached()
 
     def pick_b_device(self, device):
         """Pick the API *device* record as the B-side parent."""
-        self.select2_filter_pick(self._B_PARENT_FIELD, search=device["name"], pick_text=device["name"])
+        self.pick_related(self._B_PARENT_FIELD, device)
 
     def open_b_terminations(self):
         """Open the B-side termination dropdown with an empty search, so it lists every choice."""
@@ -57,7 +57,7 @@ class CableCreatePage(BasePage):
         expect(self.page.locator(self._SELECT.format(field_name=self._B_TERMINATION_FIELD))).to_have_value(
             interface["id"]
         )
-        # The rendered selection also contains the clear button's "×", so match by containment.
+        # The rendered selection also contains the clear button's "×", so check that it contains the name.
         expect(
             self.page.locator(self._RENDERED_SELECTION.format(field_name=self._B_TERMINATION_FIELD))
         ).to_contain_text(interface["name"])

@@ -29,13 +29,14 @@ def created_pdu(create_object, created_device):
 def created_cable_endpoints(create_object, status_for, created_location, created_device_type, created_role):
     """Two devices, three interfaces on the first and one on the second, for the cable connect form.
 
-    The second device needs an interface, or the B-side Device dropdown, which lists only devices
-    with interfaces, leaves it out.
+    The B-side Device dropdown lists only devices that have interfaces, so the second device needs an
+    interface to appear in it.
     """
     device_status = status_for("dcim.device")["id"]
     interface_status = status_for("dcim.interface")["id"]
-    devices = [
-        create_object(
+
+    def _device():
+        return create_object(
             "dcim/devices/",
             name=unique_name(),
             location=created_location["id"],
@@ -43,17 +44,19 @@ def created_cable_endpoints(create_object, status_for, created_location, created
             role=created_role["id"],
             status=device_status,
         )
-        for _ in range(2)
-    ]
 
     def _interface(device, name):
         return create_object(
             "dcim/interfaces/", device=device["id"], name=name, type="1000base-t", status=interface_status
         )
 
+    device_1 = _device()
+    device_2 = _device()
+    device_1_interfaces = [_interface(device_1, f"Interface {index}") for index in (1, 2, 3)]
+    device_2_interface = _interface(device_2, "Interface A")
     return {
-        "device_1": devices[0],
-        "device_2": devices[1],
-        "device_1_interfaces": [_interface(devices[0], f"Interface {index}") for index in (1, 2, 3)],
-        "device_2_interface": _interface(devices[1], "Interface A"),
+        "device_1": device_1,
+        "device_2": device_2,
+        "device_1_interfaces": device_1_interfaces,
+        "device_2_interface": device_2_interface,
     }

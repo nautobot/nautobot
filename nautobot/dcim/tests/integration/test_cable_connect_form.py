@@ -10,14 +10,17 @@ class CableConnectFormTestCase:
 
     @pytest.mark.behavioral
     def test_js_functionality(self, auth_page, base_url, created_cable_endpoints):
-        """The B side leaves out the A-side interface, and changing the B-side device clears the B-side interface."""
+        """The B-side termination dropdown leaves out the A-side interface.
+
+        Changing the B-side device clears the selected B-side termination.
+        """
         interface_1, interface_2, _ = created_cable_endpoints["device_1_interfaces"]
         form = CableCreatePage(auth_page, base_url)
         form.navigate_from_interface(interface_1["id"])
 
         form.pick_b_device(created_cable_endpoints["device_1"])
         form.open_b_terminations()
-        # Interface 1 is the A side, so it is not a B-side choice.
+        # Interface 1 is the A-side termination, so the B-side dropdown does not list it.
         form.expect_dropdown_options(["Interface 2", "Interface 3"])
         form.close_dropdown()
 
