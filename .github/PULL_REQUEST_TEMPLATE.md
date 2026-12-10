@@ -15,7 +15,7 @@
 
 # Why: Impact
 <!--
-    What is different for a Nautobot user or developer once this merges? This is often covered in detail in the original issue, but provide a brief human reable summary here. For a bug fix, say what they saw before and what they see now.
+    What is different for a Nautobot user or developer once this merges? The original issue often describes this in detail, but write a short summary here that a reviewer can read quickly. For a bug fix, say what they saw before and what they see now.
 -->
 
 # What: The Change
