@@ -10,7 +10,8 @@ from nautobot.ipam.tests.integration.pages.prefixes_page import PrefixesPage
 class PrefixHierarchyTest:
     """The indented Prefix tree in Prefix tables, and the warning toast for a page size above the maximum."""
 
-    # pytest collects only classes named Test* or *TestCase. This class keeps the name of the test it replaces.
+    # pytest collects only classes named Test* or *TestCase. `__test__ = True` makes pytest collect this class anyway,
+    # so that it can keep the name of the Selenium test that it replaces.
     __test__ = True
 
     @pytest.mark.behavioral
@@ -74,7 +75,7 @@ class PrefixHierarchyTest:
         prefixes.navigate(namespace=namespace)
         prefixes.expect_no_toast()
 
-        # The page size dropdown offers no size above the maximum, so the URL asks for one.
+        # The page size dropdown lists no size above the maximum, so the test puts the too-large size in the URL.
         prefixes.navigate(namespace=namespace, per_page=MAX_PAGE_SIZE_DEFAULT + 1)
         prefixes.expect_toast("warning", warning)
 

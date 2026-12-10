@@ -11,10 +11,10 @@ class PrefixTreeMixin:
     # The prefix column's cell. Every Prefix row has one. Header and footer rows do not.
     _TREE_CELL = "td.nb-tree-element"
     _PREFIX_ROWS = f"table tbody tr:has({_TREE_CELL})"
-    # The prefix link has the id copy_<pk>, which its copy button targets.
+    # The prefix link has the id copy_<pk>. The copy button next to the link uses that id to find the text to copy.
     _PREFIX_LINK = f"{_TREE_CELL} a[id^='copy_']"
-    # The table renders one span per ancestor, and in an expandable table a placeholder span on a row with no
-    # children. tree.js then adds the nb-subtree-*-sibling classes that draw the tree lines.
+    # The table renders one span per ancestor. In an expandable table, it also renders a placeholder span on each row
+    # that has no children. tree.js then adds the nb-subtree-*-sibling classes that draw the tree lines.
     _SUBTREE_SPAN = f"{_TREE_CELL} span.nb-subtree"
     # An expandable table renders a caret button on each row that has children.
     _CARET = f"{_TREE_CELL} button.nb-subtree-expandable"
@@ -37,7 +37,8 @@ class PrefixTreeMixin:
     def expect_subtree_classes(self, prefix, classes):
         """Assert (auto-retrying) that the row of *prefix* has one indent span per class in *classes*.
 
-        Each span must have its class among its other classes, and the spans are checked in order.
+        The span at each position must have the class at the same position in *classes*. A span can also have other
+        classes.
         """
         spans = self._prefix_row(prefix).locator(self._SUBTREE_SPAN)
         expect(spans).to_have_count(len(classes))
@@ -53,7 +54,7 @@ class PrefixTreeMixin:
         self._caret(prefix).click()
 
     def expect_subtree_expanded(self, prefix):
-        """Assert (auto-retrying) that the caret in the row of *prefix* shows its child prefixes as expanded."""
+        """Assert (auto-retrying) that the caret in the row of *prefix* has the expanded class."""
         expect(self._caret(prefix)).to_contain_class(self._EXPANDED_CLASS)
 
     def expect_subtree_collapsed(self, prefix):

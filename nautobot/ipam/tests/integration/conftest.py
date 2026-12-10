@@ -1,4 +1,4 @@
-"""IPAM Playwright fixtures: thin named fixtures over the shared `create_object` factory.
+"""IPAM Playwright fixtures. Each fixture here calls the shared `create_object` factory to create test objects.
 
 Shared fixtures, including creation and teardown (create_object, status_for, auth_page, ...)
 are provided by nautobot.playwright.fixtures, registered in the repo-root conftest. Run
@@ -15,8 +15,9 @@ from nautobot.playwright.helpers import unique_name
 def created_prefix_hierarchy(create_object, status_for):
     """A Namespace of its own that contains a /16 container, a /24 container in it and a /30 network in that.
 
-    Nautobot sets each prefix's parent within the namespace. A namespace of its own keeps every other prefix in
-    the instance out of the tree. Returns the namespace and the three prefixes as strings, parent first.
+    Nautobot sets each prefix's parent from the other prefixes in the same namespace. Because this namespace is new,
+    no other prefix in the instance appears in the tree. Returns the namespace and the three prefixes as strings,
+    parent first.
     """
     status = status_for("ipam.prefix")["id"]
     namespace = create_object("ipam/namespaces/", name=unique_name())

@@ -72,7 +72,8 @@ class ListPage(BasePage):
     _BULK_EDIT_PKS = "form input[type='hidden'][name='pk']"
     _BULK_EDIT_APPLY = "button[name='_apply']"
     _JOB_RESULT_URL = re.compile(r"/extras/job-results/(?P<pk>[0-9a-f-]{36})/")
-    # The page size dropdown in the paginator. Picking a size reloads the table over HTMX and pushes the new URL.
+    # The page size dropdown in the paginator. Picking a size reloads the table over HTMX and adds the new URL to the
+    # browser history.
     _PAGE_SIZE_SELECT = "#paginator select#per_page"
     # The server marks the option of the page size it rendered. The select's value changes as soon as an option
     # is picked, before the request that applies it, so only this attribute shows that the new size has loaded.

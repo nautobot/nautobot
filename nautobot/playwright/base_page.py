@@ -109,7 +109,7 @@ class BasePage:
         expect(self.page.locator(self._TOASTS)).to_have_count(0)
 
     def reload(self):
-        """Reload the current URL and wait for the page to settle."""
+        """Reload the current URL and wait for the load event and for any loading indicator to disappear."""
         self.page.reload()
         self.wait_for_load()
 
