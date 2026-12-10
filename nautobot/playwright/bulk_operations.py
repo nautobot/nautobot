@@ -39,8 +39,8 @@ class BulkOperationsTestCase:
         super().__init_subclass__(**kwargs)
         cls.__test__ = True
 
-    # The model's list page object, e.g. DevicesPage. Its LIST_PATH is the list view, and the
-    # same path under /api/ is the REST endpoint.
+    # The model's list page object, e.g. DevicesPage. Its LIST_PATH is the list view's path, and
+    # the same path under /api/ is the REST endpoint.
     list_page_class: type[ListPage]
     # The model's base view name, e.g. "dcim:device". model_plural takes the model name after the colon,
     # replaces each underscore with a space, and adds "s", which gives the plural that the list view's messages show.
@@ -75,12 +75,13 @@ class BulkOperationsTestCase:
 
     @property
     def list_path(self) -> str:
-        """The list view's path, e.g. /dcim/devices/."""
-        return self.list_page_class.LIST_PATH
+        """The list view's path without the query string that `LIST_PATH` may end in, e.g. /dcim/devices/."""
+        return self.list_page.list_url_path
 
     @pytest.fixture(autouse=True)
     def _setup(self, auth_page, base_url, create_object, status_for, api_count, wait_for_job_result):
         """Create this test's records, check their counts, and open the list view searched for them."""
+        self.list_page = self.list_page_class(auth_page, base_url)
         self.prefix = unique_name()
         self.endpoint = self.list_path.lstrip("/")
         self.filter_by = {field: value.format(prefix=self.prefix) for field, value in self.model_filter_by.items()}
@@ -97,7 +98,6 @@ class BulkOperationsTestCase:
                     f"expected {self.expected_counts[scope]}. Check model_expected_counts."
                 )
 
-        self.list_page = self.list_page_class(auth_page, base_url)
         self.bulk_edit_page = BulkEditPage(auth_page, base_url)
         self.bulk_delete_page = BulkDeletePage(auth_page, base_url)
         self.job_result_page = JobResultPage(auth_page, base_url)
@@ -138,14 +138,14 @@ class BulkOperationsTestCase:
         self.job_result_page.expect_job_description("Bulk delete objects.")
         self.job_result_page.expect_status("Completed")
 
-    def assert_edited_count(self, expected):
-        """Assert that *expected* of this test's records now have the values in model_edit_data."""
-        actual = self.api_count(self.endpoint, q=self.prefix, **self.model_edit_data)
+    def assert_edited_count(self, expected, **filters):
+        """Assert that *expected* of this test's records that match *filters* now have the values in model_edit_data."""
+        actual = self.api_count(self.endpoint, q=self.prefix, **filters, **self.model_edit_data)
         assert actual == expected, f"{actual} {self.model_plural} have {self.model_edit_data}, expected {expected}"
 
-    def assert_remaining_count(self, expected):
-        """Assert that *expected* of this test's records are left after a bulk delete."""
-        actual = self.api_count(self.endpoint, q=self.prefix)
+    def assert_remaining_count(self, expected, **filters):
+        """Assert that *expected* of this test's records that match *filters* are left after a bulk delete."""
+        actual = self.api_count(self.endpoint, q=self.prefix, **filters)
         assert actual == expected, f"{actual} {self.model_plural} are left, expected {expected}"
 
     # -------------------------------------------------------------------------
@@ -159,7 +159,7 @@ class BulkOperationsTestCase:
         self.list_page.expect_on_list()
         self.list_page.expect_flash_message(f"No {self.model_plural} were selected")
 
-    def test_bulk_edit_all_items(self):
+    def test_bulk_edit_all_items_on_current_page(self):
         """Editing every row on the page edits every record."""
         self.list_page.select_all_rows()
         self.list_page.click_edit_selected()
@@ -206,6 +206,7 @@ class BulkOperationsTestCase:
         self.edit_and_apply()
 
         self.assert_edited_count(self.expected_counts["filtered"])
+        self.assert_edited_count(self.expected_counts["filtered"], **self.filter_by)
 
     def test_bulk_edit_one_filtered_item(self):
         """Editing one row of a filtered list edits only that record."""
@@ -220,6 +221,7 @@ class BulkOperationsTestCase:
         self.edit_and_apply()
 
         self.assert_edited_count(1)
+        self.assert_edited_count(1, **self.filter_by)
 
     def test_bulk_edit_all_filtered_items_from_all_pages(self):
         """Clicking Edit All on a filtered list that shows one record per page edits every record the filter selects, and no other."""
@@ -234,6 +236,7 @@ class BulkOperationsTestCase:
         self.edit_and_apply()
 
         self.assert_edited_count(self.expected_counts["filtered"])
+        self.assert_edited_count(self.expected_counts["filtered"], **self.filter_by)
 
     # -------------------------------------------------------------------------
     # Bulk delete
@@ -248,7 +251,7 @@ class BulkOperationsTestCase:
         self.list_page.expect_on_list()
         self.list_page.expect_flash_message(f"No {self.model_plural} were selected for deletion.")
 
-    def test_bulk_delete_all_items(self):
+    def test_bulk_delete_all_items_on_current_page(self):
         """Deleting every row on the page deletes every record."""
         self.list_page.select_all_rows()
         self.list_page.click_delete_selected()
@@ -300,6 +303,7 @@ class BulkOperationsTestCase:
 
         self.confirm_delete()
         self.assert_remaining_count(self.expected_counts["all"] - self.expected_counts["filtered"])
+        self.assert_remaining_count(0, **self.filter_by)
 
         self.go_to_model_list_page()
         self.list_page.expect_row_count(self.expected_counts["all"] - self.expected_counts["filtered"])
@@ -316,6 +320,7 @@ class BulkOperationsTestCase:
 
         self.confirm_delete()
         self.assert_remaining_count(self.expected_counts["all"] - 1)
+        self.assert_remaining_count(self.expected_counts["filtered"] - 1, **self.filter_by)
 
         self.go_to_model_list_page()
         self.list_page.expect_row_count(self.expected_counts["all"] - 1)
@@ -332,10 +337,11 @@ class BulkOperationsTestCase:
 
         self.confirm_delete()
         self.assert_remaining_count(self.expected_counts["all"] - self.expected_counts["filtered"])
+        self.assert_remaining_count(0, **self.filter_by)
 
-        # The `per_page=1` request above saved a page size of 1 to the user's config, so a
-        # list opened without `per_page` would show one record. Ask for 50 to see them all.
-        self.go_to_model_list_page(per_page=50)
+        # The `per_page=1` request above saved a page size of 1 to the user's config, so a list opened
+        # without `per_page` would show one record. Ask for a page size that fits all of this test's records.
+        self.go_to_model_list_page(per_page=self.expected_counts["all"])
         self.list_page.expect_row_count(self.expected_counts["all"] - self.expected_counts["filtered"])
 
         # Filter again and assert that all the filtered records were deleted.

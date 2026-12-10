@@ -87,11 +87,8 @@ class ListPage(BasePage):
     # -------------------------------------------------------------------------
 
     @property
-    def _list_url_path(self):
-        """Return `LIST_PATH` without its query string.
-
-        `navigate()` and `_edit_selected` build their URLs and selectors from this path.
-        """
+    def list_url_path(self):
+        """Return `LIST_PATH` without its query string. Build URLs and selectors under the list view from it."""
         return urlsplit(self.LIST_PATH).path
 
     def navigate(self, **params):
@@ -101,7 +98,7 @@ class ListPage(BasePage):
         filter that limits the list to the records that the test created.
         """
         query = {**dict(parse_qsl(urlsplit(self.LIST_PATH).query)), **params}
-        self._goto(f"{self._list_url_path}?{urlencode(query)}" if query else self._list_url_path)
+        self._goto(f"{self.list_url_path}?{urlencode(query)}" if query else self.list_url_path)
 
     def click_add(self):
         """Click Add and wait for the add form to load."""
@@ -205,16 +202,19 @@ class ListPage(BasePage):
     @property
     def _edit_selected(self):
         """Selector for Edit Selected. The formaction includes the active filter, and it has no name."""
-        return f"button[formaction^='{self._list_url_path}edit/']:not([name])"
+        return f"button[formaction^='{self.list_url_path}edit/']:not([name])"
 
     @property
     def _delete_selected(self):
-        """Selector for Delete Selected, an item in the dropdown next to Edit Selected. The Delete All button has the same `name` attribute, so the selector matches only buttons inside the dropdown menu."""
-        return f".dropdown-menu button[name='_delete'][formaction^='{self.LIST_PATH}delete/']"
+        """Selector for Delete Selected, an item in the dropdown next to Edit Selected.
+
+        Delete All has the same `name`, so the selector matches only buttons in the dropdown menu.
+        """
+        return f".dropdown-menu button[name='_delete'][formaction^='{self.list_url_path}delete/']"
 
     def expect_on_list(self):
         """Assert (auto-retrying) that the browser is on the list view, with or without a query string."""
-        expect(self.page).to_have_url(re.compile(rf"^{re.escape(self.base_url + self.LIST_PATH)}(\?.*)?$"))
+        expect(self.page).to_have_url(re.compile(rf"^{re.escape(self.base_url + self.list_url_path)}(\?.*)?$"))
 
     def select_row(self, name):
         """Check the pk checkbox of the data row whose link text is exactly *name*."""

@@ -19,7 +19,7 @@ class BasePage:
     _LOADING_INDICATOR = ".htmx-request"
     # A text field renders as an input or, for longer text such as JSON, a textarea.
     _TEXT_FIELD = "input[name='{field_name}'], textarea[name='{field_name}']"
-    # A form that starts a job, such as bulk edit, bulk delete or the job run form, redirects here.
+    # The URL of a job result page. A form that starts a job, such as bulk edit, bulk delete or the job run form, redirects to it.
     _JOB_RESULT_URL = re.compile(r"/extras/job-results/(?P<pk>[0-9a-f-]{36})/")
     # One per panel header. A panel's own label renders uppercased ("MANAGEMENT"), a table's title does not.
     _PANEL_TITLE = ".card > .card-header strong"
@@ -96,12 +96,14 @@ class BasePage:
         """Type *value* into the text input or textarea named *field_name*."""
         self.page.locator(self._TEXT_FIELD.format(field_name=field_name)).fill(value)
 
-    def wait_for_job_result_redirect(self, button) -> str:
-        """Wait until the browser starts loading a job result page after the caller clicks *button*, and return the job result's ID."""
+    def wait_for_job_result_redirect(self, button_label) -> str:
+        """Wait for the redirect to a job result page after a click on *button_label*, and return the job result's ID."""
         try:
             self.page.wait_for_url(self._JOB_RESULT_URL, wait_until="commit")
         except PlaywrightTimeoutError:
-            raise AssertionError(f"{button} did not redirect to a job result. Page is at {self.page.url}") from None
+            raise AssertionError(
+                f"{button_label} did not redirect to a job result. Page is at {self.page.url}"
+            ) from None
         return self._JOB_RESULT_URL.search(self.page.url).group("pk")
 
     def go_back(self):
@@ -186,8 +188,10 @@ class BasePage:
         expect(self._select2_field(field_name)).to_be_visible()
 
     def expect_no_select2_field(self, field_name):
-        """Assert (auto-retrying) that the Select2 widget for the dropdown field *field_name* is hidden."""
-        expect(self._select2_field(field_name)).to_be_hidden()
+        """Assert (auto-retrying) that the Select2 widget for the dropdown field *field_name* is present but hidden."""
+        widget = self._select2_field(field_name)
+        expect(widget).to_have_count(1)
+        expect(widget).to_be_hidden()
 
     def expect_select2_field_unset(self, field_name):
         """Assert (auto-retrying) that the dropdown field *field_name* shows its placeholder, which Select2 renders only while nothing is selected."""

@@ -23,7 +23,9 @@ def device_bulk_edit_form(auth_page, base_url, created_device):
     devices.navigate(device_type=created_device["device_type"]["id"])
     devices.select_row(created_device["device"]["name"])
     devices.click_edit_selected()
-    return BulkEditPage(auth_page, base_url)
+    form = BulkEditPage(auth_page, base_url)
+    form.expect_bulk_edit_count(1)
+    return form
 
 
 @pytest.fixture
