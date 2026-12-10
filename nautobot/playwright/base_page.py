@@ -159,6 +159,12 @@ class BasePage:
         option.wait_for(state="visible", timeout=10_000)
         option.click()
 
+    def close_select2_dropdown(self):
+        """Close the open Select2 dropdown with Escape and wait until it is closed."""
+        expect(self.page.locator(self._OPEN_DROPDOWN)).to_have_count(1)
+        self.page.keyboard.press("Escape")
+        expect(self.page.locator(self._OPEN_DROPDOWN)).to_have_count(0)
+
     # -------------------------------------------------------------------------
     # Favorites
     # -------------------------------------------------------------------------

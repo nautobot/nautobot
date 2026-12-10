@@ -1,1 +1,1 @@
-Added an `_OPEN_DROPDOWN` selector for the open Select2 dropdown to the Playwright `BasePage`.
+Added a `close_select2_dropdown` method to the Playwright `BasePage`, which closes the open Select2 dropdown.
