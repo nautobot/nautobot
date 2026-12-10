@@ -72,6 +72,11 @@ class ListPage(BasePage):
     _BULK_EDIT_PKS = "form input[type='hidden'][name='pk']"
     _BULK_EDIT_APPLY = "button[name='_apply']"
     _JOB_RESULT_URL = re.compile(r"/extras/job-results/(?P<pk>[0-9a-f-]{36})/")
+    # The page size dropdown in the paginator. Picking a size reloads the table over HTMX and pushes the new URL.
+    _PAGE_SIZE_SELECT = "#paginator select#per_page"
+    # The server marks the option of the page size it rendered. The select's value changes as soon as an option
+    # is picked, before the request that applies it, so only this attribute shows that the new size has loaded.
+    _RENDERED_PAGE_SIZE = "#paginator select#per_page option[value='{size}'][selected]"
     # The per-row overview toggle.
     _OVERVIEW_TOGGLE = "button.nb-overview-toggle"
     # Every overview fragment request, for routing and response waits.
@@ -127,6 +132,16 @@ class ListPage(BasePage):
     def expect_row_count(self, expected):
         """Assert (auto-retrying) that the table shows exactly *expected* data rows."""
         expect(self.page.locator(self._DATA_ROWS)).to_have_count(expected)
+
+    def select_page_size(self, size):
+        """Pick *size* in the page size dropdown and wait until the list has loaded at that size."""
+        self.page.locator(self._PAGE_SIZE_SELECT).select_option(str(size))
+        self.expect_page_size(size)
+        self.expect_url_contains(f"per_page={size}")
+
+    def expect_page_size(self, size):
+        """Assert (auto-retrying) that the server rendered the list at page size *size*."""
+        expect(self.page.locator(self._RENDERED_PAGE_SIZE.format(size=size))).to_have_count(1)
 
     def get_table_column_headers(self) -> list:
         """Text of all column headers, empty for the columns that have none (e.g. the checkbox or overview column).

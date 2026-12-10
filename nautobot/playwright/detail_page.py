@@ -77,6 +77,13 @@ class DetailPage(BasePage):
         self.page.locator(self._TAB_LINK.format(tab_id=tab_id)).click()
         expect(self._tab_pane(tab_id)).to_be_visible()
 
+    def open_distinct_view_tab(self, tab_id):
+        """Click the header link of the tab *tab_id*, which opens a view of its own, and wait for that view to load.
+
+        Use `open_tab` for a tab whose content is a pane of this page.
+        """
+        self._click_and_wait_for_navigation(self._TAB_LINK.format(tab_id=tab_id))
+
     def expect_tab_to_contain(self, tab_id, text):
         """Assert (auto-retrying) that the tab *tab_id* contains *text*, and that the text is visible."""
         expect(self._tab_pane(tab_id).get_by_text(text, exact=True)).to_be_visible()

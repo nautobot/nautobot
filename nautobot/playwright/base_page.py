@@ -23,6 +23,11 @@ class BasePage:
     _ENCLOSING_CARD = "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' card ')][1]"
     # One element per message. A toast stays in the DOM after it hides, so check visibility, not presence.
     _FLASH_MESSAGES = "#header_messages .alert, #toast-messages .toast"
+    # Every page renders this container. The toast template adds an nb-toast-<status> class to each toast.
+    _TOAST_CONTAINER = "#toast-messages"
+    _TOASTS = "#toast-messages .toast"
+    _STATUS_TOASTS = "#toast-messages .toast.nb-toast-{status}"
+    _TOAST_BODY = ".toast-body"
     # The page title star marks itself as the button tracking the current URL, so it needs no structural scoping.
     _FAVORITE_STAR = "[data-nb-favorite-current]"
     # One anchor per entry in the sidenav favorites flyout, whose `href` is the favorited link.
@@ -87,6 +92,26 @@ class BasePage:
     def expect_flash_message(self, text):
         """Assert (auto-retrying) that a visible flash message contains *text*."""
         expect(self.page.locator(self._FLASH_MESSAGES).filter(has_text=text)).to_be_visible()
+
+    def expect_toast(self, status, text):
+        """Assert (auto-retrying) that exactly one *status* toast is visible and that its body is *text*.
+
+        A toast hides itself after a few seconds, so call this straight after the action that shows it.
+        """
+        toast = self.page.locator(self._STATUS_TOASTS.format(status=status))
+        expect(toast).to_have_count(1)
+        expect(toast).to_be_visible()
+        expect(toast.locator(self._TOAST_BODY)).to_have_text(text)
+
+    def expect_no_toast(self):
+        """Assert (auto-retrying) that the page rendered no toast, visible or hidden."""
+        expect(self.page.locator(self._TOAST_CONTAINER)).to_have_count(1)
+        expect(self.page.locator(self._TOASTS)).to_have_count(0)
+
+    def reload(self):
+        """Reload the current URL and wait for the page to settle."""
+        self.page.reload()
+        self.wait_for_load()
 
     def go_back(self):
         """Navigate browser history back one step and wait for the page to settle."""
