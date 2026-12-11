@@ -1,3 +1,4 @@
+import html
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
+from django.core.exceptions import ImproperlyConfigured
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import override_settings, RequestFactory, tag
 from django.test.utils import override_script_prefix
@@ -23,20 +25,30 @@ from nautobot.circuits.tables import ProviderTable
 from nautobot.circuits.views import ProviderUIViewSet
 from nautobot.core.constants import GLOBAL_SEARCH_EXCLUDE_LIST, SEARCH_MAX_RESULTS
 from nautobot.core.forms.forms import TableConfigForm
-from nautobot.core.testing import TestCase
+from nautobot.core.templatetags.buttons import job_export_url
+from nautobot.core.testing import get_job_class_and_model, TestCase
 from nautobot.core.testing.api import APITestCase
 from nautobot.core.testing.context import load_event_broker_override_settings
 from nautobot.core.testing.utils import extract_page_body
-from nautobot.core.utils.lookup import get_filterset_for_model, get_model_from_name
+from nautobot.core.ui.object_detail import get_overview_panel
+from nautobot.core.utils.lookup import (
+    get_filterset_for_model,
+    get_model_from_name,
+    get_url_for_url_pattern,
+    get_url_patterns,
+)
 from nautobot.core.utils.permissions import get_permission_for_model
 from nautobot.core.views import MessagesView, NautobotMetricsView
 from nautobot.core.views.mixins import GetReturnURLMixin
 from nautobot.core.views.utils import METRICS_CACHE_KEY
+from nautobot.dcim.forms import LocationFilterForm
 from nautobot.dcim.models.locations import Location, LocationType
+from nautobot.dcim.views import LocationUIViewSet
 from nautobot.extras.choices import CustomFieldTypeChoices
-from nautobot.extras.models import FileProxy, SavedView, Status
+from nautobot.extras.models import ExportTemplate, FileProxy, Job, SavedView, Status
 from nautobot.extras.models.customfields import CustomField, CustomFieldChoice
 from nautobot.extras.registry import registry
+from nautobot.extras.utils import populate_model_features_registry
 from nautobot.users.models import ObjectPermission
 from nautobot.users.utils import serialize_user_without_config_and_views
 
@@ -64,8 +76,8 @@ class GetReturnURLMixinTestCase(TestCase):
     def test_get_return_url_explicit_punycode(self):
         """
         Replace the 'i' in '/dcim/' with a unicode dotless 'ı' and make sure we're not fooled by it.
-        """  # noqa: RUF002  # ambiguous-unicode-character-docstring -- fully intentional here!
-        request = self.factory.get("/", {"return_url": "/dcım/devices/"})  # noqa: RUF001  # ambiguous-unicode-character-string -- fully intentional here!
+        """  # ruff: ignore[ambiguous-unicode-character-docstring]  # fully intentional here!
+        request = self.factory.get("/", {"return_url": "/dcım/devices/"})  # ruff: ignore[ambiguous-unicode-character-string]  # fully intentional here!
         self.assertEqual(self.mixin.get_return_url(request=request, obj=None), "/dc%C4%B1m/devices/")
 
     def test_get_return_url_default_with_obj(self):
@@ -100,6 +112,151 @@ class ObjectListViewActionButtonsTestCase(TestCase):
         self.assertIn('id="add-button"', response_body)
         self.assertNotIn('id="actions-dropdown"', response_body)
 
+    def _provider_list_body(self):
+        response = self.client.get(reverse("circuits:provider_list"))
+        self.assertHttpStatus(response, 200)
+        return extract_page_body(response.content.decode(response.charset))
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+    def test_export_template_gets_an_action_of_its_own(self):
+        """Each Export Template is offered as an action that exports with it, without opening the dialog.
+
+        An Export Template renders its own output, so there is nothing for the dialog to ask about. The
+        trigger therefore carries every input the Job needs and must *omit* `render_job_form`: the run
+        view tests that key for truthiness, where the string "False" would be as true as any other and
+        would open the form instead of running the export.
+        """
+        self.add_permissions("extras.view_exporttemplate", "extras.run_job")
+        ExportTemplate.objects.create(
+            content_type=ContentType.objects.get_for_model(Provider),
+            name="Provider inventory",
+            description="One line per provider",
+            template_code="{% for provider in queryset %}{{ provider.name }}\n{% endfor %}",
+        )
+        body = self._provider_list_body()
+
+        self.assertIn("Export Templates", body)
+        self.assertIn("Provider inventory", body)
+        self.assertIn("One line per provider", body)  # the description becomes the entry's tooltip
+        # `job_form_modal` is what marks a trigger that runs the Job rather than opening its form; the
+        # dialog's own trigger mentions `export_template` too, that being one of its advanced fields.
+        direct_run = [hx_vals for hx_vals in re.findall(r"hx-vals='([^']+)'", body) if "job_form_modal" in hx_vals]
+        self.assertEqual(len(direct_run), 1, f"expected exactly one per-template trigger: {body}")
+        self.assertIn("export_template", direct_run[0])
+        self.assertIn("immediately", direct_run[0])
+        self.assertNotIn("render_job_form", direct_run[0])
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+    def test_export_templates_the_user_cannot_view_are_not_offered(self):
+        """The templates offered are the ones the user may view, the menu being built for them."""
+        self.add_permissions("extras.run_job")
+        ExportTemplate.objects.create(
+            content_type=ContentType.objects.get_for_model(Provider),
+            name="Provider inventory",
+            template_code="{% for provider in queryset %}{{ provider.name }}\n{% endfor %}",
+        )
+        body = self._provider_list_body()
+
+        self.assertIn("Export to file", body)  # the dialog is still offered
+        self.assertNotIn("Export Templates", body)
+        self.assertNotIn("Provider inventory", body)
+
+    def _import_button_tag(self):
+        match = re.search(r'<button[^>]*id="import-button"[^>]*>', self._provider_list_body())
+        self.assertIsNotNone(match, "import button not rendered")
+        return match.group(0)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+    def test_import_opens_job_modal(self):
+        """The Import action opens the ImportObjects job form in the modal, prefilled with the list's content type."""
+        get_job_class_and_model("nautobot.core.jobs", "ImportObjects")  # ensure the job model is enabled
+        self.add_permissions("extras.run_job")
+        button = self._import_button_tag()
+
+        run_url = reverse("extras:job_run_by_class_path", kwargs={"class_path": "nautobot.core.jobs.ImportObjects"})
+        self.assertIn(f'hx-post="{run_url}"', button)
+        hx_vals = json.loads(html.unescape(re.search(r"hx-vals='([^']+)'", button).group(1)))
+        self.assertEqual(hx_vals["job_modal_button"], "core.import_objects")
+        self.assertEqual(hx_vals["content_type"], str(ContentType.objects.get_for_model(Provider).pk))
+        self.assertTrue(hx_vals["render_job_form"])
+        self.assertTrue(hx_vals["refresh_on_close_if_done"])
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+    def test_import_disabled_without_run_job_permission(self):
+        """A user who may add objects but not run the ImportObjects job sees the Import action, disabled."""
+        get_job_class_and_model("nautobot.core.jobs", "ImportObjects")  # ensure the job model is enabled
+        button = self._import_button_tag()
+
+        self.assertIn("disabled", button)
+        self.assertIn('title="You do not have permission to run this Job."', button)
+        self.assertNotIn("hx-post", button)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+    def test_import_and_export_each_omitted_for_model_without_that_support(self):
+        """A model that sets `is_importable_model` or `is_exportable_model` to `False` has only the matching action
+        omitted from its list view."""
+        get_job_class_and_model("nautobot.core.jobs", "ImportObjects")  # ensure the job model is enabled
+        self.addCleanup(populate_model_features_registry, refresh=True)
+        for attribute, omitted, offered in (
+            ("is_importable_model", 'id="import-button"', "Export to file"),
+            ("is_exportable_model", "Export to file", 'id="import-button"'),
+        ):
+            with self.subTest(attribute=attribute):
+                with mock.patch.object(Provider, attribute, False):
+                    populate_model_features_registry(refresh=True)
+                body = self._provider_list_body()
+                self.assertIn('id="add-button"', body)
+                self.assertNotIn(omitted, body)
+                self.assertIn(offered, body)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+    def test_import_and_export_omitted_for_model_without_either_support(self):
+        """For a model that supports neither import nor export, the list view still displays the "Add" button but
+        doesn't render the dropdown caret."""
+        self.addCleanup(populate_model_features_registry, refresh=True)
+        with mock.patch.multiple(Provider, is_exportable_model=False, is_importable_model=False):
+            populate_model_features_registry(refresh=True)
+        body = self._provider_list_body()
+
+        self.assertIn('id="add-button"', body)
+        self.assertNotIn('id="actions-dropdown"', body)
+        self.assertNotIn('id="import-button"', body)
+        self.assertNotIn("Export to file", body)
+
+
+class ObjectListViewStickyHeadersTestCase(TestCase):
+    """Covers whether the `sticky_headers` argument adds `nb-table-sticky-headers` to the rendered `<table>` in list views."""
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+    def test_list_view_tables_mark_headers_sticky(self):
+        """Both list view implementations render a `<table>` that has the `nb-table-sticky-headers` class.
+
+        `NautobotHTMLRenderer.construct_table` builds the table for `circuits:provider_list`, and
+        `ObjectListView.get` builds the table for `dcim:console_connections_list`. The two methods create
+        their tables independently, so their output can diverge.
+        """
+        self.add_permissions("circuits.view_provider", "dcim.view_consoleport")
+        for url_name in ("circuits:provider_list", "dcim:console_connections_list"):
+            with self.subTest(url_name=url_name):
+                response = self.client.get(reverse(url_name))
+                self.assertHttpStatus(response, 200)
+                body = extract_page_body(response.content.decode(response.charset))
+                self.assertRegex(body, r"<table[^>]*nb-table-sticky-headers")
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+    def test_htmx_table_fragment_marks_headers_sticky(self):
+        """The HTMX table fragment renders a `<table>` that has the `nb-table-sticky-headers` class.
+
+        `components/htmx/list_view_table.html` includes `panel_table.html` independently of the initial
+        response, so the two can diverge.
+        """
+        self.add_permissions("circuits.view_provider", "dcim.view_consoleport")
+        for url_name in ("circuits:provider_list", "dcim:console_connections_list"):
+            with self.subTest(url_name=url_name):
+                response = self.client.get(reverse(url_name), headers={"HX-Request": "true"})
+                self.assertHttpStatus(response, 200)
+                self.assertRegex(response.content.decode(response.charset), r"<table[^>]*nb-table-sticky-headers")
+
 
 class ObjectListViewActionButtonsWithoutAddPermissionTestCase(TestCase):
     """Tests for the action buttons on object list views when the user lacks the `add` permission."""
@@ -110,24 +267,27 @@ class ObjectListViewActionButtonsWithoutAddPermissionTestCase(TestCase):
         self.add_permissions("circuits.view_provider")
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
-    def test_export_rendered_but_import_not_without_add_permission(self):
+    def test_export_rendered_but_import_not_without_add_or_change_permission(self):
         """
         Without the `add` permission but with the default action buttons, `export` (which does not require `add`)
-        renders inside the dropdown, while `import` (which requires `add`) does not.
+        renders inside the dropdown, while `import` (which requires `add` or `change`) does not.
         """
         response = self.client.get(reverse("circuits:provider_list"))
         self.assertHttpStatus(response, 200)
         response_body = extract_page_body(response.content.decode(response.charset))
         self.assertNotIn('id="add-button"', response_body)
         self.assertIn('id="actions-dropdown"', response_body)
-        self.assertIn("Export as CSV", response_body)
+        self.assertIn("Export to file", response_body)
         self.assertNotIn('id="import-button"', response_body)
+        # The export trigger opens the `ExportObjectList` Job's modal, so it renders disabled -- but still
+        # renders -- for a user who cannot view that Job, as this one cannot. Disabled means no HTMX wiring.
+        self.assertNotIn(f'hx-post="{job_export_url()}"', response_body)
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
-    def test_actions_dropdown_not_rendered_when_import_only_without_add_permission(self):
+    def test_actions_dropdown_not_rendered_when_import_only_without_add_or_change_permission(self):
         """
-        With `action_buttons = ("import",)` and no `add` permission, `import` cannot render (it requires `add`) and
-        there is no `export`, so no dropdown caret should render.
+        With `action_buttons = ("import",)` and no `add` permission, `import` cannot render (it requires `add` or
+        `change`) and there is no `export`, so no dropdown caret should render.
         """
         with mock.patch.object(ProviderUIViewSet, "action_buttons", ("import",)):
             response = self.client.get(reverse("circuits:provider_list"))
@@ -136,6 +296,18 @@ class ObjectListViewActionButtonsWithoutAddPermissionTestCase(TestCase):
         self.assertNotIn('id="add-button"', response_body)
         self.assertNotIn('id="actions-dropdown"', response_body)
         self.assertNotIn('id="import-button"', response_body)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+    def test_import_rendered_with_change_permission(self):
+        """With `change` but not `add` permission, `import` renders in the dropdown, as Update Only can be run."""
+        self.add_permissions("circuits.change_provider")
+        with mock.patch.object(ProviderUIViewSet, "action_buttons", ("import",)):
+            response = self.client.get(reverse("circuits:provider_list"))
+        self.assertHttpStatus(response, 200)
+        response_body = extract_page_body(response.content.decode(response.charset))
+        self.assertNotIn('id="add-button"', response_body)
+        self.assertIn('id="actions-dropdown"', response_body)
+        self.assertIn('id="import-button"', response_body)
 
 
 class HomeViewTestCase(TestCase):
@@ -282,16 +454,29 @@ class HomeViewTestCase(TestCase):
         url = reverse("home")
         response = self.client.get(url)
 
-        def assertBodyContains(html):
-            return self.assertBodyContains(response, html, html=True)
-
-        assertBodyContains("""<h2 class="d-inline fs-4 fw-bold nb-text-none text-body">Organization</h2>""")
-        assertBodyContains("""<h3 class="fw-normal fs-4 lh-base"><a href="/dcim/locations/">Locations</a></h3>""")
-        assertBodyContains("""<h2 class="d-inline fs-4 fw-bold nb-text-none text-body">DCIM</h2>""")
-        assertBodyContains("""<h3 class="fw-normal fs-4 lh-base"><a href="/dcim/devices/">Devices</a></h3>""")
-        assertBodyContains("""<h2 class="d-inline fs-4 fw-bold nb-text-none text-body">IPAM</h2>""")
-        assertBodyContains("""<h3 class="fw-normal fs-4 lh-base"><a href="/ipam/prefixes/">Prefixes</a></h3>""")
-        assertBodyContains("""<h3 class="fw-normal fs-4 lh-base"><a href="/ipam/ip-addresses/">IP Addresses</a></h3>""")
+        self.assertBodyContains(
+            response, """<h2 class="d-inline fs-4 fw-bold nb-text-none text-body">Organization</h2>""", html=True
+        )
+        self.assertBodyContains(
+            response, """<h3 class="fw-normal fs-4 lh-base"><a href="/dcim/locations/">Locations</a></h3>""", html=True
+        )
+        self.assertBodyContains(
+            response, """<h2 class="d-inline fs-4 fw-bold nb-text-none text-body">DCIM</h2>""", html=True
+        )
+        self.assertBodyContains(
+            response, """<h3 class="fw-normal fs-4 lh-base"><a href="/dcim/devices/">Devices</a></h3>""", html=True
+        )
+        self.assertBodyContains(
+            response, """<h2 class="d-inline fs-4 fw-bold nb-text-none text-body">IPAM</h2>""", html=True
+        )
+        self.assertBodyContains(
+            response, """<h3 class="fw-normal fs-4 lh-base"><a href="/ipam/prefixes/">Prefixes</a></h3>""", html=True
+        )
+        self.assertBodyContains(
+            response,
+            """<h3 class="fw-normal fs-4 lh-base"><a href="/ipam/ip-addresses/">IP Addresses</a></h3>""",
+            html=True,
+        )
 
 
 class AppDocsViewTestCase(TestCase):
@@ -505,7 +690,30 @@ class SearchContentTypeView(TestCase):
         )
         # Asserting that the field label is present is much simpler and almost equally as reliable as asserting the field itself.
         self.assertBodyContains(response, '<label for="embedded_id_location_type">Location type:</label>', html=True)
+        self.assertBodyContains(response, '<label for="embedded_id_q">Search:</label>', html=True)
         self.assertBodyContains(response, '<div class="nb-embedded-search-results">', html=True)
+
+    def test_search_content_type_renders_q_field_last(self):
+        response = self.client.get(
+            reverse("search_content_type", kwargs={"content_type": "dcim.location"}), headers={"HX-Request": "true"}
+        )
+        self.assertHttpStatus(response, 200)
+        rendered_fields = re.findall(r'id="embedded_id_([^"]+)"', response.content.decode(response.charset))
+        self.assertIn("q", rendered_fields)
+        self.assertEqual(rendered_fields[-1], "q")
+
+    def test_search_content_type_renders_no_q_field_when_filter_form_has_none(self):
+        base_fields = LocationFilterForm.base_fields  # pylint: disable=no-member
+        base_fields_without_q = {name: field for name, field in base_fields.items() if name != "q"}
+        with mock.patch.object(LocationFilterForm, "base_fields", base_fields_without_q):
+            response = self.client.get(
+                reverse("search_content_type", kwargs={"content_type": "dcim.location"}),
+                headers={"HX-Request": "true"},
+            )
+        self.assertHttpStatus(response, 200)
+        rendered_fields = re.findall(r'id="embedded_id_([^"]+)"', response.content.decode(response.charset))
+        self.assertIn("location_type", rendered_fields)
+        self.assertNotIn("q", rendered_fields)
 
     def test_search_content_type_with_initial_value(self):
         location_type = LocationType.objects.create(name="Test Location Type")
@@ -587,6 +795,36 @@ class LiveSearchViewTestCase(TestCase):
             html=True,
         )
 
+    def test_live_search_job_row_links_to_run(self):
+        """The Job row and its play link should lead to the same Run/Schedule page."""
+        self.add_permissions("extras.view_job", "extras.run_job")
+        job = Job.objects.get(name="Export Object List")
+        Job.objects.filter(pk=job.pk).update(enabled=True, installed=True)
+        response = self.client.get(
+            reverse("live_search", kwargs={"path": reverse("extras:job_list")[1:]}, query={"q": job.name}),
+            headers={"HX-Request": "true"},
+        )
+        run_url = reverse("extras:job_run", kwargs={"pk": job.pk})
+        self.assertContains(response, f'href="{run_url}"')
+        self.assertContains(response, f'onclick="window.location.href = &quot;{run_url}&quot;;"')
+
+    def test_live_search_disables_unrunnable_job_rows(self):
+        """Neither the name link nor the row can open a Job the user cannot run."""
+        self.add_permissions("extras.view_job")
+        job = Job.objects.get(name="Export Object List")
+        search_url = reverse("live_search", kwargs={"path": reverse("extras:job_list")[1:]}, query={"q": job.name})
+        run_url = reverse("extras:job_run", kwargs={"pk": job.pk})
+
+        for enabled, installed, can_run in ((True, True, False), (False, True, True), (True, False, True)):
+            with self.subTest(enabled=enabled, installed=installed, can_run=can_run):
+                Job.objects.filter(pk=job.pk).update(enabled=enabled, installed=installed)
+                if can_run:
+                    self.add_permissions("extras.run_job")
+                response = self.client.get(search_url, headers={"HX-Request": "true"})
+                self.assertContains(response, job.name)
+                self.assertContains(response, 'aria-disabled="true"')
+                self.assertNotContains(response, run_url)
+
     def test_live_search_empty(self):
         """GET with ?q with no matches response is empty."""
         response = self.client.get(
@@ -644,6 +882,24 @@ class MessagesViewTestCase(TestCase):
         self.assertEqual(redirect.path, reverse("login"))
         self.assertEqual(urllib.parse.parse_qs(redirect.query)["next"], [reverse("messages")])
 
+    def test_signed_out_pages_do_not_watch_for_messages(self):
+        """The login page does not poll for messages, which would only redirect it back to the login view."""
+        self.client.logout()
+        response = self.client.get(reverse("login"))
+        self.assertNotContains(response, "watchMessages")
+
+    def test_signed_in_pages_watch_for_messages(self):
+        """A page rendered for an authenticated user starts polling for new messages."""
+        response = self.client.get(reverse("home"))
+        self.assertContains(response, f"window.nb.messages.watchMessages('{reverse('messages')}');")
+
+    def build_request(self):
+        request = RequestFactory().get("/messages/", headers={"HX-Request": "true"})
+        # Use `CookieStorage` for test simplicity, `SessionStorage` which is actually in use would require additionally mocking session middleware.
+        request._messages = messages.storage.cookie.CookieStorage(request)
+        request.user = self.user
+        return request
+
     def test_empty(self):
         """When there are no messages queued, response contains an empty header_messages container."""
         response = self.client.get(reverse("messages"), headers={"HX-Request": "true"})
@@ -652,30 +908,69 @@ class MessagesViewTestCase(TestCase):
         )
 
     def test_messages(self):
-        """When there are messages queued, response contains them in the header_messages container."""
-        request = RequestFactory().get("/messages/", headers={"HX-Request": "true"})
-        # Use `CookieStorage` for test simplicity, `SessionStorage` which is actually in use would require additionally mocking session middleware.
-        request._messages = messages.storage.cookie.CookieStorage(request)
-        request.user = self.user
+        """When there are messages queued, response contains them as ephemeral toasts."""
+        request = self.build_request()
         messages.info(request, "Test info message")
         messages.success(request, "Test success message")
+        response = MessagesView.as_view()(request)
+        self.assertBodyContains(
+            response, '<div aria-atomic="false" aria-live="polite" id="header_messages"></div>', html=True
+        )
+        self.assertBodyContains(response, "nb-toast-info")
+        self.assertBodyContains(response, "Test info message")
+        self.assertBodyContains(response, "nb-toast-success")
+        self.assertBodyContains(response, "Test success message")
+        self.assertNotContains(response, 'data-bs-autohide="false"')
+
+    def test_header_messages(self):
+        """Messages tagged `header_message` are rendered in the header_messages container instead of as toasts."""
+        request = self.build_request()
+        messages.warning(request, "Test header message", extra_tags="header_message")
         response = MessagesView.as_view()(request)
         self.assertBodyContains(
             response,
             """
                 <div aria-atomic="false" aria-live="polite" id="header_messages">
-                    <div class="alert alert-info alert-dismissable" role="alert">
+                    <div class="alert alert-warning alert-dismissable" role="alert">
                         <button type="button" class="btn-close float-end" data-bs-dismiss="alert" aria-label="Close"></button>
-                        Test info message
-                    </div>
-                    <div class="alert alert-success alert-dismissable" role="alert">
-                        <button type="button" class="btn-close float-end" data-bs-dismiss="alert" aria-label="Close"></button>
-                        Test success message
+                        Test header message
                     </div>
                 </div>
             """,
             html=True,
         )
+        self.assertNotContains(response, "nb-toast")
+
+    def test_indefinite_messages(self):
+        """Messages tagged `indefinite` are rendered as toasts that do not dismiss themselves."""
+        request = self.build_request()
+        messages.error(request, "Test indefinite message", extra_tags="indefinite")
+        response = MessagesView.as_view()(request)
+        self.assertBodyContains(
+            response, '<div aria-atomic="false" aria-live="polite" id="header_messages"></div>', html=True
+        )
+        self.assertBodyContains(response, "nb-toast-danger")
+        self.assertBodyContains(response, "Test indefinite message")
+        self.assertBodyContains(response, 'data-bs-autohide="false"')
+
+    def test_header_message_indefinite_messages(self):
+        """Messages tagged both `header_message` and `indefinite` are rendered as alerts, ignoring the `indefinite` tag."""
+        request = self.build_request()
+        messages.warning(request, "Test indefinite header message", extra_tags="header_message indefinite")
+        response = MessagesView.as_view()(request)
+        self.assertBodyContains(
+            response,
+            """
+                <div aria-atomic="false" aria-live="polite" id="header_messages">
+                    <div class="alert alert-warning alert-dismissable" role="alert">
+                        <button type="button" class="btn-close float-end" data-bs-dismiss="alert" aria-label="Close"></button>
+                        Test indefinite header message
+                    </div>
+                </div>
+            """,
+            html=True,
+        )
+        self.assertNotContains(response, "nb-toast")
 
     def test_search_content_type_bad_request_when_no_htmx(self):
         """Request made from a client other than HTMX results in HTTP 400 response."""
@@ -924,6 +1219,15 @@ class FilterFormsTestCase(TestCase):
 
         response = self.client.get(reverse("circuits:circuit_list"))
         self.assertBodyContains(response, filter_tabs, html=True)
+
+    def test_filter_form_drawer_does_not_render_q_field(self):
+        """Assert the filter form drawer omits the `q` field, which only the object embedded search form renders."""
+        self.add_permissions("dcim.view_location")
+        response = self.client.get(reverse("dcim:location_list"))
+        self.assertHttpStatus(response, 200)
+        rendered_fields = re.findall(r'id="id_([^"]+)"', extract_page_body(response.content.decode(response.charset)))
+        self.assertIn("location_type", rendered_fields)
+        self.assertNotIn("q", rendered_fields)
 
     def test_filtering_on_custom_select_filter_field(self):
         """Assert CustomField select and multiple select fields can be filtered using multiple entries"""
@@ -1289,6 +1593,76 @@ class LoginUITestCase(TestCase):
         self.assertNotIn("pass", cm.output)
 
 
+class AuthenticationEnforcedTestCase(TestCase):
+    r"""
+    Test that all\* registered views require authentication to access.
+
+    \* with a very small number of known exceptions such as login and logout views.
+    """
+
+    def test_all_views_require_authentication(self):
+        self.client.logout()
+        url_patterns = get_url_patterns(ignore_redirects=True)
+
+        for url_pattern in url_patterns:
+            with self.subTest(url_pattern=url_pattern):
+                url = get_url_for_url_pattern(url_pattern)
+
+                if "/plugins/example-app/" in url and not url.startswith("/plugins/example-app/docs/"):
+                    # We're generally not interested in whether the example-app enforces authentication
+                    continue
+
+                response = self.client.get(url, follow=True)
+
+                if response.status_code == 405:  # Method not allowed
+                    response = self.client.post(url, follow=True)
+
+                # Is a view that *should* be open to unauthenticated users?
+                if url in [
+                    "/admin/login/",
+                    "/health/",
+                    "/login/",
+                    "/media-failure/",
+                    "/robots.txt",
+                    "/template.css",
+                ]:
+                    self.assertHttpStatus(response, 200, msg=url)
+                elif response.status_code == 200:
+                    # UI views generally should redirect unauthenticated users to the appropriate login page
+                    if url.startswith("/admin"):
+                        if "logout" in url:
+                            # /admin/logout/ sets next=/admin/ because having login redirect to logout would be silly
+                            redirect_url = "/admin/login/?next=/admin/"
+                        else:
+                            redirect_url = f"/admin/login/?next={url}"
+                    else:
+                        if "logout" in url:
+                            # /logout/ sets next=/ because having login redirect back to logout would be silly
+                            redirect_url = "/login/?next=/"
+                        else:
+                            redirect_url = f"/login/?next={url}"
+                    self.assertRedirects(response, redirect_url)
+                elif response.status_code != 403:
+                    if any(
+                        url.startswith(path)
+                        for path in [
+                            "/app-launch/",  # social auth
+                            "/complete/",  # social auth
+                            "/health/string/",  # health-check
+                            "/idp-launch/",  # social auth
+                            "/login/",  # social auth
+                            "/media/",  # MEDIA_ROOT
+                            "/plugins/example-app/docs/",  # STATIC_ROOT
+                        ]
+                    ):
+                        self.assertEqual(response.status_code, 404)
+                    else:
+                        self.fail(
+                            f"Unexpected {response.status_code} response at {url}: "
+                            + response.content.decode(response.charset)
+                        )
+
+
 class MetricsViewTestCase(TestCase):
     def query_and_parse_metrics(self):
         response = self.client.get(reverse("metrics"))
@@ -1549,6 +1923,14 @@ class TestObjectDetailView(TestCase):
         self.add_permissions("circuits.view_provider", "circuits.view_circuit")
         self.url = reverse("circuits:provider", args=(self.provider.pk,))
 
+    def test_detail_view_table_panels_are_not_sticky(self):
+        """A detail view renders its object table panel without `nb-table-sticky-headers`."""
+        response = self.client.get(self.url)
+        self.assertHttpStatus(response, 200)
+        body = extract_page_body(response.content.decode(response.charset))
+        self.assertRegex(body, r"<table")
+        self.assertNotIn("nb-table-sticky-headers", body)
+
     @override_settings(PAGINATE_COUNT=5)
     def test_object_table_panel(self):
         response = self.client.get(self.url)
@@ -1645,3 +2027,140 @@ class ViewSetCustomActionsTestCase(TestCase):
         self.add_permissions("dcim.add_location", "dcim.change_location")
         response = self.client.get(url)
         self.assertEqual(response.status_code, 200)
+
+
+class ObjectOverviewViewTestCase(TestCase):
+    """Tests for the object overview endpoint rendering an object's overview row."""
+
+    def setUp(self):
+        super().setUp()
+        self.location = Location.objects.first()
+        self.url = reverse("dcim:location_overview", kwargs={"pk": self.location.pk})
+        self.add_permissions("dcim.view_location")
+
+    def test_default_overview(self):
+        """With no overview options set, the overview is built from the object detail view's fields panel."""
+        response = self.client.get(self.url, headers={"HX-Request": "true"})
+        self.assertHttpStatus(response, 200)
+        keys = re.findall(r"<dt>(.*?)</dt>", response.content.decode(response.charset))
+        self.assertEqual(
+            keys,
+            ["Location Type", "Status", "Parent", "Tenant", "Facility", "AS Number", "Time Zone", "Description"],
+        )
+
+    def test_overview_fields(self):
+        """`overview_fields` renders the named fields with their key and value transforms applied."""
+        overview_fields = {"name": {"key_transform": "Label", "value_transforms": [lambda value: "VALUE"]}}
+        with mock.patch.object(LocationUIViewSet, "overview_fields", overview_fields):
+            response = self.client.get(self.url, headers={"HX-Request": "true"})
+        self.assertHttpStatus(response, 200)
+        self.assertHTMLEqual(
+            response.content.decode(response.charset),
+            f'<tr class="nb-overview-row" id="overview-{self.location.pk}"><td class="p-0" colspan="100">'
+            '<dl class="nb-overview-fields" style="--nb-overview-rows: 1;">'
+            '<div class="nb-overview-field nb-overview-field-column-end"><dt>Label</dt><dd>VALUE</dd></div>'
+            "</dl></td></tr>",
+        )
+
+    def test_overview_html(self):
+        """`overview_html` is rendered as an inline template against the object."""
+        with mock.patch.object(LocationUIViewSet, "overview_html", "<b>{{ object.name }}</b>"):
+            response = self.client.get(self.url, headers={"HX-Request": "true"})
+        self.assertHttpStatus(response, 200)
+        self.assertHTMLEqual(
+            response.content.decode(response.charset),
+            f'<tr class="nb-overview-row" id="overview-{self.location.pk}">'
+            f'<td class="p-0" colspan="100"><b>{self.location.name}</b></td></tr>',
+        )
+
+    def test_overview_template_name(self):
+        """`overview_template_name` is rendered as the named template against the object."""
+        template_name = "components/panel/body_wrapper_generic_table.html"
+        with mock.patch.object(LocationUIViewSet, "overview_template_name", template_name):
+            response = self.client.get(self.url, headers={"HX-Request": "true"})
+        self.assertHttpStatus(response, 200)
+        self.assertHTMLEqual(
+            response.content.decode(response.charset),
+            f'<tr class="nb-overview-row" id="overview-{self.location.pk}"><td class="p-0" colspan="100">'
+            '<table class="collapse show table table-hover"></table></td></tr>',
+        )
+
+    def test_overview_colspans(self):
+        """The requested colspans are rendered as an offset cell and a content cell."""
+        with mock.patch.object(LocationUIViewSet, "overview_html", "<b>{{ object.name }}</b>"):
+            response = self.client.get(
+                self.url, {"colspan_content": 3, "colspan_offset": 2}, headers={"HX-Request": "true"}
+            )
+        self.assertHttpStatus(response, 200)
+        self.assertHTMLEqual(
+            response.content.decode(response.charset),
+            f'<tr class="nb-overview-row" id="overview-{self.location.pk}"><td colspan="2"></td>'
+            f'<td class="p-0" colspan="3"><b>{self.location.name}</b></td></tr>',
+        )
+
+    def test_overview_colspan_offset_zero(self):
+        """A zero `colspan_offset` renders no offset cell at all."""
+        with mock.patch.object(LocationUIViewSet, "overview_html", "<b>{{ object.name }}</b>"):
+            response = self.client.get(
+                self.url, {"colspan_content": 4, "colspan_offset": 0}, headers={"HX-Request": "true"}
+            )
+        self.assertHttpStatus(response, 200)
+        self.assertHTMLEqual(
+            response.content.decode(response.charset),
+            f'<tr class="nb-overview-row" id="overview-{self.location.pk}">'
+            f'<td class="p-0" colspan="4"><b>{self.location.name}</b></td></tr>',
+        )
+
+    def test_overview_colspans_fall_back_to_defaults(self):
+        """Invalid colspans fall back to no offset and a full-width content cell."""
+        for colspans in (
+            {"colspan_content": "three", "colspan_offset": "two"},
+            {"colspan_content": -3, "colspan_offset": -2},
+            {"colspan_content": "", "colspan_offset": ""},
+        ):
+            with (
+                self.subTest(colspans=colspans),
+                mock.patch.object(LocationUIViewSet, "overview_html", "<b>{{ object.name }}</b>"),
+            ):
+                response = self.client.get(self.url, colspans, headers={"HX-Request": "true"})
+                self.assertHttpStatus(response, 200)
+                self.assertHTMLEqual(
+                    response.content.decode(response.charset),
+                    f'<tr class="nb-overview-row" id="overview-{self.location.pk}">'
+                    f'<td class="p-0" colspan="100"><b>{self.location.name}</b></td></tr>',
+                )
+
+    def test_overview_placeholder_when_panel_declines_to_render(self):
+        """A panel whose `should_render()` is False yields the placeholder row instead."""
+        panel = get_overview_panel(LocationUIViewSet.object_detail_content)
+        with mock.patch.object(panel, "should_render", return_value=False):
+            response = self.client.get(self.url, headers={"HX-Request": "true"})
+        self.assertHttpStatus(response, 200)
+        self.assertHTMLEqual(
+            response.content.decode(response.charset),
+            f'<tr class="nb-overview-row" id="overview-{self.location.pk}"><td class="p-0" colspan="100">'
+            '<p class="mb-0 px-10 py-4 text-secondary">— No details to display —</p></td></tr>',
+        )
+
+    def test_overview_arguments_are_mutually_exclusive(self):
+        """Setting more than one overview option is a misconfiguration."""
+        self.client.raise_request_exception = False
+        with (
+            mock.patch.object(LocationUIViewSet, "overview_html", "<b>{{ object.name }}</b>"),
+            mock.patch.object(LocationUIViewSet, "overview_template_name", "components/htmx/overview.html"),
+        ):
+            response = self.client.get(self.url, headers={"HX-Request": "true"})
+        self.assertEqual(response.status_code, 500)
+        self.assertIsInstance(response.exc_info[1], ImproperlyConfigured)
+
+    def test_overview_bad_request_when_no_htmx(self):
+        """A non-HTMX request to the overview endpoint is rejected."""
+        response = self.client.get(self.url)
+        self.assertEqual(response.status_code, 400)
+
+
+class ObjectOverviewViewWithoutPermissionTestCase(TestCase):
+    def test_overview_requires_view_permission(self):
+        location = Location.objects.first()
+        url = reverse("dcim:location_overview", kwargs={"pk": location.pk})
+        self.assertHttpStatus(self.client.get(url), 403)

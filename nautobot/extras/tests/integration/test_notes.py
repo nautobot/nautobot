@@ -1,39 +1,43 @@
-from django.urls import reverse
+"""Notes tab: create and edit a note on an object."""
 
-from nautobot.core.testing.integration import SeleniumTestCase
-from nautobot.dcim.models import Location, LocationType
-from nautobot.extras.models import Status
+import pytest
+
+from nautobot.dcim.tests.integration.pages.location_detail_page import LocationDetailPage
+from nautobot.extras.tests.integration.pages.notes_page import ObjectNotesPage
+from nautobot.playwright.helpers import unique_name
 
 
-class NoteTestCase(SeleniumTestCase):
-    """
-    Integration test to check nautobot.extras.models.notes view, add and markdown functionality.
-    """
+class NoteTestCase:
+    """The Notes tab of an object detail view: adding a note and editing one."""
 
-    def setUp(self):
-        super().setUp()
-        self.login_as_superuser()
+    @pytest.mark.behavioral
+    def test_create_note(self, auth_page, base_url, api, created_location):
+        """A note added from the Notes tab is shown in the notes table and saved against the object."""
+        text = f"{unique_name()} maintenance notice"
+        LocationDetailPage(auth_page, base_url).navigate(created_location["id"])
+        notes = ObjectNotesPage(auth_page, base_url)
+        notes.open_notes_tab()
 
-    def test_create_and_update(self):
-        """
-        Test initial add and then update of a new Note
-        """
-        location_type, _ = LocationType.objects.get_or_create(name="Campus")
-        location_status = Status.objects.get_for_model(Location).first()
-        location = Location.objects.create(name="Location 1", location_type=location_type, status=location_status)
+        notes.add_note(text)
 
-        # Navigate to the created location.
-        self.browser.visit(f"{self.live_server_url}{reverse('dcim:location', kwargs={'pk': location.pk})}")
+        notes.expect_flash_message("Created note")
+        notes.expect_note(text)
+        saved = api.get(f"/api/dcim/locations/{created_location['id']}/notes/").json()["results"]
+        assert text in [note["note"] for note in saved]
 
-        # Verify notes tab shows up and click it.
-        self.assertTrue(self.browser.links.find_by_partial_href(f"/dcim/locations/{location.pk}/notes/"))
-        self.browser.links.find_by_partial_href(f"/dcim/locations/{location.pk}/notes/").click()
+    @pytest.mark.behavioral
+    def test_update_note(self, auth_page, base_url, api, created_location, created_note):
+        """Editing a note replaces its body in the notes table."""
+        new_text = f"{unique_name()} updated note"
+        notes = ObjectNotesPage(auth_page, base_url)
+        notes.navigate_to_notes_tab("/dcim/locations/", created_location["id"])
 
-        # Fill out the form.
-        self.fill_input("note", "This is a maintenance notice.")
+        notes.edit_note(created_note["note"], new_text)
 
-        # Click that "Create" button
-        self.browser.find_by_xpath("//button[contains(normalize-space(), 'Create')]").click()
-
-        # Verify form redirect and presence of content.
-        self.assertTrue(self.browser.is_text_present("Created note"))
+        notes.expect_flash_message("Modified note")
+        # NOTE: The edit link returns to the object's main tab, not to Notes (NAUTOBOT-1656).
+        # Remove this open_notes_tab() call when that bug is fixed.
+        notes.open_notes_tab()
+        notes.expect_note(new_text)
+        notes.expect_note(created_note["note"], present=False)
+        assert api.get(f"/api/extras/notes/{created_note['id']}/").json()["note"] == new_text

@@ -1,0 +1,1 @@
+Fixed missing tooltip on custom link and job buttons that fail to render, caused by Bootstrap disabling pointer events on disabled buttons.

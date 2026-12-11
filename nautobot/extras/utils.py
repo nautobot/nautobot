@@ -13,6 +13,7 @@ from typing import Optional, TYPE_CHECKING, Union
 
 from django.apps import apps
 from django.conf import settings
+from django.contrib.auth.models import Group
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
@@ -33,6 +34,7 @@ from nautobot.core.models import BaseModel
 from nautobot.core.models.managers import TagsManager
 from nautobot.core.models.utils import find_models_with_matching_fields
 from nautobot.core.utils.cache import construct_cache_key
+from nautobot.core.utils.config import get_settings_or_config
 from nautobot.core.utils.data import is_uuid
 from nautobot.core.utils.lookup import get_filterset_for_model, get_model_for_view_name
 from nautobot.core.utils.requests import is_single_choice_field
@@ -47,6 +49,7 @@ from nautobot.extras.constants import (
     EXTRAS_FEATURES,
     JOB_MAX_NAME_LENGTH,
     JOB_OVERRIDABLE_FIELDS,
+    KUBERNETES_JSON_HEADERS,
 )
 from nautobot.extras.exceptions import KubernetesJobManifestError
 from nautobot.extras.registry import registry
@@ -55,6 +58,49 @@ if TYPE_CHECKING:
     from nautobot.extras.models import JobQueue
 
 logger = logging.getLogger(__name__)
+
+
+def resolve_object_urls(references):
+    """
+    Map each `(content_type_id, object_id)` tuple in `references` to that object's URL, for those that resolve at all.
+
+    Used to efficiently support tables of archived log models, such as `ArchivedObjectChange` which has a
+    `content_type_id` and `object_id` instead of the true GenericForeignKey that's present on `ObjectChange`.
+
+    Performs one query per distinct content type provided, which is more efficient than the naive table column
+    implementation which would perform one query per row.
+
+    If the given reference tuple doesn't resolve (missing content-type, no object with the given ID, or no detail URL
+    for the given model), the reference is omitted entirely from the returned result. This is a common scenario.
+
+    Args:
+        references (iterable): `(content_type_id, object_id)` pairs.
+
+    Returns:
+        (dict): Maps each tuple that has a URL to that URL.
+    """
+    by_content_type = collections.defaultdict(set)
+    for content_type_id, object_id in references:
+        if content_type_id is not None and object_id is not None:
+            by_content_type[content_type_id].add(object_id)
+
+    urls = {}
+    for content_type_id, object_ids in by_content_type.items():
+        try:
+            model = ContentType.objects.get_for_id(content_type_id).model_class()
+        except ContentType.DoesNotExist:
+            continue
+        if model is None:
+            continue
+        # Use _base_manager instead of objects, so as to bypass default managers like StaticGroupAssociation.objects,
+        # which apply default filters that would not be desired here.
+        for obj in model._base_manager.filter(pk__in=object_ids):
+            with contextlib.suppress(AttributeError):
+                url = obj.get_absolute_url()
+                if url:
+                    urls[(content_type_id, obj.pk)] = url
+
+    return urls
 
 
 def get_base_template(base_template: Optional[str], model: type[Model]) -> str:
@@ -201,6 +247,9 @@ def get_change_logged_m2m_through_side_field_names():
     attribute `is_m2m_change_logged = False` (e.g. `UserSavedViewAssociation`, which records per-user
     preferences rather than shared data).
 
+    This does not account for the runtime `CHANGELOG_M2M_EXCLUDED_ASSOCIATIONS` configuration; use
+    `get_change_logged_m2m_side_field_names` to determine which sides of a given through model to change-log.
+
     Cache is cleared by the post_migrate signal (nautobot.extras.signals.post_migrate_clear_content_type_caches).
 
     Returns:
@@ -211,6 +260,39 @@ def get_change_logged_m2m_through_side_field_names():
         for through, side_field_names in get_explicit_m2m_through_side_field_names().items()
         if getattr(through, "is_m2m_change_logged", True)
     }
+
+
+def get_change_logged_m2m_side_field_names(through):
+    """Get the names of the "side" fields of `through` whose related objects should be change-logged.
+
+    Starts from `get_change_logged_m2m_through_side_field_names` and removes any sides excluded by the
+    `CHANGELOG_M2M_EXCLUDED_ASSOCIATIONS` configuration, which maps `app_label.modelname` of a through model to a
+    list of side field names to exclude. Only explicitly listed sides are excluded, so an empty list excludes
+    nothing. Unlike the functions above, this is not memoized: the configuration may be changed at runtime via
+    Constance, and a per-process cache would go stale in every other process. Constance already caches its values
+    in the shared Django cache.
+
+    Args:
+        through (Model): Any model class; models that are not change-logged M2M through models yield no sides.
+
+    Returns:
+        tuple: `(side_field_name, ...)`
+    """
+    side_field_names = get_change_logged_m2m_through_side_field_names().get(through)
+    if not side_field_names:
+        return ()
+
+    excluded_associations = get_settings_or_config("CHANGELOG_M2M_EXCLUDED_ASSOCIATIONS", fallback={})
+    if not isinstance(excluded_associations, dict):
+        logger.warning(
+            "CHANGELOG_M2M_EXCLUDED_ASSOCIATIONS must be a dict, not %s; ignoring it",
+            type(excluded_associations).__name__,
+        )
+        return side_field_names
+
+    excluded_associations = {label.lower(): sides for label, sides in excluded_associations.items()}
+    excluded_sides = excluded_associations.get(through._meta.label_lower, [])
+    return tuple(name for name in side_field_names if name not in excluded_sides)
 
 
 @deconstructible
@@ -260,6 +342,14 @@ class FeatureQuery:
         Raises a KeyError if the given feature doesn't exist.
         """
         return registry["model_features"][self.feature].items()
+
+    def includes(self, model):
+        """
+        Return whether the given model class or instance supports this feature.
+        """
+        populate_model_features_registry()
+        app_label, model_name = model._meta.label_lower.split(".")
+        return model_name in registry["model_features"].get(self.feature, {}).get(app_label, [])
 
     def get_choices(self):
         """
@@ -405,6 +495,18 @@ def populate_model_features_registry(refresh=False):
         {
             "feature_name": "custom_fields",
             "field_names": ["_custom_field_data"],
+            # Models with `_custom_field_data` can opt out via `is_custom_field_model = False`.
+            "additional_constraints": {"is_custom_field_model": True},
+        },
+        {
+            "feature_name": "export",
+            "field_names": [],
+            "additional_constraints": {"is_exportable_model": True},
+        },
+        {
+            "feature_name": "import",
+            "field_names": [],
+            "additional_constraints": {"is_importable_model": True},
         },
         {
             "feature_name": "metadata",
@@ -444,6 +546,13 @@ def populate_model_features_registry(refresh=False):
         )
         feature_name = lookup_conf["feature_name"]
         registry["model_features"][feature_name] = registry_items
+
+    # Add the plain Django models that the import/export Jobs also support, in addition to Nautobot's own models.
+    # ContentTypes are created and removed by Django as models are installed, so they may be exported but not imported.
+    for model_class, feature_names in ((Group, ("export", "import")), (ContentType, ("export",))):
+        app_label, model_name = model_class._meta.label_lower.split(".")
+        for feature_name in feature_names:
+            registry["model_features"][feature_name].setdefault(app_label, []).append(model_name)
 
     if not registry.get("populate_model_features_registry_called", False):
         registry["populate_model_features_registry_called"] = True
@@ -848,7 +957,9 @@ def run_kubernetes_job_and_return_job_result(job_result, job_kwargs):
         with build_kubernetes_api_client() as api_client:
             api_instance = kubernetes.client.BatchV1Api(api_client)
             job_result.log(f"Creating job pod {pod_name} in namespace {pod_namespace}")
-            api_instance.create_namespaced_job(body=pod_manifest, namespace=pod_namespace)
+            api_instance.create_namespaced_job(
+                body=pod_manifest, namespace=pod_namespace, _headers=dict(KUBERNETES_JSON_HEADERS)
+            )
 
     transaction.on_commit(create_kubernetes_job)
     return job_result
@@ -1058,6 +1169,7 @@ def bulk_delete_with_bulk_change_logging(qs, batch_size=1000):
     with transaction.atomic():
         try:
             change_context.defer_object_changes = True
+            change_context.skip_deleted_object_changes = True
 
             # Snapshot parent PKs first so deletes in earlier batches do not shift later ones.
             parent_pks = list(qs.values_list("pk", flat=True))
@@ -1112,6 +1224,7 @@ def bulk_delete_with_bulk_change_logging(qs, batch_size=1000):
             return total_deleted, deleted_by_label
         finally:
             change_context.defer_object_changes = False
+            change_context.skip_deleted_object_changes = False
             change_context.reset_deferred_object_changes()
 
 

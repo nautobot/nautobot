@@ -117,7 +117,9 @@ class PieEChartsStrategy(EChartsStrategy):
             {
                 "name": s["name"],
                 "type": EChartsTypeChoices.PIE,
-                "data": [{"name": name, "value": value} for name, value in zip(data.get("x", []), s["data"])],
+                "data": [
+                    {"name": name, "value": value} for name, value in zip(data.get("x", []), s["data"], strict=True)
+                ],
                 "radius": s.get("radius", "50%"),
                 "center": s.get("center", ["50%", "50%"]),
             }

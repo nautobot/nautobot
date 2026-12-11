@@ -204,3 +204,37 @@ def to_meters(length, unit):
     if unit == choices.CableLengthUnitChoices.UNIT_INCH:
         return length * Decimal("0.3048") * 12
     raise ValueError(f"Unknown unit {unit}. Must be 'km', 'm', 'cm', 'mi', 'ft', or 'in'.")
+
+
+def to_int_or_none(value):
+    """
+    Coerce `value` to an int, returning None if it isn't coercible.
+
+    Args:
+        value (any): The value to coerce
+    """
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def coerce_paginate_count(value):
+    """
+    Return `value` as a positive integer page size, or None if it isn't a valid one.
+
+    Accepts integers, numeric strings such as `"50"`, and whole-number floats such as `50.0`. Rejects booleans (even
+    though they are `int` instances) and floats with a fractional part rather than truncating them.
+
+    Page sizes may come from user input or from stored data (such as a SavedView's `config`) that was written
+    directly to the database, so this never raises.
+    """
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, float) and not value.is_integer():
+        return None
+    try:
+        value = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return value if value > 0 else None

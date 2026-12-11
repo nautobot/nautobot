@@ -1,1 +1,1 @@
-from .jobs import ChildJob  # noqa: F401
+from .jobs import ChildJob  # ruff: ignore[unused-import]

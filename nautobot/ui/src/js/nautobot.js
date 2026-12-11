@@ -1,7 +1,5 @@
 /* eslint import/order: ['error', { alphabetize: { order: 'asc' }, 'newlines-between': 'ignore' }] */
 
-import '../scss/nautobot.scss';
-
 import * as bootstrap from 'bootstrap';
 window.bootstrap = bootstrap;
 
@@ -46,30 +44,38 @@ import 'select2';
 import { initializeCheckboxes } from './checkbox.js';
 import { initializeClipboard } from './clipboard.js';
 import { initializeCollapseToggleAll } from './collapse.js';
+import { initializeConditionsEditor, nextIndex } from './conditions-editor.js';
 import { initializeDraggable } from './draggable.js';
 import { initializeDrawers } from './drawer.js';
 import { getEchartsOptionsThemeOverrides } from './echarts.js';
-import { getFieldAutoId, initializeFormEvents, observeFormStickyFooters } from './form.js';
-import { loadState, saveState } from './history.js';
+import { initializeExportFields } from './export-fields.js';
+import { getFavoriteLink, getFavoriteName, initializeFavorites } from './favorites.js';
+import { getFieldAutoId, initializeFormEvents, initializeRequiredMessages, observeFormStickyFooters } from './form.js';
+import { loadState, pushState, replaceState, saveState } from './history.js';
 import { initializeHtmxButtonSpinner } from './htmx-button-spinner.js';
-import { refreshMessages } from './messages.js';
+import { initializeToasts, refreshMessages, watchMessages } from './messages.js';
 import { initializeModal } from './modal.js';
+import { initializeOverviews } from './overview.js';
 import { initializeSearch } from './search.js';
 import { initializeSelect2Fields, setSelect2Value } from './select2.js';
 import { initializeSidenav } from './sidenav.js';
 import { observeCollapseTabs } from './tabs.js';
 import { initializeTheme } from './theme.js';
 import { initializeSubtrees } from './tree.js';
+import { createElement } from './utils.js';
 
 window.nb ??= {};
 
 // Export `getFieldAutoId` before `'DOMContentLoaded'` for convenience, because existing apps forms may need to use it.
 window.nb.form = { getFieldAutoId };
 
+// Export `createElement` so inline template scripts can build DOM nodes from user-controlled text without `innerHTML`.
+window.nb.utils = { createElement };
+
 document.addEventListener('DOMContentLoaded', () => {
   // History
   loadState();
-  window.nb.history = { saveState };
+  window.nb.history = { pushState, replaceState, saveState };
 
   // Tooltips
   // https://getbootstrap.com/docs/5.3/components/tooltips/#enable-tooltips
@@ -87,27 +93,42 @@ document.addEventListener('DOMContentLoaded', () => {
   // Collapse
   initializeCollapseToggleAll();
 
+  // Conditions editor
+  initializeConditionsEditor();
+  window.nb.conditions = { nextIndex };
+
   // Draggable
   initializeDraggable();
 
   // Drawer
   initializeDrawers();
 
+  // Export field picker
+  initializeExportFields();
+
   // ECharts
   window.nb.echarts = { getEchartsOptionsThemeOverrides };
+
+  // Favorites
+  window.nb.favorites = { getFavoriteLink, getFavoriteName, initializeFavorites };
 
   // Form
   // TODO(norbert-mieczkowski-codilime): for htmx SPA-like behavior, re-initialize sticky footers like tabs below.
   observeFormStickyFooters();
+  initializeRequiredMessages();
 
   // HTMX button spinner
   initializeHtmxButtonSpinner();
 
   // Messages
-  window.nb.messages = { refreshMessages };
+  initializeToasts();
+  window.nb.messages = { initializeToasts, refreshMessages, watchMessages };
 
   // Modal
   initializeModal();
+
+  // Overview
+  initializeOverviews();
 
   // Search
   initializeSearch();
@@ -135,19 +156,6 @@ document.addEventListener('DOMContentLoaded', () => {
   // Theme
   initializeTheme();
 
-  const toggleFavorite = (element, event) => {
-    if (event.detail.successful) {
-      element.classList.toggle('active');
-    }
-  };
-  window.toggleFavorite = toggleFavorite;
-
-  const setRequestUrl = (element, event) => {
-    const isFavorite = element.classList.contains('active');
-    event.detail.path = isFavorite ? element.dataset.deleteUrl : element.dataset.addUrl;
-  };
-  window.setRequestUrl = setRequestUrl;
-
   // Remove the blur after clicking the footer links that are opening mostly in the new tab
   // Keeping focus on those items is what keeps the tooltip as well
   document.querySelectorAll('a[data-bs-toggle="tooltip"], div[data-bs-toggle="tooltip"] > a').forEach((el) => {
@@ -159,8 +167,16 @@ document.addEventListener('DOMContentLoaded', () => {
   // When modal is being closed, bootstrap automatically restore the focus on the element that was triggering the modal
   // As a result, after modal close tooltip was triggered as well
   document.addEventListener('hidden.bs.modal', () => {
-    document.querySelectorAll('[data-bs-toggle="tooltip"] > a').forEach((el) => {
+    document.querySelectorAll('[data-bs-toggle="tooltip"] > a, [data-bs-toggle="tooltip"] > button').forEach((el) => {
       el.blur();
+    });
+  });
+
+  // Hide any shown tooltip when a modal opens (e.g. from the embedded-action "+" / search buttons).
+  // Bootstrap never receives the `mouseleave` that would hide it, because the modal covers the trigger element first.
+  document.addEventListener('show.bs.modal', () => {
+    document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach((el) => {
+      bootstrap.Tooltip.getInstance(el)?.hide();
     });
   });
 });

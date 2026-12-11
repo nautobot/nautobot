@@ -50,8 +50,8 @@ class Command(BaseCommand):
         job_result_id = options["job_result"]
         try:
             job_result = JobResult.objects.get(pk=job_result_id)
-        except JobResult.DoesNotExist:
-            raise CommandError(f"Job result with pk {job_result_id} not found.")
+        except JobResult.DoesNotExist as err:
+            raise CommandError(f"Job result with pk {job_result_id} not found.") from err
         if job_result.status == JobResultStatusChoices.STATUS_STARTED:
             job_result.log(
                 "Job result was already started by a previous attempt that did not finish; running the job again.",

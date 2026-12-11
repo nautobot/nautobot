@@ -40,7 +40,7 @@ def _device_term_config(term_model, term_label, display, has_filter, extra_query
         "parent_model": Device,
         "parent_label": "Device",
         "parent_field_name": "device",
-        "parent_query_params": {has_filter: "true"},
+        "parent_query_params": {has_filter: "true", "location": "$termination_location"},
         "location_content_type": "dcim.device",
         "term_model": term_model,
         "term_label": term_label,
@@ -66,18 +66,18 @@ TERMINATION_TYPE_CONFIGS = {
         "parent_model": Circuit,
         "parent_label": "Circuit",
         "parent_field_name": "circuit",
-        "parent_query_params": {"has_terminations": "true"},
+        "parent_query_params": {"has_terminations": "true", "location": "$termination_location"},
         "location_content_type": "circuits.circuittermination",
         "term_model": CircuitTermination,
         "term_label": "Termination",
-        "term_query_params": {"circuit": None},
+        "term_query_params": {"circuit": None, "location": "$termination_location"},
         "display": "Circuit Termination",
     },
     "powerfeed": {
         "parent_model": PowerPanel,
         "parent_label": "Power Panel",
         "parent_field_name": "power_panel",
-        "parent_query_params": {"has_power_feeds": "true"},
+        "parent_query_params": {"has_power_feeds": "true", "location": "$termination_location"},
         "location_content_type": "dcim.powerpanel",
         "term_model": PowerFeed,
         "term_label": "Power Feed",
@@ -87,9 +87,7 @@ TERMINATION_TYPE_CONFIGS = {
 }
 
 # Choices for the type selector dropdown
-TERMINATION_TYPE_CHOICES = [("", "---------")] + [
-    (key, config["display"]) for key, config in TERMINATION_TYPE_CONFIGS.items()
-]
+TERMINATION_TYPE_CHOICES = [("", "—")] + [(key, config["display"]) for key, config in TERMINATION_TYPE_CONFIGS.items()]
 
 
 def detect_termination_type(term):
@@ -147,7 +145,7 @@ class CableTerminationFieldSet:
                 "meta": dict with type info for template rendering
         """
         # Treat an empty string the same as None: this happens when form data carries the
-        # "---------" choice (value="") from the type dropdown — a legitimate "no type
+        # "—" choice (value="") from the type dropdown — a legitimate "no type
         # selected" input, not an unknown type.
         if not term_type:
             term_type = detect_termination_type(existing_term)

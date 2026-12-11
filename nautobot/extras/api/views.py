@@ -16,6 +16,7 @@ from rest_framework.exceptions import MethodNotAllowed, PermissionDenied, Valida
 from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.viewsets import ViewSet
 
 from nautobot.core.api.authentication import TokenPermissions
 from nautobot.core.api.parsers import NautobotCSVParser
@@ -38,6 +39,7 @@ from nautobot.extras.choices import (
     JobExecutionType,
     JobQueueTypeChoices,
 )
+from nautobot.extras.conditions.presets import get_condition_presets
 from nautobot.extras.datasources import get_git_repository_for_sync
 from nautobot.extras.filters import RoleFilterSet
 from nautobot.extras.jobs import get_job
@@ -48,6 +50,9 @@ from nautobot.extras.models import (
     ApprovalWorkflowStage,
     ApprovalWorkflowStageDefinition,
     ApprovalWorkflowStageResponse,
+    ArchivedJobLogEntry,
+    ArchivedJobResult,
+    ArchivedObjectChange,
     ComputedField,
     ConfigContext,
     ConfigContextSchema,
@@ -162,6 +167,28 @@ class ComputedFieldViewSet(NotesViewSetMixin, ModelViewSet):
     queryset = ComputedField.objects.all()
     serializer_class = serializers.ComputedFieldSerializer
     filterset_class = filters.ComputedFieldFilterSet
+
+
+#
+# Condition presets
+#
+
+
+class ConditionPresetsViewSet(NautobotAPIVersionMixin, ViewSet):
+    """The condition presets this installation offers."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={"200": serializers.ConditionPresetSerializer(many=True)})
+    def list(self, request):
+        """
+        Get the condition presets available for use in a `conditions` field.
+
+        Apps can register presets, so the catalog is not fixed even within one Nautobot version: a client
+        that builds condition rows reads it from here instead of keeping a copy that falls out of date.
+        """
+        catalog = [preset.as_dict() for preset in get_condition_presets()]
+        return Response(serializers.ConditionPresetSerializer(catalog, many=True).data)
 
 
 #
@@ -356,8 +383,8 @@ class ApprovalWorkflowStageViewSet(NautobotModelViewSet):
     filterset_class = filters.ApprovalWorkflowStageFilterSet
 
     def _validate_stage(self, stage):
-        """Checks if a workflow has an active stage."""
-        return stage.state == ApprovalWorkflowStateChoices.PENDING
+        """Checks that the stage is the workflow's current pending stage, so stages are decided in sequence order."""
+        return stage.is_active_stage
 
     def _has_change_permission(self, user, workflow):
         """Checks whether the user has 'change' permission on the model under review."""
@@ -825,7 +852,10 @@ class JobViewSetBase(
     ModelViewSetMixin,
     viewsets.GenericViewSet,
 ):
-    queryset = Job.objects.all()
+    # The deprecated `task_queues` field reads `job_queues` for every Job. The serializer hides the `job_queues`
+    # field when `exclude_m2m` is absent or truthy, and `NautobotModelViewSet.get_queryset()` does not prefetch
+    # hidden fields, so we prefetch `job_queues` here.
+    queryset = Job.objects.prefetch_related("job_queues")
     serializer_class = serializers.JobSerializer
     filterset_class = filters.JobFilterSet
 
@@ -860,8 +890,8 @@ class JobViewSetBase(
             ]:
                 if key in instance.field_attrs:
                     entry[key] = instance.field_attrs[key]
-            if "initial" in instance.field_attrs:
-                entry["default"] = instance.field_attrs["initial"]
+            if instance.default is not None:
+                entry["default"] = instance.default
             if "queryset" in instance.field_attrs:
                 content_type = ContentType.objects.get_for_model(instance.field_attrs["queryset"].model)
                 entry["model"] = f"{content_type.app_label}.{content_type.model}"
@@ -1003,7 +1033,7 @@ class JobViewSetBase(
 
         cleaned_data = None
         try:
-            cleaned_data = job_class.validate_data(data, files=files)
+            cleaned_data = job_class.validate_data(data, files=files, user=request.user)
             cleaned_data = job_class.prepare_job_kwargs(cleaned_data)
 
         except FormsValidationError as e:
@@ -1059,7 +1089,9 @@ class JobViewSetBase(
 
             # Approval is not required for dryrun
             # TODO: remove this once we have the ability to configure an approval workflow to ignore jobs with specific parameters(including `dryrun`)
-            dryrun = data.get("dryrun", False) if job_class.supports_dryrun else False
+            # Use the validated/cleaned value rather than the raw request data: a
+            # string such as "false" is truthy and would otherwise skip approval.
+            dryrun = cleaned_data.get("dryrun", False) if job_class.supports_dryrun else False
 
             if (not dryrun and scheduled_job_has_approval_workflow) or schedule_data[
                 "interval"
@@ -1378,7 +1410,7 @@ class ScheduledJobViewSet(
         permission_classes=[ScheduledJobViewPermissions],
     )
     def dry_run(self, request, pk):
-        scheduled_job = get_object_or_404(ScheduledJob, pk=pk)
+        scheduled_job = get_object_or_404(ScheduledJob.objects.restrict(request.user, "view"), pk=pk)
         job_model = scheduled_job.job_model
         if job_model is None or not scheduled_job.runnable:
             raise MethodNotAllowed("This job cannot be dry-run at this time.")
@@ -1391,10 +1423,18 @@ class ScheduledJobViewSet(
         job_class = get_job(job_model.class_path, reload=True)
         job_kwargs = job_class.prepare_job_kwargs(scheduled_job.kwargs or {})
         job_kwargs["dryrun"] = True
+        # Schedules created before Nautobot 3.2.10 store `queue` / `nautobot_job_queue_type` in `celery_kwargs`;
+        # these may be stale and would otherwise override `job_queue` below.
+        celery_kwargs = {
+            key: value
+            for key, value in (scheduled_job.celery_kwargs or {}).items()
+            if key not in ("queue", "nautobot_job_queue_type")
+        }
         job_result = JobResult.enqueue_job(
             job_model,
             request.user,
-            celery_kwargs=scheduled_job.celery_kwargs or {},
+            job_queue=scheduled_job.job_queue,
+            celery_kwargs=celery_kwargs,
             job_kwargs=job_class.serialize_data(job_kwargs),
         )
         serializer = serializers.JobResultSerializer(job_result, context={"request": request})
@@ -1453,6 +1493,29 @@ class ObjectChangeViewSet(ReadOnlyModelViewSet):
     queryset = ObjectChange.objects.all()
     serializer_class = serializers.ObjectChangeSerializer
     filterset_class = filters.ObjectChangeFilterSet
+
+
+#
+# Archived log models
+#
+
+
+class ArchivedObjectChangeViewSet(ReadOnlyModelViewSet):
+    queryset = ArchivedObjectChange.objects.all()
+    serializer_class = serializers.ArchivedObjectChangeSerializer
+    filterset_class = filters.ArchivedObjectChangeFilterSet
+
+
+class ArchivedJobResultViewSet(ReadOnlyModelViewSet):
+    queryset = ArchivedJobResult.objects.all()
+    serializer_class = serializers.ArchivedJobResultSerializer
+    filterset_class = filters.ArchivedJobResultFilterSet
+
+
+class ArchivedJobLogEntryViewSet(ReadOnlyModelViewSet):
+    queryset = ArchivedJobLogEntry.objects.all()
+    serializer_class = serializers.ArchivedJobLogEntrySerializer
+    filterset_class = filters.ArchivedJobLogEntryFilterSet
 
 
 #

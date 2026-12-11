@@ -12,15 +12,15 @@ from django.utils.http import urlencode
 from graphene.types import generic, String
 
 from nautobot.core.signals import nautobot_database_ready
-from nautobot.core.ui.base import PermissionsMixin  # noqa: F401
+from nautobot.core.ui.base import PermissionsMixin  # ruff: ignore[unused-import]
 
-from nautobot.core.ui.homepage import (  # isort: skip  # noqa: F401
+from nautobot.core.ui.homepage import (  # isort: skip  # ruff: ignore[unused-import]
     HomePageBase,
     HomePageGroup,
     HomePageItem,
     HomePagePanel,
 )
-from nautobot.core.ui.nav import (  # isort: skip  # noqa: F401
+from nautobot.core.ui.nav import (  # isort: skip  # ruff: ignore[unused-import]
     NavMenuAddButton,
     NavMenuBase,
     NavMenuButton,
@@ -330,7 +330,16 @@ class CoreConfig(NautobotConfig):
         from graphene.types.scalars import BigInt
         from graphene_django.converter import convert_django_field
 
-        import nautobot.core.jobs  # noqa: F401  # unused-import -- but this import registers the system jobs
+        import nautobot.core.jobs  # ruff: ignore[unused-import]  # this import registers the system jobs
+
+        # Register the list-view Export/Import job-modal buttons so the job-result modal can resolve them
+        # (Export offers a file download; Import shows the created/updated/unchanged summary).
+        from nautobot.core.ui.object_detail import ExportObjectListModalButton, ImportObjectsModalButton
+
+        if "core.export_object_list" not in registry["job_modal_buttons"]:
+            ExportObjectListModalButton()
+        if "core.import_objects" not in registry["job_modal_buttons"]:
+            ImportObjectsModalButton()
 
         @convert_django_field.register(JSONField)
         def convert_json(field, registry=None):  # pylint: disable=redefined-outer-name

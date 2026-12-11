@@ -1,14 +1,13 @@
 from collections import OrderedDict
 
 from django import template
-from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 
 from nautobot.core.utils.data import render_jinja2
-from nautobot.extras.models import Job, JobButton, JobQueue
+from nautobot.extras.models import Job, JobButton
 
 register = template.Library()
 
@@ -31,6 +30,12 @@ HIDDEN_INPUTS = """
 <input type="hidden" name="_job_queue" value="{job_queue}">
 <input type="hidden" name="_return_url" value="{redirect_path}">
 """
+
+ERROR_BUTTON = (
+    '<span class="{wrapper_class}" tabindex="0" data-bs-toggle="tooltip" data-bs-title="{error}">'
+    '<a aria-disabled="true" class="btn btn-{button_class} disabled">'
+    '<span class="mdi mdi-alert"></span> {name}</a></span>\n'
+)
 
 NO_CONFIRM_BUTTON = """
 <button type="submit" form="form_id_{button_id}" class="btn btn-{button_class} {menu_item}" {disabled}>{button_text}</button>
@@ -94,11 +99,11 @@ def _render_job_button_for_obj(job_button, obj, context, content_type):
     except Exception as exc:
         return (
             format_html(
-                '<a aria-disabled="true" class="btn btn-{} disabled" title="{}">'
-                '<span class="mdi mdi-alert"></span> {}</a>\n',
-                "secondary" if not job_button.group_name else "link dropdown-item",
-                exc,
-                job_button.name,
+                ERROR_BUTTON,
+                wrapper_class="d-block" if job_button.group_name else "d-inline-block",
+                error=exc,
+                button_class="link dropdown-item" if job_button.group_name else "secondary",
+                name=job_button.name,
             ),
             SAFE_EMPTY_STR,
         )
@@ -108,18 +113,13 @@ def _render_job_button_for_obj(job_button, obj, context, content_type):
 
     # Disable buttons if the user doesn't have permission to run the underlying Job.
     has_run_perm = Job.objects.check_perms(context["user"], instance=job_button.job, action="run")
-    try:
-        job_queues = job_button.job.job_queues.all()
-        _job_queue = job_queues[0]
-    except IndexError:
-        _job_queue = JobQueue.objects.get(name=settings.CELERY_TASK_DEFAULT_QUEUE)
     hidden_inputs = format_html(
         HIDDEN_INPUTS,
         csrf_token=context["csrf_token"],
         object_pk=obj.pk,
         object_model_name=f"{content_type.app_label}.{content_type.model}",
         redirect_path=context["request"].path,
-        job_queue=_job_queue.pk,
+        job_queue=job_button.job.default_job_queue.pk,
     )
     template_args = {
         "button_id": job_button.pk,

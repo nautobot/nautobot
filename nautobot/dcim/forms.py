@@ -6,7 +6,7 @@ from django import forms
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.urls import reverse
 from django.utils.html import format_html
 from django.utils.http import urlencode
@@ -73,7 +73,7 @@ from nautobot.extras.models import (
     Team,
 )
 from nautobot.ipam.constants import BGP_ASN_MAX, BGP_ASN_MIN
-from nautobot.ipam.models import IPAddress, IPAddressToInterface, VLAN, VLANLocationAssignment, VRF
+from nautobot.ipam.models import IPAddress, VLAN, VLANLocationAssignment, VRF
 from nautobot.tenancy.forms import TenancyFilterForm, TenancyForm
 from nautobot.tenancy.models import Tenant, TenantGroup
 from nautobot.virtualization.models import Cluster, ClusterGroup, VirtualMachine
@@ -108,6 +108,7 @@ from .choices import (
     RackWidthChoices,
     SoftwareImageFileHashingAlgorithmChoices,
     SubdeviceRoleChoices,
+    WeightUnitChoices,
 )
 from .constants import (
     BREAKOUT_COMPATIBLE_TERMINATION_TYPES,
@@ -125,6 +126,7 @@ from .form_mixins import (
     LocatableModelBulkEditFormMixin,
     LocatableModelFilterFormMixin,
     LocatableModelFormMixin,
+    UnassignedPrimaryIPFormMixin,
 )
 from .models import (
     Cable,
@@ -981,6 +983,10 @@ class DeviceTypeForm(NautobotModelForm):
             "part_number",
             "u_height",
             "is_full_depth",
+            "depth",
+            "depth_unit",
+            "weight",
+            "weight_unit",
             "subdevice_role",
             "software_image_files",
             "front_image",
@@ -989,6 +995,8 @@ class DeviceTypeForm(NautobotModelForm):
             "tags",
         ]
         widgets = {
+            "depth_unit": StaticSelect2(),
+            "weight_unit": StaticSelect2(),
             "subdevice_role": StaticSelect2(),
             # Exclude SVG images (unsupported by PIL)
             "front_image": ClearableFileInput(attrs={"accept": "image/bmp,image/gif,image/jpeg,image/png,image/tiff"}),
@@ -998,11 +1006,11 @@ class DeviceTypeForm(NautobotModelForm):
 
 class DeviceTypeImportForm(BootstrapMixin, forms.ModelForm):
     """
-    Form for JSON/YAML import of DeviceType objects.
+    Form for single-record import, from YAML or JSON, of DeviceType objects.
 
-    TODO: at some point we'll want to add general-purpose YAML serialization/deserialization,
-    similar to what we've done for CSV in 2.0, but for the moment we're leaving this as-is so that we can remain
-    at least nominally compatible with the netbox-community/devicetype-library repo.
+    Specifically, this follows the bespoke format used in the repository
+    https://github.com/nautobot/devicetype-library/.
+    This differs from the "generic" YAML format used for *bulk* export and import through the relevant system Jobs.
     """
 
     manufacturer = forms.ModelChoiceField(queryset=Manufacturer.objects.all(), to_field_name="name")
@@ -1017,6 +1025,10 @@ class DeviceTypeImportForm(BootstrapMixin, forms.ModelForm):
             "part_number",
             "u_height",
             "is_full_depth",
+            "depth",
+            "depth_unit",
+            "weight",
+            "weight_unit",
             "subdevice_role",
             "comments",
         ]
@@ -1029,10 +1041,22 @@ class DeviceTypeBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):
     software_image_files = DynamicModelMultipleChoiceField(queryset=SoftwareImageFile.objects.all(), required=False)
     u_height = forms.IntegerField(required=False, min_value=0)
     is_full_depth = forms.NullBooleanField(required=False, widget=BulkEditNullBooleanSelect(), label="Is full depth")
+    depth = forms.IntegerField(required=False, min_value=1)
+    depth_unit = forms.ChoiceField(
+        choices=add_blank_choice(RackDimensionUnitChoices),
+        required=False,
+        widget=StaticSelect2(),
+    )
+    weight = forms.DecimalField(required=False, min_value=0, max_digits=8, decimal_places=2)
+    weight_unit = forms.ChoiceField(
+        choices=add_blank_choice(WeightUnitChoices),
+        required=False,
+        widget=StaticSelect2(),
+    )
     comments = CommentField(label="Comments", required=False)
 
     class Meta:
-        nullable_fields = ["device_family", "software_image_files"]
+        nullable_fields = ["device_family", "software_image_files", "depth", "depth_unit", "weight", "weight_unit"]
 
 
 class DeviceTypeFilterForm(NautobotFilterForm):
@@ -1104,12 +1128,15 @@ class ModuleTypeForm(NautobotModelForm):
             "model",
             "module_family",
             "part_number",
+            "weight",
+            "weight_unit",
             "front_image",
             "rear_image",
             "comments",
             "tags",
         ]
         widgets = {
+            "weight_unit": StaticSelect2(),
             # Exclude SVG images (unsupported by PIL)
             "front_image": ClearableFileInput(attrs={"accept": "image/bmp,image/gif,image/jpeg,image/png,image/tiff"}),
             "rear_image": ClearableFileInput(attrs={"accept": "image/bmp,image/gif,image/jpeg,image/png,image/tiff"}),
@@ -1118,11 +1145,11 @@ class ModuleTypeForm(NautobotModelForm):
 
 class ModuleTypeImportForm(BootstrapMixin, forms.ModelForm):
     """
-    Form for JSON/YAML import of ModuleType objects.
+    Form for single-record import, from YAML or JSON, of ModuleType objects.
 
-    TODO: at some point we'll want to add general-purpose YAML serialization/deserialization,
-    similar to what we've done for CSV in 2.0, but for the moment we're leaving this as-is so that we can remain
-    at least nominally compatible with the netbox-community/devicetype-library repo.
+    Specifically, this follows the bespoke format used in the repository
+    https://github.com/nautobot/devicetype-library/.
+    This differs from the "generic" YAML format used for *bulk* export and import through the relevant system Jobs.
     """
 
     manufacturer = forms.ModelChoiceField(queryset=Manufacturer.objects.all(), to_field_name="name")
@@ -1133,6 +1160,8 @@ class ModuleTypeImportForm(BootstrapMixin, forms.ModelForm):
             "manufacturer",
             "model",
             "part_number",
+            "weight",
+            "weight_unit",
             "comments",
         ]
 
@@ -1142,10 +1171,16 @@ class ModuleTypeBulkEditForm(TagsBulkEditFormMixin, NautobotBulkEditForm):
     manufacturer = DynamicModelChoiceField(queryset=Manufacturer.objects.all(), required=False)
     module_family = DynamicModelChoiceField(queryset=ModuleFamily.objects.all(), required=False, label="Family")
     part_number = forms.CharField(required=False)
+    weight = forms.DecimalField(required=False, min_value=0, max_digits=8, decimal_places=2)
+    weight_unit = forms.ChoiceField(
+        choices=add_blank_choice(WeightUnitChoices),
+        required=False,
+        widget=StaticSelect2(),
+    )
     comments = CommentField(label="Comments", required=False)
 
     class Meta:
-        nullable_fields = ["module_family"]
+        nullable_fields = ["module_family", "weight", "weight_unit"]
 
 
 class ModuleTypeFilterForm(NautobotFilterForm):
@@ -1953,11 +1988,13 @@ class ModuleBayTemplateFilterForm(ModularDeviceComponentTemplateFilterForm):
 
 class ComponentTemplateImportForm(BootstrapMixin, CustomFieldModelCSVForm):
     """
-    Base form class for JSON/YAML import of device component templates as a part of the DeviceType import form/view.
+    Base class for JSON/YAML import of device-component templates as a part of the DeviceType/ModuleType import.
 
-    TODO: at some point we'll want to switch to general-purpose YAML import support, similar to what we've done for
-    CSV in 2.0, but for now we're keeping this as-is for nominal compatibility with the
-    netbox-community/devicetype-library repository.
+    Specifically, this follows the bespoke format used in the repository
+    https://github.com/nautobot/devicetype-library/.
+    This differs from the "generic" YAML format used for *bulk* export and import through the relevant system Jobs.
+
+    See also DeviceImportForm and ModuleImportForm.
     """
 
     Meta: type  # to be defined by concrete subclasses
@@ -2198,7 +2235,15 @@ class PlatformFilterForm(NautobotFilterForm):
 #
 
 
-class DeviceForm(LocatableModelFormMixin, NautobotModelForm, TenancyForm, LocalContextModelForm):
+class DeviceForm(
+    UnassignedPrimaryIPFormMixin, LocatableModelFormMixin, NautobotModelForm, TenancyForm, LocalContextModelForm
+):
+    class PrimaryIPChoiceField(forms.ModelChoiceField):
+        def label_from_instance(self, obj):
+            if obj.relevant_interfaces:
+                return f"{obj.address} ({obj.relevant_interfaces[0]})"
+            return f"{obj.address} (NAT)"
+
     rack_group = DynamicModelChoiceField(
         queryset=RackGroup.objects.all(),
         required=False,
@@ -2241,6 +2286,18 @@ class DeviceForm(LocatableModelFormMixin, NautobotModelForm, TenancyForm, LocalC
         queryset=Platform.objects.all(),
         required=False,
         query_params={"manufacturer": ["$manufacturer", "null"]},
+    )
+    primary_ip4 = PrimaryIPChoiceField(
+        queryset=None,  # overridden in __init__, below
+        label="Primary IPv4 Address",
+        widget=StaticSelect2(),
+        required=False,
+    )
+    primary_ip6 = PrimaryIPChoiceField(
+        queryset=None,  # overridden in __init__, below
+        label="Primary IPv6 Address",
+        widget=StaticSelect2(),
+        required=False,
     )
     secrets_group = DynamicModelChoiceField(queryset=SecretsGroup.objects.all(), required=False)
     cluster_group = DynamicModelChoiceField(
@@ -2313,50 +2370,25 @@ class DeviceForm(LocatableModelFormMixin, NautobotModelForm, TenancyForm, LocalC
         }
         widgets = {
             "face": StaticSelect2(),
-            "primary_ip4": StaticSelect2(),
-            "primary_ip6": StaticSelect2(),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
         if self.instance.present_in_database:
-            # Compile list of choices for primary IPv4 and IPv6 addresses
+            # Gather queryset of all interfaces belonging to this Device or a peer VirtualChassis member
+            all_interfaces = self.instance.all_interfaces
+
+            # Compile queryset of choices for primary IPv4 and IPv6 addresses
             for ip_version in [4, 6]:
-                ip_choices = [(None, "---------")]
+                ip_queryset = (
+                    IPAddress.objects.filter(ip_version=ip_version)
+                    .filter(Q(interfaces__in=all_interfaces) | Q(nat_inside__interfaces__in=all_interfaces))
+                    .distinct()
+                    .prefetch_related(Prefetch("interfaces", queryset=all_interfaces, to_attr="relevant_interfaces"))
+                )
 
-                # Gather PKs of all interfaces belonging to this Device or a peer VirtualChassis member
-                interface_ids = self.instance.all_interfaces.values_list("pk", flat=True)
-
-                # Collect interface IPs
-                interface_ip_assignments = IPAddressToInterface.objects.filter(
-                    interface__in=interface_ids
-                ).select_related("ip_address")
-                if interface_ip_assignments.exists():
-                    ip_list = [
-                        (
-                            assignment.ip_address.id,
-                            f"{assignment.ip_address.address} ({assignment.interface})",
-                        )
-                        for assignment in interface_ip_assignments
-                        if assignment.ip_address.ip_version == ip_version
-                    ]
-                    ip_choices.append(("Interface IPs", ip_list))
-
-                    # Collect NAT IPs
-                    nat_ips = []
-                    for ip_assignment in interface_ip_assignments:
-                        if not ip_assignment.ip_address.nat_outside_list.exists():
-                            continue
-                        nat_ips.extend(
-                            [
-                                (ip.id, f"{ip.address} (NAT)")
-                                for ip in ip_assignment.ip_address.nat_outside_list.all()
-                                if ip.ip_version == ip_version
-                            ]
-                        )
-                    ip_choices.append(("NAT IPs", nat_ips))
-                self.fields[f"primary_ip{ip_version}"].choices = ip_choices
+                self.fields[f"primary_ip{ip_version}"].queryset = ip_queryset
 
             # If editing an existing device, exclude it from the list of occupied rack units. This ensures that a device
             # can be flipped from one face to another.
@@ -2378,9 +2410,9 @@ class DeviceForm(LocatableModelFormMixin, NautobotModelForm, TenancyForm, LocalC
 
         else:
             # An object that doesn't exist yet can't have any IPs assigned to it
-            self.fields["primary_ip4"].choices = []
+            self.fields["primary_ip4"].queryset = IPAddress.objects.none()
             self.fields["primary_ip4"].widget.attrs["readonly"] = True
-            self.fields["primary_ip6"].choices = []
+            self.fields["primary_ip6"].queryset = IPAddress.objects.none()
             self.fields["primary_ip6"].widget.attrs["readonly"] = True
 
         # Rack position
@@ -4448,6 +4480,13 @@ class CableForm(NautobotModelForm):
         queryset=CableType.objects.all(),
         required=False,
     )
+    termination_location = DynamicModelChoiceField(
+        queryset=Location.objects.all(),
+        required=False,
+        label="Location",
+        help_text="Restrict the termination choices below to a single location. Leave empty to connect terminations across locations.",
+        embedded_create=False,
+    )
 
     class Meta:
         model = Cable
@@ -4592,6 +4631,16 @@ class CableForm(NautobotModelForm):
         initial_a_id = self.initial.get("termination_a_id")
         if not existing_a and initial_a_type and initial_a_id:
             self._load_initial_a_termination(initial_a_type, initial_a_id, existing_a)
+
+        locations = list(
+            {
+                getattr(term, "location", None) or getattr(term.parent, "location", None)
+                for term in (*existing_a.values(), *existing_b.values())
+                if term is not None
+            }
+        )
+        if len(locations) == 1 and locations[0] is not None:
+            self.initial["termination_location"] = locations[0].pk
 
         # B-side type override from URL params (used by the connect flow when the user clicked a
         # specific "Connect to X" link). No PK to pre-fill the termination from — the user picks
@@ -6201,7 +6250,7 @@ class ControllerManagedDeviceGroupBulkEditForm(TagsBulkEditFormMixin, NautobotBu
 #
 
 
-class VirtualDeviceContextForm(NautobotModelForm):
+class VirtualDeviceContextForm(UnassignedPrimaryIPFormMixin, NautobotModelForm):
     device = DynamicModelChoiceField(
         queryset=Device.objects.all(),
     )
@@ -6406,6 +6455,9 @@ class CableTypeFilterForm(NautobotFilterForm):
     )
     is_shuffle = forms.NullBooleanField(required=False, widget=StaticSelect2(choices=BOOLEAN_WITH_BLANK_CHOICES))
     is_breakout = forms.NullBooleanField(required=False, widget=StaticSelect2(choices=BOOLEAN_WITH_BLANK_CHOICES))
+    is_multi_connector = forms.NullBooleanField(
+        required=False, widget=StaticSelect2(choices=BOOLEAN_WITH_BLANK_CHOICES)
+    )
     tags = TagFilterField(model)
 
 

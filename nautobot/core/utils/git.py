@@ -256,7 +256,7 @@ class GitRepo:
                     raise BranchDoesNotExist(
                         f"Please create branch '{branch}' in upstream and try again."
                         f" If this is a new repo, please add a commit before syncing. {git_error}"
-                    )
+                    ) from git_error
 
             logger.info("Checking out latest commit on branch %s...", branch)
             branch_head.checkout()

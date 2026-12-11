@@ -507,7 +507,7 @@ class Command(BaseCommand):
 
         Lanes B1/B2 land directly on the same leaf (exercises `grouped_node` colspan).
         Lanes B3/B4 traverse two patch panels with FrontPort↔RearPort pass-throughs.
-        """  # noqa: RUF002
+        """  # ruff: ignore[ambiguous-unicode-character-docstring]
         spine = self._interface(self.spine1, "Ethernet11/1", InterfaceTypeChoices.TYPE_400GE_QSFP_DD)
         self._breakout_children(spine, 4)
 
