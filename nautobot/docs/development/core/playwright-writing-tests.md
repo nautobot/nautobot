@@ -23,7 +23,7 @@ A page object extends one of the base classes in `nautobot.playwright`:
 |---|---|---|
 | `ListPage` (`nautobot.playwright.list_page`) | a list view: rows, columns, the filter drawer, table configuration, bulk selection and bulk edit | `LIST_PATH` |
 | `DetailPage` (`nautobot.playwright.detail_page`) | an object detail view: the heading, the Edit button, tabs and panels | `DETAIL_PATH`, `VERBOSE_NAME` |
-| `ObjectFormPage` (`nautobot.playwright.object_form_page`) | an add or edit form: text fields, related-object pickers, submit and field errors | `ADD_PATH` |
+| `ObjectFormPage` (`nautobot.playwright.object_form_page`) | an add or edit form: text fields, related-object pickers, submit and field errors | `ADD_PATH`, and `EDIT_PATH` to open the edit form by URL with `navigate_to_edit(pk)` |
 | `BasePage` (`nautobot.playwright.base_page`) | any other page | nothing |
 
 Before you write a page object method, check whether a base class already has it. Before you write a fixture, run `poetry run pytest --fixtures <path to tests/integration>` to list the fixtures that already exist.
