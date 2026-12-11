@@ -19,3 +19,6 @@ The external integration model includes the following fields:
 ## Jinja2 Template Support
 
 [Jinja2 templating](https://jinja.palletsprojects.com/) is supported for the `remote_url`, `headers` and `extra_config` fields. This enables the user to render URLs and credentials as well as their request headers and extra configurations required to interact with systems external to Nautobot. Code consuming this model can use the `ExternalIntegration.render_remote_url()`, `.render_headers()`, and `.render_extra_config()` APIs as appropriate.
+
+!!! warning
+    Object permissions are not enforced when these fields are rendered. A template that traverses relations from a model instance supplied by the calling Job or App (for example `obj.tenant.devices.all()`) can reach data about objects that neither the integration's author nor the user running the Job has permission to view, and send it to the external system. Grant permission to create or change External Integrations only to trusted users. See [User-Authored Jinja2 Templates](../administration/guides/permissions.md#user-authored-jinja2-templates) for details.
