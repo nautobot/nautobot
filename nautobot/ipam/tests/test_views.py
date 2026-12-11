@@ -1466,6 +1466,7 @@ class IPAddressTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         url = reverse("ipam:ipaddress_assign") + f"?interface={interface.pk}"
         response = self.client.post(url, data=post_data({"pk": [ip_address.pk]}), follow=True)
         self.assertHttpStatus(response, 200)
+        self.assertEqual(response.redirect_chain, [(url, 302)])
         self.assertBodyContains(response, f"{ip_address} is the primary IP of {device}")
         self.assertFalse(interface.ip_addresses.filter(pk=ip_address.pk).exists())
 
@@ -1486,11 +1487,13 @@ class IPAddressTestCase(ViewTestCases.PrimaryObjectViewTestCase):
 
         response = self.client.post(url, data=post_data({"pk": []}), follow=True)
         self.assertHttpStatus(response, 200)
+        self.assertEqual(response.redirect_chain, [(url, 302)])
         self.assertBodyContains(response, "select at least one IP")
         self.assertQuerySetEqual(interface.ip_addresses.all(), [])
 
         response = self.client.post(url, data=post_data({"pk": ip_pks}), follow=True)
         self.assertHttpStatus(response, 200)
+        self.assertEqual(response.redirect_chain, [(url, 302)])
         self.assertBodyContains(response, "permissions violation")
         self.assertQuerySetEqual(interface.ip_addresses.all(), [])
 

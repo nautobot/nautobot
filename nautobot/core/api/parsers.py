@@ -304,7 +304,7 @@ class NautobotCSVParser(BaseParser):
                 logger.debug("CSV loaded into data:\n%s", json.dumps(data, indent=2))
             return data
         except MALFORMED_DATA_EXCEPTIONS as exc:
-            raise ParseError(str(exc)) from exc
+            raise ParseError("Unable to parse the data!") from exc
 
     def _collapse_null_relations(self, data):
         """Replace each relation whose every lookup is `CSV_NO_OBJECT` with a single `None`.
@@ -608,8 +608,21 @@ class ImportDocumentParserMixin:
                 self.record_to_data(counter, record, serializer, strict=strict, custom_field_keys=custom_field_keys)
                 for counter, record in enumerate(records, start=1)
             ]
+        # A syntax error is in the user's own file, so report what the error is and its line and column.
+        # Build the message from the exception's attributes rather than from its full string.
+        except json.JSONDecodeError as exc:
+            raise ParseError(
+                f"Unable to parse the data as JSON: {exc.msg} at line {exc.lineno}, column {exc.colno}"
+            ) from exc
+        except yaml.MarkedYAMLError as exc:
+            if exc.problem is None or exc.problem_mark is None:
+                raise ParseError("Unable to parse the data as YAML") from exc
+            raise ParseError(
+                f"Unable to parse the data as YAML: {exc.problem} "
+                f"at line {exc.problem_mark.line + 1}, column {exc.problem_mark.column + 1}"
+            ) from exc
         except MALFORMED_DATA_EXCEPTIONS as exc:
-            raise ParseError(str(exc)) from exc
+            raise ParseError("Unable to parse the data!") from exc
 
 
 class NautobotJSONImportParser(ImportDocumentParserMixin, BaseParser):

@@ -55,12 +55,12 @@ from nautobot.core.utils.requests import (
 )
 from nautobot.core.views.renderers import NautobotHTMLRenderer
 from nautobot.core.views.utils import (
+    get_add_another_url,
     get_bulk_queryset_from_view,
     get_csv_form_fields_from_serializer_class,
     get_overview,
     handle_protectederror,
     import_csv_helper,
-    prepare_cloned_fields,
 )
 from nautobot.data_validation.tables import DataComplianceTableTab
 from nautobot.extras.context_managers import deferred_change_logging_for_bulk_operation
@@ -1064,12 +1064,7 @@ class ObjectEditViewMixin(NautobotViewSetMixin, mixins.CreateModelMixin, mixins.
             if self.request.headers.get("HX-Request", False):
                 self.success_url = reverse(lookup.get_route_for_model(obj, "detail", api=True), args=[obj.pk])
             elif "_addanother" in request.POST:
-                # If the object has clone_fields, pre-populate a new instance of the form
-                if hasattr(obj, "clone_fields"):
-                    url = f"{request.path}?{prepare_cloned_fields(obj)}"
-                    self.success_url = url
-                else:
-                    self.success_url = request.get_full_path()
+                self.success_url = get_add_another_url(request, obj)
             else:
                 return_url = form.cleaned_data.get("return_url")
                 if url_has_allowed_host_and_scheme(url=return_url, allowed_hosts=request.get_host()):

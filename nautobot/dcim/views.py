@@ -80,6 +80,7 @@ from nautobot.core.views.paginator import EnhancedPaginator, get_paginate_count
 from nautobot.core.views.utils import (
     borrow_extras_fields,
     common_detail_view_context,
+    get_add_another_url,
     get_obj_from_context,
     handle_protectederror,
 )
@@ -590,7 +591,7 @@ class LocationUIViewSet(NautobotUIViewSet):
             return response
         query_dict = request.GET.copy()
         query_dict["max_depth"] = default_max_depth
-        return redirect(request.path + "?" + query_dict.urlencode())
+        return redirect(reverse("dcim:location_list") + "?" + query_dict.urlencode())
 
     def get_extra_context(self, request, instance):
         context = super().get_extra_context(request, instance)
@@ -2200,7 +2201,7 @@ class ModuleTypeUIViewSet(
                     )
 
                     if "_addanother" in request.POST:
-                        return redirect(request.get_full_path())
+                        return redirect(get_add_another_url(request))
 
                     return_url = form.cleaned_data.get("return_url")
                     if url_has_allowed_host_and_scheme(url=return_url, allowed_hosts=request.get_host()):
@@ -2365,9 +2366,7 @@ class ComponentCreateViewMixin(ObjectEditViewMixin):
             )
 
             if "_addanother" in request.POST:
-                next_url = request.get_full_path()
-                if url_has_allowed_host_and_scheme(url=next_url, allowed_hosts={request.get_host()}):
-                    return redirect(iri_to_uri(next_url))
+                return redirect(get_add_another_url(request))
             return redirect(self.get_return_url(request))
 
         except ObjectDoesNotExist:
@@ -2642,7 +2641,7 @@ class ModuleBayCommonViewSetMixin:
                         f"Added {len(new_components)} {self.queryset.model._meta.verbose_name_plural}",
                     )
                     if "_addanother" in request.POST:
-                        return redirect(request.get_full_path())
+                        return redirect(get_add_another_url(request))
                     else:
                         return redirect(self.get_return_url(request))
 
@@ -6117,7 +6116,7 @@ class VirtualChassisUIViewSet(NautobotUIViewSet):
                     messages.success(request, msg)
 
                     if "_addanother" in request.POST:
-                        return redirect(request.get_full_path())
+                        return redirect(get_add_another_url(request))
                     return redirect(self.get_return_url(request, device))
             else:
                 membership_form = forms.DeviceVCMembershipForm(data=request.POST)

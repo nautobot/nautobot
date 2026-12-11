@@ -7,7 +7,7 @@ import string
 length = 50
 alphabet = string.ascii_letters + string.digits + "!@#$%^&*(-_=+)"  # string.punctuation would be an option
 while True:
-    password = "".join(secrets.choice(alphabet) for i in range(length))
-    if len(set(password)) >= 5:
+    key = "".join(secrets.choice(alphabet) for i in range(length))
+    if len(set(key)) >= 5:
         break
-print(password)
+print(key)
