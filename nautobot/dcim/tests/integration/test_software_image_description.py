@@ -1,7 +1,5 @@
 """The software image summary on the Device, Inventory Item and Virtual Machine edit forms."""
 
-# pytest injects fixtures by parameter name, so a fixture that consumes another one
-# deliberately shadows it; pylint reads that as redefinition.
 # pylint: disable=redefined-outer-name
 
 import pytest
