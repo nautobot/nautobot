@@ -74,8 +74,9 @@ class HomePage(BasePage):
     def expect_item_count(self, panel_name, item_name, expected):
         """Assert (auto-retrying) that the badge of item *item_name* in panel *panel_name* shows the int *expected*.
 
-        The template formats the count with `intcomma`, so 1210 is shown as "1,210". The assertion fails
-        when the badge is a padlock, which the page shows when the user has only some of the item's permissions.
+        Call it only for a top-level item. The template formats the count with `intcomma`, so 1210 is shown as
+        "1,210". The assertion fails when the badge is a padlock, which the page shows when the user has only some
+        of the item's permissions.
         """
         expect(self._item_link(panel_name, item_name)).to_have_count(1)
         expect(self._item_badge(panel_name, item_name)).to_have_text(f"{expected:,}")

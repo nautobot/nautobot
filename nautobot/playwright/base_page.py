@@ -32,7 +32,7 @@ class BasePage:
     # The sidenav has one `li[data-section-name]` per tab. Every sidenav lookup starts from this element, because the
     # Favorites flyout uses the same group and link classes but has no `data-section-name`. A tab, group or item that
     # the user may not view is not in the DOM.
-    _NAV_TAB = "nav#sidenav li[data-section-name]"
+    _NAV_TAB = f"{_NAV} li[data-section-name]"
     _NAV_TAB_BUTTON = ":scope > button.nb-sidenav-list-item"
     # Every flyout is in the DOM from page load and is hidden until its tab is clicked.
     _NAV_FLYOUT = ":scope > div.nb-sidenav-flyout"
