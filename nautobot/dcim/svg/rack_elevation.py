@@ -72,7 +72,7 @@ class RackElevationSVG:
 
     @staticmethod
     def _setup_drawing(width, height):
-        drawing = svgwrite.Drawing(size=(width, height))
+        drawing = svgwrite.Drawing(size=(width, height), **{"class": "rack-elevation"})
 
         # add the stylesheet
         with open(f"{settings.STATICFILES_DIRS[0]}/css/rack_elevation.css") as css_file:
