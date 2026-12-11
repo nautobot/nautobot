@@ -18,7 +18,8 @@ class BasePage:
     # in-page loading indicator core renders.
     _LOADING_INDICATOR = ".htmx-request"
     # One per panel header. A panel's own label renders uppercased ("MANAGEMENT"), a table's title does not.
-    _PANEL_TITLE = ".card > .card-header strong"
+    # A page object whose panels use another title element overrides this.
+    PANEL_TITLE = ".card > .card-header strong"
     # Match "card" as a whole class. `contains(@class, 'card')` also matches the nearer card-header div.
     _ENCLOSING_CARD = "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' card ')][1]"
     # One element per message. A toast stays in the DOM after it hides, so check visibility, not presence.
@@ -27,6 +28,18 @@ class BasePage:
     _FAVORITE_STAR = "[data-nb-favorite-current]"
     # One anchor per entry in the sidenav favorites flyout, whose `href` is the favorited link.
     _FAVORITE_ENTRY = ".nb-sidenav-favorites-container li a"
+    _NAV = "nav#sidenav"
+    # The sidenav has one `li[data-section-name]` per tab. Every sidenav lookup starts from this element, because the
+    # Favorites flyout uses the same group and link classes but has no `data-section-name`. A tab, group or item that
+    # the user may not view is not in the DOM.
+    _NAV_TAB = f"{_NAV} li[data-section-name]"
+    _NAV_TAB_BUTTON = ":scope > button.nb-sidenav-list-item"
+    # Every flyout is in the DOM from page load and is hidden until its tab is clicked.
+    _NAV_FLYOUT = ":scope > div.nb-sidenav-flyout"
+    # A flyout has one <ul> per group. Each <ul> contains the group's label, followed by the group's item links.
+    _NAV_GROUP = ":scope > div.nb-sidenav-flyout > ul"
+    _NAV_GROUP_LABEL = "li.nb-sidenav-link-group"
+    _NAV_ITEM_LINK = "a.nb-sidenav-link"
     # The star is `visibility: hidden` unless `#header` is hovered or has focus.
     _HEADER = "#header"
     # The one modal every page includes; the favorite form is loaded into it over HTMX.
@@ -190,6 +203,86 @@ class BasePage:
         self.favorite_modal().locator('button[type="submit"]').click()
 
     # -------------------------------------------------------------------------
+    # Sidenav
+    # -------------------------------------------------------------------------
+
+    def _nav_tab(self, tab_name):
+        """Locator for the sidenav tab named *tab_name*."""
+        return self.page.locator(f'{self._NAV_TAB}[data-section-name="{tab_name}"]')
+
+    def expect_nav_tab(self, tab_name):
+        """Assert (auto-retrying) that the sidenav has exactly one tab named *tab_name*."""
+        expect(self._nav_tab(tab_name)).to_have_count(1)
+
+    def expect_no_nav_tab(self, tab_name):
+        """Assert (auto-retrying) that the sidenav is on the page and has no tab named *tab_name*."""
+        expect(self.page.locator(self._NAV)).to_have_count(1)
+        expect(self._nav_tab(tab_name)).to_have_count(0)
+
+    def expand_nav_tab(self, tab_name):
+        """Open the flyout of sidenav tab *tab_name*, unless it is already open, and wait until it is displayed.
+
+        The button toggles, so clicking an open tab would close it.
+        """
+        if not self._is_nav_tab_expanded(tab_name):
+            self._nav_tab(tab_name).locator(self._NAV_TAB_BUTTON).click()
+        self.expect_nav_tab_expanded(tab_name)
+
+    def collapse_nav_tab(self, tab_name):
+        """Close the flyout of sidenav tab *tab_name*, unless it is already closed, and wait until it is hidden."""
+        if self._is_nav_tab_expanded(tab_name):
+            self._nav_tab(tab_name).locator(self._NAV_TAB_BUTTON).click()
+        self.expect_nav_tab_collapsed(tab_name)
+
+    def _is_nav_tab_expanded(self, tab_name):
+        """Return True if the flyout of sidenav tab *tab_name* is open.
+
+        Read the tab button's `aria-expanded` attribute once, without retrying.
+
+        Only `expand_nav_tab()` and `collapse_nav_tab()` call it, to decide whether to click. Tests assert the
+        state with `expect_nav_tab_expanded()` or `expect_nav_tab_collapsed()`, which retry.
+        """
+        return self._nav_tab(tab_name).locator(self._NAV_TAB_BUTTON).get_attribute("aria-expanded") == "true"
+
+    def expect_nav_tab_expanded(self, tab_name):
+        """Assert (auto-retrying) that the flyout of sidenav tab *tab_name* is open and displayed."""
+        tab = self._nav_tab(tab_name)
+        expect(tab.locator(self._NAV_TAB_BUTTON)).to_have_attribute("aria-expanded", "true")
+        expect(tab.locator(self._NAV_FLYOUT)).to_be_visible()
+
+    def expect_nav_tab_collapsed(self, tab_name):
+        """Assert (auto-retrying) that the flyout of sidenav tab *tab_name* is closed and not displayed."""
+        tab = self._nav_tab(tab_name)
+        expect(tab.locator(self._NAV_TAB_BUTTON)).to_have_attribute("aria-expanded", "false")
+        expect(tab.locator(self._NAV_FLYOUT)).to_be_hidden()
+
+    def _nav_group(self, tab_name, group_name):
+        """Locator for the <ul> of the group labeled exactly *group_name* in sidenav tab *tab_name*.
+
+        Group names are not unique across tabs ("Metadata" is in both Organization and Extensibility),
+        so a group is always looked up within its tab.
+        """
+        label = self.page.locator(self._NAV_GROUP_LABEL).and_(self.page.get_by_text(group_name, exact=True))
+        return self._nav_tab(tab_name).locator(self._NAV_GROUP).filter(has=label)
+
+    def expect_nav_group(self, tab_name, group_name):
+        """Assert (auto-retrying) that sidenav tab *tab_name* has exactly one group labeled *group_name*."""
+        expect(self._nav_group(tab_name, group_name)).to_have_count(1)
+
+    def nav_item_link(self, tab_name, group_name, item_name):
+        """Locator for the link labeled exactly *item_name* in group *group_name* of sidenav tab *tab_name*.
+
+        The locator matches the link even while the tab's flyout is closed, but the link can be clicked only
+        after `expand_nav_tab()`.
+        """
+        links = self._nav_group(tab_name, group_name).locator(self._NAV_ITEM_LINK)
+        return links.and_(self.page.get_by_text(item_name, exact=True))
+
+    def expect_nav_item(self, tab_name, group_name, item_name):
+        """Assert (auto-retrying) that group *group_name* of sidenav tab *tab_name* has exactly one *item_name* link."""
+        expect(self.nav_item_link(tab_name, group_name, item_name)).to_have_count(1)
+
+    # -------------------------------------------------------------------------
     # Modals
     # -------------------------------------------------------------------------
 
@@ -253,7 +346,7 @@ class BasePage:
     def panel(self, title, within=None):
         """Locator for the panel card titled *title*, matched without regard to case, optionally only inside the *within* locator."""
         root = within or self.page
-        heading = root.locator(self._PANEL_TITLE).filter(
+        heading = root.locator(self.PANEL_TITLE).filter(
             has_text=re.compile(rf"^\s*{re.escape(title)}\s*$", re.IGNORECASE)
         )
         return heading.locator(self._ENCLOSING_CARD)
