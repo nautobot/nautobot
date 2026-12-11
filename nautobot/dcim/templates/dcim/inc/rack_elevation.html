@@ -1,9 +1,12 @@
 {% load helpers %}
-<div class="d-flex align-items-center justify-content-center" style="margin-left: -30px">
+<div class="d-flex align-items-center justify-content-center"
+     role="group"
+     style="margin-left: -30px"
+     aria-label="{{ face|capfirst }} elevation of rack {{ object }}"
+>
     <div hx-get="{% url 'dcim-api:rack-elevation' pk=object.pk %}?face={{ face }}&render=svg"
          hx-trigger="intersect"
          hx-swap="outerHTML"
-         aria-label="{{ face|capfirst }} elevation of rack {{ object }}"
     >
         <div class="d-flex align-items-center justify-content-center bg-secondary bg-opacity-10 border border-secondary-subtle"
              style="margin-left: 30px; width: {{ 'RACK_ELEVATION_DEFAULT_UNIT_WIDTH'|settings_or_config|add:4 }}px; height: {{ 'RACK_ELEVATION_DEFAULT_UNIT_HEIGHT'|settings_or_config|multiply:object.u_height|add:4 }}px"
