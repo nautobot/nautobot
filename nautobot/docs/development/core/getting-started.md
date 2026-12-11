@@ -176,43 +176,49 @@ Available tasks:
   build                        Build Nautobot docker image.
   build-and-check-docs         Build docs for use within Nautobot.
   build-dependencies
-  buildx                       Build Nautobot docker image using the experimental buildx docker functionality (multi-arch capability).
+  buildx                       Build Nautobot docker image using the experimental buildx docker functionality (multi-arch
+                               capability).
   check-migrations             Check for missing migrations.
   check-schema                 Render the REST API schema and check for problems.
-  cli                          Launch a bash shell inside the running Nautobot (or other) Docker container.
-  compress-images              Check whether included images are well-optimized, and optionally compress them if desirable.
+  cli                          Launch a bash shell inside the running Nautobot (or other) Docker container, or run a one-
+                               off command with `-c`.
+  compress-images              Check whether included images are well-optimized, and optionally compress them if
+                               desirable.
   createsuperuser              Create a new Nautobot superuser account (default: "admin"), will prompt for password.
-  debug                        Start Nautobot and its dependencies in debug mode.
+  debug                        Start all services, or specified service(s) and their dependencies, in debug mode.
   destroy                      Destroy all containers and volumes.
   djhtml                       Indent Django template files.
   djlint                       Lint and check Django template files formatting.
   docker-push                  Tags and pushes docker images to the appropriate repos, intended for release use only.
   dump-service-ports-to-disk   Useful for downstream utilities without direct docker access to determine ports.
   dumpdata                     Dump data from database to db_output file.
-  eslint                       Run ESLint to perform JavaScript code linting. Optionally, make an attempt to fix found issues with `--fix` flag.
+  eslint                       Run ESLint to perform JavaScript code linting. Optionally, make an attempt to fix found
+                               issues with `--fix` flag.
   generate-release-notes       Generate Release Notes using Towncrier.
   hadolint                     Check Dockerfile for hadolint compliance and other style issues.
   lint                         Run all linters.
   loaddata                     Load data from file.
-  logs                         View the logs of a docker compose service.
+  logs                         View the logs of all docker compose services or a specified subset.
   makemigrations               Perform makemigrations operation in Django.
   markdownlint                 Lint Markdown files.
   migrate                      Perform migrate operation in Django.
   migration-test               Test database migration from a given dataset to latest Nautobot schema.
-  nbshell                      Launch an interactive Nautobot shell.
-  npm                          Execute any given npm command inside `project-static` directory.
-  open-docs-web                Navigate to the mkdocs interface in your web browser.
+  nbshell                      Launch an interactive Nautobot shell, or run a single Python command non-interactively.
+  npm                          Execute any given npm command inside `ui` directory.
+  open-docs-web                Navigate to the zensical interface in your web browser.
   open-nautobot-web            Navigate to the Nautobot interface in your web browser.
   open-selenium-vnc            Navigate to the selenium VNC browser view.
+  playwright                   Run the Playwright test suite against a running Nautobot instance.
   post-upgrade                 Performs Nautobot common post-upgrade operations using a single entrypoint.
-  prettier                     Run Prettier to perform JavaScript code formatting. By default only validate the formatting, optionally apply it with `--fix` flag.
+  prettier                     Run Prettier to perform JavaScript code formatting. By default only validate the
+                               formatting, optionally apply it with `--fix` flag.
   pylint                       Perform static analysis of Nautobot code.
-  restart                      Gracefully restart containers.
+  restart                      Gracefully restart specified or all services.
   ruff                         Run ruff to perform code formatting and linting.
-  serve-docs                   Runs local instance of mkdocs serve on port 8001 (ctrl-c to stop).
+  serve-docs                   Runs local instance of zensical serve on port 8001 (ctrl-c to stop).
   showmigrations               Perform showmigrations operation in Django.
-  start                        Start Nautobot and its dependencies in detached mode.
-  stop                         Stop Nautobot and its dependencies.
+  start                        Start all services, or specified service(s) and their dependencies, in detached mode.
+  stop                         Stop specified or all services, if service is not specified, remove all containers.
   tests                        Run Nautobot automated tests.
   ui-build                     Build Nautobot UI from source.
   ui-code-check                Check Nautobot UI source code style and formatting.
@@ -246,7 +252,7 @@ Additional useful commands for the development environment:
 * `invoke createsuperuser` - Creates a superuser account for the Nautobot application
 
 !!! note
-    The `mkdocs` container is not started automatically by `invoke start` or `invoke debug`. If desired, this container may be started manually with `invoke serve-docs`.
+    The `zensical` container is not started automatically by `invoke start` or `invoke debug`. If desired, this container may be started manually with `invoke serve-docs`.
 
 !!! tip
     The Nautobot server uses a Django webservice and worker uses watchdog to provide automatic reload of your web and worker servers in **most** cases when using `invoke start` or `invoke debug`.
@@ -379,17 +385,16 @@ Collecting ipython
   ...
 ```
 
-* Install verify that you have the proper dependencies installed and are in the virtual environment via Poetry. This also ensures that you have the proper mkdocs themes installed.
+Verify that you have the proper dependencies installed via Poetry.
 
 ```bash
-poetry shell
 poetry install
 ```
 
-It may not always be convenient to enter into the virtual shell just to run programs. You may also execute a given command ad hoc within the project's virtual shell by using `poetry run`:
+It may not always be convenient to enter into the Poetry virtual shell just to run programs. You may also execute a given command ad hoc within the project's virtual shell by using `poetry run`, for example:
 
 ```no-highlight
-poetry run mkdocs serve
+poetry run zensical serve
 ```
 
 Check out the [Poetry usage guide](https://python-poetry.org/docs/basic-usage/) for more tips.
@@ -777,9 +782,9 @@ In addition to the automated [migration tests](#migration-tests) described above
 
 ## Working on Documentation
 
-Some features require documentation updates or new documentation to be written. The documentation files can be found in the `docs` directory. To preview these changes locally, you can use `mkdocs`.
+Some features require documentation updates or new documentation to be written. The documentation files can be found in the `docs` directory. To preview these changes locally, you can use `zensical`.
 
-For substantial changes to the code (including new features, removal of existing features, or significant changes in behavior) you should always make corresponding documentation updates. Nautobot's documentation pipeline includes a custom plugin for `mkdocs` that adds a few useful macros for annotating such changes:
+For substantial changes to the code (including new features, removal of existing features, or significant changes in behavior) you should always make corresponding documentation updates. Nautobot's documentation pipeline includes a custom plugin for `Markdown` that adds a few useful macros for annotating such changes:
 
 * `+++ 2.4.3`, on a line by itself, is a shorthand for `!!! version-added "Added in version 2.4.3"`
 * `+/- 2.4.3`, on a line by itself, is a shorthand for `!!! version-changed "Changed in version 2.4.3"`
@@ -794,23 +799,23 @@ These admonitions in turn appear in the rendered documentation as follows:
 You can also add text to any of these admonitions for further clarity, for example:
 
     +++ 2.4.3
-        The custom `mkdocs` plugin was added.
+        The custom `Markdown` plugin was added.
 
 will render as:
 
 +++ 2.4.3
-    The custom `mkdocs` plugin was added.
+    The custom `Markdown` plugin was added.
 
 !!! caution
     While you _can_ use the `version-added` / `version-changed` / `version-removed` admonitions directly to add a custom title to a specific admonition, in general, you should use the macros for consistency across the documentation.
 
 ### Writing Documentation
 
-You can preview the documentation using the server built into mkdocs, which should start a web server at `http://localhost:8001`.
+You can preview the documentation using the server built into Zensical, which should start a web server at `http://localhost:8001`.
 
-| Docker Compose Workflow  | Virtual Environment Workflow |
-| ------------------------ | ---------------------------- |
-| `invoke start -s mkdocs` | `mkdocs serve`               |
+| Docker Compose Workflow    | Virtual Environment Workflow |
+| -------------------------- | ---------------------------- |
+| `invoke start -s zensical` | `zensical serve`             |
 
 Documentation is written in Markdown. If you need to add additional pages or sections to the documentation, you can add them to `mkdocs.yml` at the root of the repository.
 
