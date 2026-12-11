@@ -7,7 +7,7 @@
 <script src="{% versioned_static 'js/forms.js' %}" onerror="nb.media.handleFailure(this)"></script>
 <script src="{% versioned_static 'js/table_sorting_indicator.js' %}" onerror="nb.media.handleFailure(this)"></script>
 <script src="{% versioned_static 'js/dropdown.js' %}" onerror="nb.media.handleFailure(this)"></script>
-<script type="text/javascript">
+<script>
     var nautobot_static_url = "{% static '' %}";
     var nautobot_api_path = "{% url 'api-root' %}";
     var nautobot_csrf_token = "{{ csrf_token }}";
@@ -18,13 +18,23 @@
         loading.hide();
     });
 </script>
-<script type="text/javascript">
+<script>
     hljs.configure({ cssSelector: '.language-graphql, .language-json, .language-xml, .language-yaml' });
     hljs.highlightAll();
     // Make HTMX 2.x behave more like HTMX 4.x will soon behave.
     htmx.config.disableInheritance = true;
     htmx.config.historyRestoreAsHxRequest = false;
     htmx.config.refreshOnHistoryMiss = true;
+    {% if request.user.is_authenticated %}
+        document.addEventListener('DOMContentLoaded', () => {
+            window.nb.favorites.initializeFavorites(
+                '{% url "user:navbar_favorites_add" %}',
+                '{% url "user:navbar_favorites_delete" %}',
+                '{{ settings.BRANDING_TITLE|escapejs }}',
+            );
+            window.nb.messages.watchMessages('{% url "messages" %}');
+        });
+    {% endif %}
 </script>
 {% if settings.BRANDING_FILEPATHS.javascript %}
     <script src="{% custom_branding_or_static 'javascript' %}"></script>

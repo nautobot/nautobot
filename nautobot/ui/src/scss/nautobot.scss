@@ -388,6 +388,20 @@ $card-cap-bg:         var(--#{$prefix}tertiary-bg);
 $card-cap-color:      $card-title-color;
 $card-bg:             var(--#{$prefix}body-bg);
 
+/* Toasts */
+$toast-max-width:        22.5rem; /* 360px */
+$toast-padding-x:        map.get($spacers, 20);
+$toast-padding-y:        map.get($spacers, 16);
+$toast-font-size:        $font-size-base;
+$toast-color:            var(--#{$prefix}body-color);
+$toast-background-color: var(--#{$prefix}body-bg);
+$toast-border-color:     var(--#{$prefix}border-color);
+$toast-spacing:          $grid-gutter-width;
+
+$toast-header-color:            var(--#{$prefix}toast-color);
+$toast-header-background-color: var(--#{$prefix}toast-bg);
+$toast-header-border-color:     var(--#{$prefix}toast-border-color);
+
 /* Badges */
 $badge-font-size:   $font-size-base;
 $badge-font-weight: 400;
@@ -697,6 +711,15 @@ $s2bs5-clear-hover-bg:  transparent escape-svg($s2bs5-clear-icon) center / $s2bs
       // Do not add additional `6px` to padding as above - multi-select badges already have it as their own margin.
       padding-inline-end: $select2-clear-width-lg;
     }
+
+    .select2-search--inline {
+      .select2-search__field {
+        // Select2 sets an inline `width` on this input after every selection change and every keystroke.
+        // Without a placeholder, that width is 0.75em per typed character, so a long search term makes the
+        // input wider than the field. Limit the input to the field's width.
+        max-width: 100%;
+      }
+    }
   }
 
   .select2-selection--single,
@@ -772,6 +795,14 @@ $nautobot-chevron-svg: "<svg viewBox='0 0 17 20' fill='none' xmlns='http://www.w
   }
 }
 
+/* Structured data rendered by render_json and render_yaml, including inside auto-layout tables. */
+code.language-json,
+code.language-yaml {
+  white-space: pre-wrap;
+  /* Override Bootstrap's code word-wrap so long tokens also reduce the table's minimum content width. */
+  overflow-wrap: anywhere;
+}
+
 /* Links */
 a,
 button {
@@ -843,6 +874,17 @@ $nb-form-sticky-footer-scroll-containers: ".nb-drawer, .modal-body, .overflow-au
 
 :is(#{$nb-form-sticky-footer-scroll-containers}):has( .nb-form-sticky-footer) {
   scroll-padding-block-end: 4rem;
+}
+
+/*
+ * Focus Not Obscured (WCAG 2.4.11, AA). A sticky table header covers a focused element that the browser scrolls to
+ * the top of the page, so this rule reserves scroll padding equal to the height of the header row. The rule sets the
+ * padding on the root element rather than on a scroll container, because only list views use sticky headers, and
+ * list views always scroll the entire page. The value is calculated from the same variables as the table header, so
+ * the padding stays equal to the header height when those variables change.
+ */
+:root:has(.nb-table-sticky-headers) {
+  scroll-padding-block-start: calc($table-cell-padding-y * 2 + $line-height-base * $font-size-base + $table-border-width); /* 37.125px */
 }
 
 /*
@@ -924,15 +966,31 @@ $nb-form-sticky-footer-scroll-containers: ".nb-drawer, .modal-body, .overflow-au
   > tbody > tr {
     /* By default Bootstrap 5 defines only `:hover` and we need to slightly extend it to improve end user experience. */
     &:hover,
-    &:focus-within,
+    &:has( :focus-visible),
     &:has( .dropdown-toggle.show) { /* Leading space inside `has` is intentional and stands for descendant nodes. */
       > * {
         --#{$prefix}table-color-state: var(--#{$prefix}table-hover-color);
         --#{$prefix}table-bg-state: var(--#{$prefix}table-hover-bg);
 
-        &.nb-actions .dropdown-toggle {
+        &.nb-actions .dropdown-toggle,
+        .nb-overview-toggle {
           opacity: 1;
         }
+      }
+    }
+
+    /* Set expanded object overview table row background color. */
+    &.nb-overview-row > td {
+      --#{$prefix}table-bg-state: var(--#{$prefix}tertiary-bg);
+    }
+
+    &:has(.nb-overview-toggle[aria-expanded="true"]) {
+      .nb-overview-toggle {
+        opacity: 1;
+      }
+
+      > td {
+        border-bottom-color: var(--#{$prefix}tertiary-bg);
       }
     }
   }
@@ -940,7 +998,8 @@ $nb-form-sticky-footer-scroll-containers: ".nb-drawer, .modal-body, .overflow-au
   > tbody > tr > * {
     transition: $btn-transition; /* Use `$btn-transition` but in fact it is just for `background-color`. */
 
-    &.nb-actions .dropdown-toggle {
+    &.nb-actions .dropdown-toggle,
+    .nb-overview-toggle {
       @include transition($btn-transition, $transition-fade);
       opacity: 0;
     }
@@ -1011,6 +1070,27 @@ $table-variants: (
   }
 }
 
+.nb-table-sticky-headers > thead:not(caption) > tr > th {
+  /*
+   * Under `border-collapse: collapse` cell borders belong to a higher-level table border grid, so they stay behind
+   * when a sticky header scrolls away from its original placement. To compensate, the bottom border is removed and
+   * redrawn as an inset box shadow (added on top of Bootstrap's default table cell box shadow). The bottom padding
+   * is enlarged by the same width to give back the space the border originally occupied.
+   */
+  border-block-end-width: 0;
+  box-shadow:
+    inset 0 calc(#{$table-border-width} * -1) 0 0 var(--#{$prefix}table-border-color),
+    inset 0 0 0 9999px var(--#{$prefix}table-bg-state, var(--#{$prefix}table-bg-type, var(--#{$prefix}table-accent-bg)));
+  inset-block-start: 0;
+  padding-block-end: calc($table-cell-padding-y + $table-border-width);
+  position: sticky;
+  z-index: 1;
+}
+
+.table-responsive:has(.nb-table-sticky-headers) {
+  overflow-y: clip; /* Pairs with Bootstrap's `overflow-x: auto` to remove the vertical scroll and enable table sticky headers. */
+}
+
 .nb-table-headings th {
   background-color: var(--#{$prefix}tertiary-bg);
   white-space: nowrap;
@@ -1020,10 +1100,71 @@ table.attr-table td:nth-child(1) {
   width: 25%;
 }
 
+$nb-overview-fields-columns-min-width: 40rem;
+
+.table-responsive:has(.nb-overview-toggle) {
+  /* Size an expanded row's overview against the table it belongs to, not against the viewport. */
+  container-type: inline-size;
+}
+
+.nb-overview-fields {
+  column-gap: map.get($spacers, 20);
+  display: grid;
+  grid-template-columns: auto 1fr;
+  margin-bottom: 0;
+  padding-inline-end: map.get($spacers, 20);
+
+  @container (min-width: #{$nb-overview-fields-columns-min-width}) {
+    grid-auto-flow: column;
+    grid-template-columns: repeat(2, auto 1fr);
+    grid-template-rows: repeat(var(--nb-overview-rows), auto);
+  }
+}
+
+.nb-overview-field {
+  $nb-overview-field-separator: $border-width solid var(--#{$prefix}border-color);
+
+  border-bottom: $nb-overview-field-separator;
+  column-gap: map.get($spacers, 10);
+  display: grid;
+  grid-column: span 2;
+  grid-template-columns: subgrid;
+
+  &:last-child {
+    border-bottom: 0;
+
+    @container (min-width: #{$nb-overview-fields-columns-min-width}) {
+      border-bottom: $nb-overview-field-separator;
+    }
+  }
+
+  > dt,
+  > dd {
+    padding: map.get($spacers, 4) map.get($spacers, 10);
+  }
+
+  > dt {
+    color: var(--#{$prefix}secondary-color);
+    font-weight: $font-weight-normal;
+  }
+
+  > dd {
+    margin-bottom: 0;
+  }
+}
+
+.nb-overview-field.nb-overview-field-column-end {
+  @container (min-width: #{$nb-overview-fields-columns-min-width}) {
+    border-bottom: 0;
+  }
+}
+
 @include color-mode(dark, true) {
   .nb-subtree {
+    /* `$white-0` → `$gray-3-dark` */
+    --subtree-chevron-icon-color-filter: invert(75%) sepia(0%) saturate(0%) hue-rotate(360deg) brightness(284%) contrast(100%);
     /* `$white-0` → `$gray-2-dark` */
-    --subtree-icon-color-filter: invert(75%) sepia(0%) saturate(0%) hue-rotate(360deg) brightness(204%) contrast(100%);
+    --subtree-sibling-icon-color-filter: invert(75%) sepia(0%) saturate(0%) hue-rotate(360deg) brightness(204%) contrast(100%);
   }
 }
 
@@ -1035,10 +1176,12 @@ table.attr-table td:nth-child(1) {
   $subtree-next-sibling-icon-svg: "<svg viewBox='0 0 20 90' xmlns='http://www.w3.org/2000/svg'><line x1='9.5' x2='9.5' y2='90' stroke='#{$white-0}'/><line x1='10' y1='45' x2='15' y2='45' stroke='#{$white-0}'/></svg>";
   $subtree-no-next-sibling-icon-svg: "<svg viewBox='0 0 20 90' xmlns='http://www.w3.org/2000/svg'><line x1='9.5' x2='9.5' y2='45.5' stroke='#{$white-0}'/><line x1='10' y1='45' x2='15' y2='45' stroke='#{$white-0}'/></svg>";
 
-  /* `$white-0`	→ `$gray-2` */
-  --subtree-icon-color-filter: invert(75%) sepia(0%) saturate(0%) hue-rotate(360deg) brightness(276%) contrast(100%);
+  /* `$white-0` → `$gray-3` */
+  --subtree-chevron-icon-color-filter: invert(38%) sepia(10%) saturate(731%) hue-rotate(166deg) brightness(54%) contrast(91%);
+  /* `$white-0` → `$gray-2` */
+  --subtree-sibling-icon-color-filter: invert(75%) sepia(0%) saturate(0%) hue-rotate(360deg) brightness(276%) contrast(100%);
 
-  @mixin subtree-icon-color-filter() {
+  @mixin subtree-icon-color-filter($type) {
     /*
      * See other color filter mixins for context and explanation.
      * Generated with: https://codepen.io/jumarjuaton/full/mdJYWYq
@@ -1046,8 +1189,8 @@ table.attr-table td:nth-child(1) {
      * Other color filters cheat sheet, all apply to base icon color of `$white-0: #ffffff;`:
      * - $gray-1: #dedede;
      *   filter: invert(75%) sepia(0%) saturate(0%) hue-rotate(360deg) brightness(348%) contrast(100%);
-     * - $gray-1-dark: #2f2f2f;
-     *   filter: invert(75%) sepia(0%) saturate(0%) hue-rotate(360deg) brightness(74%) contrast(100%);
+     * - $gray-1-dark: #3f3f3f;
+     *   filter: invert(75%) sepia(0%) saturate(0%) hue-rotate(360deg) brightness(99%) contrast(100%);
      * - $gray-2: #b0b0b0;
      *   filter: invert(75%) sepia(0%) saturate(0%) hue-rotate(360deg) brightness(276%) contrast(100%);
      * - $gray-2-dark: #828282;
@@ -1057,7 +1200,7 @@ table.attr-table td:nth-child(1) {
      * - $gray-3-dark: #b5b5b5;
      *   filter: invert(75%) sepia(0%) saturate(0%) hue-rotate(360deg) brightness(284%) contrast(100%);
      */
-    filter: var(--subtree-icon-color-filter);
+    filter: var(--subtree-#{$type}-icon-color-filter);
   }
 
   td:has(> &) {
@@ -1086,7 +1229,7 @@ table.attr-table td:nth-child(1) {
     padding-inline-start: map.get($spacers, 4);
 
     &::before {
-      @include subtree-icon-color-filter;
+      @include subtree-icon-color-filter("chevron");
       @include transition($accordion-icon-transition);
       background: no-repeat center/1rem #{escape-svg(url("data:image/svg+xml,#{$subtree-chevron-svg}"))};
       content: "";
@@ -1104,7 +1247,7 @@ table.attr-table td:nth-child(1) {
   }
 
   &.nb-subtree-ancestor-next-sibling::before {
-    @include subtree-icon-color-filter;
+    @include subtree-icon-color-filter("sibling");
     background: no-repeat center/$subtree-icon-width $subtree-icon-height #{escape-svg(url("data:image/svg+xml,#{$subtree-ancestor-next-sibling-icon-svg}"))};
   }
 
@@ -1113,12 +1256,12 @@ table.attr-table td:nth-child(1) {
   }
 
   &.nb-subtree-next-sibling::before {
-    @include subtree-icon-color-filter;
+    @include subtree-icon-color-filter("sibling");
     background: no-repeat center/$subtree-icon-width $subtree-icon-height #{escape-svg(url("data:image/svg+xml,#{$subtree-next-sibling-icon-svg}"))};
   }
 
   &.nb-subtree-no-next-sibling::before {
-    @include subtree-icon-color-filter;
+    @include subtree-icon-color-filter("sibling");
     background: no-repeat center/$subtree-icon-width $subtree-icon-height #{escape-svg(url("data:image/svg+xml,#{$subtree-no-next-sibling-icon-svg}"))};
   }
 }
@@ -1362,6 +1505,51 @@ textarea {
   }
 }
 
+/*
+ * One condition of an event rule, laid out as a sentence: negation and the condition type, then the
+ * parameters running down beside them. Every condition is a subgrid of the list, so a control lines
+ * up with the same control in the condition above without being given a width.
+ */
+.nb-conditions {
+  column-gap: map.get($spacers, 10);
+  display: grid;
+  /*
+   * Shares, not content. A content sized track takes its width from the widest row, so picking
+   * `Not When` in one condition would shift the rest. Negation gets a floor so `Not When` fits.
+   */
+  grid-template-columns: minmax(9rem, 1fr) minmax(0, 2fr) minmax(0, 4fr) max-content;
+}
+
+.nb-condition {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  padding-block: map.get($spacers, 12);
+
+  & + & {
+    border-top: $border-width $border-style var(--#{$prefix}border-color);
+  }
+
+  /* Select2 replaces the control with a container that has no width of its own. */
+  .select2-container {
+    width: 100%;
+  }
+
+  /* Each part starts at the top rather than centring on the tallest. */
+  > * {
+    align-self: start;
+  }
+}
+
+.nb-condition-remove {
+  justify-self: end;
+}
+
+/* Stands in for the whole list when the stored JSON cannot be read. */
+.nb-conditions-unreadable {
+  grid-column: 1 / -1;
+}
+
 .nb-form-sticky-footer {
   @include transition($transition-base);
   align-items: center;
@@ -1439,7 +1627,7 @@ textarea {
 
 /* Cards */
 .card {
-  overflow: hidden; /* Fix border-radii for card content. */
+  overflow: clip; /* Fix border-radii for card content. Must be `clip`, as `hidden` would break table sticky headers. */
   margin-bottom: map.get($spacers, 16);  /* Default to mb-16 equivalent */
 
   /* When card content is collapsed prevent card bottom border duplication by entirely removing `border-bottom` from card header. */
@@ -1451,7 +1639,7 @@ textarea {
   .table {
     @mixin remove-row-border-bottom() {
       > * { /* Every cell. */
-        border-bottom: none;
+        border-bottom-width: 0;
       }
     }
 
@@ -1508,6 +1696,87 @@ textarea {
     position: relative;
     z-index: 1;
   }
+}
+
+/* Toasts */
+$nb-toast-header-icon-color:  var(--#{$prefix}secondary-text-emphasis);
+
+.toast {
+  --nb-toast-header-icon-color: #{$nb-toast-header-icon-color};
+
+  padding-block: var(--#{$prefix}toast-padding-y);
+  position: relative;
+}
+
+.toast-header,
+.toast-body {
+  padding-block: map.get($spacers, 0);
+
+  &:not(:last-child) {
+    margin-block-end: calc(var(--#{$prefix}toast-padding-y) / 2);
+  }
+}
+
+.toast-header {
+  align-items: flex-start;
+  border-block-end: none;
+  font-weight: $font-weight-medium;
+  gap: map.get($spacers, 8);
+
+  /*
+   * To better wrap multiline headers, `align-items` is reverted back from `center` to `flex-start`, but that requires
+   * adjusting icon and close button margins.
+   */
+  .btn-close {
+    flex: none;
+    margin-block: -#{map.get($spacers, 2)};
+    margin-inline-end: map.get($spacers, 0);
+    margin-inline-start: auto;
+  }
+
+  :is(i, span).mdi:first-child {
+    color: var(--nb-toast-header-icon-color);
+    flex: none;
+    margin-block: -0.09375rem; /* -1.5px has been picked empirically, because icons have quite unorthodox spacings. */
+  }
+}
+
+/* Toast variants match the general Bootstrap theme color variants pattern. */
+$nb-toast-variants: (
+  "primary":   ("bg": var(--#{$prefix}primary-bg-subtle), "border": var(--#{$prefix}primary-text-emphasis), "icon": var(--#{$prefix}primary-text-emphasis)),
+  "secondary": ("bg": $toast-background-color,            "border": $toast-border-color,                    "icon": $nb-toast-header-icon-color),
+  "success":   ("bg": var(--#{$prefix}success-bg-subtle), "border": var(--#{$prefix}success-text-emphasis), "icon": var(--#{$prefix}success-text-emphasis)),
+  "danger":    ("bg": var(--#{$prefix}danger-bg-subtle),  "border": var(--#{$prefix}danger-text-emphasis),  "icon": var(--#{$prefix}danger-text-emphasis)),
+  "warning":   ("bg": var(--#{$prefix}warning-bg-subtle), "border": var(--#{$prefix}warning-text-emphasis), "icon": var(--#{$prefix}warning-text-emphasis)),
+  "info":      ("bg": var(--#{$prefix}info-bg-subtle),    "border": var(--#{$prefix}info-text-emphasis),    "icon": var(--#{$prefix}info-text-emphasis)),
+  "light":     ("bg": $toast-background-color,            "border": $toast-border-color,                    "icon": $nb-toast-header-icon-color),
+  "dark":      ("bg": $toast-background-color,            "border": $toast-border-color,                    "icon": $nb-toast-header-icon-color)
+);
+
+@each $variant, $variant-colors in $nb-toast-variants  {
+  .nb-toast-#{$variant} {
+    --#{$prefix}toast-bg:           #{map.get($variant-colors, "bg")};
+    --#{$prefix}toast-border-color: #{map.get($variant-colors, "border")};
+    --nb-toast-header-icon-color:   #{map.get($variant-colors, "icon")};
+  }
+}
+
+.nb-toast-footer {
+  border-block-start: $border-width solid var(--#{$prefix}toast-border-color);
+  display: flex;
+  gap: map.get($spacers, 8);
+  justify-content: center;
+  margin-block-end: -#{map.get($spacers, 4)};
+  padding-block-start: map.get($spacers, 12);
+  padding-inline: $toast-padding-x;
+}
+
+.nb-toast-timeout-indicator {
+  border-block-start: 0.25rem solid var(--#{$prefix}toast-border-color);
+  bottom: 0;
+  left: 0;
+  position: absolute;
+  width: 100%;
 }
 
 /* Badges */
@@ -1600,6 +1869,54 @@ textarea {
         }
       }
     }
+  }
+}
+
+.nb-tag-link {
+  $nb-tag-link-min-size: 1.5rem; /* 24px, required to comply with WCAG 2.2 SC 2.5.8 Target Size (Minimum) */
+  $nb-tag-link-padding-block: ($nb-tag-link-min-size - $badge-font-size - $badge-padding-y * 2) * 0.5; /* 3px */
+
+  display: inline-flex;
+  justify-content: center;
+  min-inline-size: $nb-tag-link-min-size;
+  padding-block: $nb-tag-link-padding-block;
+
+  .badge {
+    @include transition($btn-transition);
+  }
+
+  &:focus-visible {
+    box-shadow: none; /* Reset the default focus ring on the tag link click target box, it looks off given the additional padding. */
+
+    .badge {
+      box-shadow: 0 0 0 $nb-tag-link-padding-block color-mix(in srgb, var(--nb-tag-bg, var(--#{$prefix}focus-ring-color)) 40%, transparent);
+    }
+  }
+
+  &:focus-visible,
+  &:hover {
+    text-decoration: underline;
+    text-decoration-color: var(--nb-tag-color, var(--#{$prefix}body-color));
+  }
+
+  /*
+   * `.nb-tag-link` is `24px` tall, which is more than the default line height. To compensate, decrease the vertical
+   * padding of its containers so an element with a single line of tags keeps its height and neighboring content stays
+   * aligned. The padding correction works only for the edges, so each wrapped line still adds extra height.
+   */
+  @mixin nb-tag-link-container-padding-y($original-padding-y) {
+    $line-height: $line-height-base * $font-size-base;
+    padding-block: $original-padding-y - ($nb-tag-link-min-size - $line-height) * 0.5;
+  }
+  /* The cell rule uses a descendant instead of a child selector because `ipaddress_merge.html` nests its tags in a `<label>`. */
+  td:has(&) {
+    @include nb-tag-link-container-padding-y($table-cell-padding-y);
+  }
+  .table-sm td:has(&) {
+    @include nb-tag-link-container-padding-y($table-cell-padding-y-sm);
+  }
+  .card-body:has(> &) {
+    @include nb-tag-link-container-padding-y($card-spacer-y);
   }
 }
 
@@ -1794,11 +2111,48 @@ body {
   }
 }
 
+$star-icon-svg: "<svg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'><path d='M11.4189 0.599609C11.8569 0.444608 12.3438 0.470222 12.7656 0.676758C13.1382 0.85937 13.3661 1.1983 13.5303 1.48926C13.7037 1.79665 13.8896 2.21226 14.1113 2.7041L16.4121 7.80957H20.7764C21.3853 7.80957 21.8928 7.80944 22.2793 7.84277C22.6369 7.87368 23.0791 7.9417 23.4111 8.22754C23.8327 8.59073 24.0486 9.13456 23.9902 9.68359C23.9441 10.116 23.6675 10.4639 23.4268 10.7266C23.1665 11.0102 22.7947 11.3503 22.3486 11.7588L18.7549 15.0479L20.415 19.7119C20.6345 20.3287 20.8155 20.837 20.9189 21.2324C21.0129 21.5918 21.1024 22.0532 20.9238 22.4707C20.7004 22.993 20.2266 23.3717 19.6621 23.4785C19.2108 23.5637 18.7714 23.3814 18.4346 23.2158C18.064 23.0337 17.5972 22.7531 17.0312 22.4131L12 19.3887L6.96875 22.4131C6.40288 22.7531 5.93606 23.0337 5.56543 23.2158C5.22855 23.3813 4.78918 23.5638 4.33789 23.4785C3.77339 23.3717 3.29963 22.993 3.07617 22.4707C2.89765 22.0532 2.9871 21.5918 3.08105 21.2324C3.18447 20.837 3.36558 20.3286 3.58496 19.7119L5.24414 15.0479L1.65137 11.7588C1.20524 11.3502 0.833466 11.0103 0.573242 10.7266C0.332409 10.4639 0.0559191 10.116 0.00976562 9.68359C-0.048592 9.13464 0.168374 8.59073 0.589844 8.22754L0.717773 8.13086C1.02957 7.92557 1.40768 7.86983 1.7207 7.84277C2.10716 7.80943 2.61462 7.80957 3.22363 7.80957H7.58789L9.88867 2.7041C10.1103 2.21236 10.2963 1.79663 10.4697 1.48926C10.6339 1.19837 10.862 0.859412 11.2344 0.676758L11.4189 0.599609ZM12.0918 1.97266C12.0325 1.94907 11.9664 1.94881 11.9072 1.97266C11.8903 1.99137 11.8406 2.05132 11.7588 2.19629C11.6253 2.43288 11.4699 2.77672 11.2363 3.29492L8.74121 8.83203C8.62278 9.09452 8.35775 9.26367 8.06641 9.26367H3.22363C2.58589 9.26367 2.15619 9.26459 1.84961 9.29102C1.65621 9.30775 1.57052 9.33069 1.54395 9.33887C1.4994 9.38481 1.47564 9.44621 1.47656 9.50977C1.4907 9.53411 1.53727 9.6094 1.66699 9.75098C1.87346 9.97601 2.18793 10.2644 2.65527 10.6924L6.60254 14.3066C6.81725 14.5033 6.89362 14.8073 6.79688 15.0801L4.97656 20.1943C4.74783 20.8372 4.59263 21.2751 4.50879 21.5957C4.45591 21.798 4.44774 21.8941 4.44629 21.9258C4.47718 21.982 4.52974 22.0236 4.5918 22.042C4.62177 22.0343 4.71557 22.0082 4.90723 21.9141C5.20782 21.7664 5.61016 21.5255 6.2002 21.1709L11.6162 17.916C11.8518 17.7744 12.1481 17.7744 12.3838 17.916L17.7998 21.1709C18.39 21.5256 18.7921 21.7664 19.0928 21.9141C19.2823 22.0072 19.3761 22.0339 19.4072 22.042C19.4695 22.0238 19.5216 21.982 19.5527 21.9258C19.5512 21.8941 19.5441 21.798 19.4912 21.5957C19.4073 21.2751 19.2522 20.8372 19.0234 20.1943L17.2031 15.0801C17.1064 14.8074 17.183 14.5034 17.3975 14.3066L21.3447 10.6924C21.8119 10.2645 22.1265 9.97601 22.333 9.75098C22.4617 9.61056 22.5079 9.53469 22.5225 9.50977C22.5233 9.44589 22.5 9.38489 22.4551 9.33887C22.4274 9.3304 22.3416 9.30754 22.1504 9.29102C21.8438 9.2646 21.414 9.26367 20.7764 9.26367H15.9336C15.6422 9.26359 15.3771 9.09454 15.2588 8.83203L12.7637 3.29492C12.53 2.7766 12.3747 2.43289 12.2412 2.19629C12.1584 2.04951 12.108 1.99058 12.0918 1.97266Z' fill='#{$nav-white-0}'/></svg>";
+$star-icon-svg-filled: "<svg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'><path d='M11.4189 0.599457C11.8569 0.444456 12.3438 0.470069 12.7656 0.676605C13.1383 0.859207 13.3671 1.19809 13.5312 1.48911C13.7046 1.79644 13.8897 2.21229 14.1113 2.70395L16.4121 7.80942H20.7773C21.386 7.80942 21.8929 7.80931 22.2793 7.84262C22.6369 7.87353 23.0791 7.94253 23.4111 8.22836C23.8325 8.59154 24.0496 9.13456 23.9912 9.68344C23.9451 10.1159 23.6676 10.4637 23.4268 10.7264C23.1665 11.0101 22.7947 11.3502 22.3486 11.7586L18.7559 15.0477L20.415 19.7118C20.6345 20.3285 20.8155 20.8368 20.9189 21.2323C21.0129 21.5917 21.1024 22.053 20.9238 22.4706C20.7003 22.9929 20.2267 23.3716 19.6621 23.4784C19.2108 23.5635 18.7714 23.3812 18.4346 23.2157C18.0641 23.0336 17.598 22.7529 17.0322 22.4129L12 19.3885L6.96875 22.4129C6.40284 22.753 5.93608 23.0336 5.56543 23.2157C5.22855 23.3811 4.78918 23.5636 4.33789 23.4784C3.77348 23.3715 3.29961 22.9928 3.07617 22.4706C2.89773 22.0531 2.98711 21.5916 3.08105 21.2323C3.18447 20.8368 3.36655 20.3284 3.58594 19.7118L5.24414 15.0477L1.65137 11.7586C1.20515 11.35 0.833472 11.0102 0.573242 10.7264C0.33238 10.4637 0.0558689 10.1159 0.00976562 9.68344C-0.0485905 9.1345 0.168395 8.59155 0.589844 8.22836L0.717773 8.13071C1.02957 7.92542 1.40768 7.86968 1.7207 7.84262C2.10718 7.80926 2.61454 7.80942 3.22363 7.80942H7.58789L9.88867 2.70395C10.1103 2.21223 10.2963 1.79647 10.4697 1.48911C10.6339 1.19814 10.8628 0.859214 11.2354 0.676605L11.4189 0.599457Z' fill='#{$nav-white-0}'/></svg>";
+
+@mixin fade-in {
+  opacity: 1;
+  visibility: visible;
+}
+
+@mixin fade-out {
+  opacity: 0;
+  visibility: hidden;
+}
+
+/*
+ * CSS workaround to change element color (including its `background-image`)
+ * from white to any given color. Though some of them do not evaluate exactly
+ * to their original counterparts, they are _good enough_.
+ * Generated with: https://codepen.io/jumarjuaton/full/mdJYWYq
+ */
+@mixin filter($color) {
+  @if $color == $black-0 {
+    /* `$white-0` → `$black-0`. */
+    filter: invert(75%) sepia(0%) saturate(0%) hue-rotate(360deg) brightness(41%) contrast(100%);
+  } @else if $color == $orange-0 {
+    /* `$white-0` → `$orange-0`, gives `#e07808`, not the exact `#e07807`. */
+    filter: invert(50%) sepia(12%) saturate(7497%) hue-rotate(7deg) brightness(97%) contrast(94%);
+  } @else if $color == $gray-3-dark {
+    /* `$white-0` → `gray-3-dark`. */
+    filter: invert(69%) sepia(15%) saturate(1%) hue-rotate(311deg) brightness(223%) contrast(98%);
+  } @else if $color == $orange-0-dark {
+    /* `$white-0` → `$orange-0-dark`, gives `#ff9938`, not the exact `#ff9933`. */
+    filter: invert(57%) sepia(100%) saturate(478%) hue-rotate(336deg) brightness(141%) contrast(101%);
+  } @else {
+    filter: none;
+  }
+}
+
 /* Sidenav (a.k.a. navbar, nav menu, sidebar) */
 #sidenav {
   $sidenav-chevron-svg: "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><path fill-rule='evenodd' clip-rule='evenodd' d='M14.53 5.46967C14.8229 5.76256 14.8229 6.23744 14.53 6.53033L10.7928 10.2676C10.388 10.6724 10.1167 10.9444 9.92461 11.1708C9.73817 11.3904 9.67071 11.5171 9.6393 11.6137C9.55773 11.8648 9.55773 12.1352 9.6393 12.3863C9.67071 12.4829 9.73817 12.6096 9.92461 12.8292C10.1167 13.0556 10.388 13.3276 10.7928 13.7324L14.53 17.4697C14.8229 17.7626 14.8229 18.2374 14.53 18.5303C14.2371 18.8232 13.7623 18.8232 13.4694 18.5303L9.73211 14.7931L9.71059 14.7715C9.33288 14.3939 9.01761 14.0786 8.7811 13.8C8.53443 13.5094 8.32969 13.2098 8.21272 12.8498C8.03326 12.2975 8.03326 11.7025 8.21272 11.1502C8.32969 10.7902 8.53443 10.4906 8.7811 10.2C9.01761 9.9214 9.33287 9.60615 9.71058 9.22845L9.73211 9.20693L13.4694 5.46967C13.7623 5.17678 14.2371 5.17678 14.53 5.46967Z' fill='#{$nav-white-0}'/></svg>";
-  $sidenav-favorite-icon-svg: "<svg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'><path d='M11.4189 0.599609C11.8569 0.444608 12.3438 0.470222 12.7656 0.676758C13.1382 0.85937 13.3661 1.1983 13.5303 1.48926C13.7037 1.79665 13.8896 2.21226 14.1113 2.7041L16.4121 7.80957H20.7764C21.3853 7.80957 21.8928 7.80944 22.2793 7.84277C22.6369 7.87368 23.0791 7.9417 23.4111 8.22754C23.8327 8.59073 24.0486 9.13456 23.9902 9.68359C23.9441 10.116 23.6675 10.4639 23.4268 10.7266C23.1665 11.0102 22.7947 11.3503 22.3486 11.7588L18.7549 15.0479L20.415 19.7119C20.6345 20.3287 20.8155 20.837 20.9189 21.2324C21.0129 21.5918 21.1024 22.0532 20.9238 22.4707C20.7004 22.993 20.2266 23.3717 19.6621 23.4785C19.2108 23.5637 18.7714 23.3814 18.4346 23.2158C18.064 23.0337 17.5972 22.7531 17.0312 22.4131L12 19.3887L6.96875 22.4131C6.40288 22.7531 5.93606 23.0337 5.56543 23.2158C5.22855 23.3813 4.78918 23.5638 4.33789 23.4785C3.77339 23.3717 3.29963 22.993 3.07617 22.4707C2.89765 22.0532 2.9871 21.5918 3.08105 21.2324C3.18447 20.837 3.36558 20.3286 3.58496 19.7119L5.24414 15.0479L1.65137 11.7588C1.20524 11.3502 0.833466 11.0103 0.573242 10.7266C0.332409 10.4639 0.0559191 10.116 0.00976562 9.68359C-0.048592 9.13464 0.168374 8.59073 0.589844 8.22754L0.717773 8.13086C1.02957 7.92557 1.40768 7.86983 1.7207 7.84277C2.10716 7.80943 2.61462 7.80957 3.22363 7.80957H7.58789L9.88867 2.7041C10.1103 2.21236 10.2963 1.79663 10.4697 1.48926C10.6339 1.19837 10.862 0.859412 11.2344 0.676758L11.4189 0.599609ZM12.0918 1.97266C12.0325 1.94907 11.9664 1.94881 11.9072 1.97266C11.8903 1.99137 11.8406 2.05132 11.7588 2.19629C11.6253 2.43288 11.4699 2.77672 11.2363 3.29492L8.74121 8.83203C8.62278 9.09452 8.35775 9.26367 8.06641 9.26367H3.22363C2.58589 9.26367 2.15619 9.26459 1.84961 9.29102C1.65621 9.30775 1.57052 9.33069 1.54395 9.33887C1.4994 9.38481 1.47564 9.44621 1.47656 9.50977C1.4907 9.53411 1.53727 9.6094 1.66699 9.75098C1.87346 9.97601 2.18793 10.2644 2.65527 10.6924L6.60254 14.3066C6.81725 14.5033 6.89362 14.8073 6.79688 15.0801L4.97656 20.1943C4.74783 20.8372 4.59263 21.2751 4.50879 21.5957C4.45591 21.798 4.44774 21.8941 4.44629 21.9258C4.47718 21.982 4.52974 22.0236 4.5918 22.042C4.62177 22.0343 4.71557 22.0082 4.90723 21.9141C5.20782 21.7664 5.61016 21.5255 6.2002 21.1709L11.6162 17.916C11.8518 17.7744 12.1481 17.7744 12.3838 17.916L17.7998 21.1709C18.39 21.5256 18.7921 21.7664 19.0928 21.9141C19.2823 22.0072 19.3761 22.0339 19.4072 22.042C19.4695 22.0238 19.5216 21.982 19.5527 21.9258C19.5512 21.8941 19.5441 21.798 19.4912 21.5957C19.4073 21.2751 19.2522 20.8372 19.0234 20.1943L17.2031 15.0801C17.1064 14.8074 17.183 14.5034 17.3975 14.3066L21.3447 10.6924C21.8119 10.2645 22.1265 9.97601 22.333 9.75098C22.4617 9.61056 22.5079 9.53469 22.5225 9.50977C22.5233 9.44589 22.5 9.38489 22.4551 9.33887C22.4274 9.3304 22.3416 9.30754 22.1504 9.29102C21.8438 9.2646 21.414 9.26367 20.7764 9.26367H15.9336C15.6422 9.26359 15.3771 9.09454 15.2588 8.83203L12.7637 3.29492C12.53 2.7766 12.3747 2.43289 12.2412 2.19629C12.1584 2.04951 12.108 1.99058 12.0918 1.97266Z' fill='#{$nav-white-0}'/></svg>";
-  $sidenav-favorite-icon-svg-filled: "<svg viewBox='0 0 24 24' xmlns='http://www.w3.org/2000/svg'><path d='M11.4189 0.599457C11.8569 0.444456 12.3438 0.470069 12.7656 0.676605C13.1383 0.859207 13.3671 1.19809 13.5312 1.48911C13.7046 1.79644 13.8897 2.21229 14.1113 2.70395L16.4121 7.80942H20.7773C21.386 7.80942 21.8929 7.80931 22.2793 7.84262C22.6369 7.87353 23.0791 7.94253 23.4111 8.22836C23.8325 8.59154 24.0496 9.13456 23.9912 9.68344C23.9451 10.1159 23.6676 10.4637 23.4268 10.7264C23.1665 11.0101 22.7947 11.3502 22.3486 11.7586L18.7559 15.0477L20.415 19.7118C20.6345 20.3285 20.8155 20.8368 20.9189 21.2323C21.0129 21.5917 21.1024 22.053 20.9238 22.4706C20.7003 22.9929 20.2267 23.3716 19.6621 23.4784C19.2108 23.5635 18.7714 23.3812 18.4346 23.2157C18.0641 23.0336 17.598 22.7529 17.0322 22.4129L12 19.3885L6.96875 22.4129C6.40284 22.753 5.93608 23.0336 5.56543 23.2157C5.22855 23.3811 4.78918 23.5636 4.33789 23.4784C3.77348 23.3715 3.29961 22.9928 3.07617 22.4706C2.89773 22.0531 2.98711 21.5916 3.08105 21.2323C3.18447 20.8368 3.36655 20.3284 3.58594 19.7118L5.24414 15.0477L1.65137 11.7586C1.20515 11.35 0.833472 11.0102 0.573242 10.7264C0.33238 10.4637 0.0558689 10.1159 0.00976562 9.68344C-0.0485905 9.1345 0.168395 8.59155 0.589844 8.22836L0.717773 8.13071C1.02957 7.92542 1.40768 7.86968 1.7207 7.84262C2.10718 7.80926 2.61454 7.80942 3.22363 7.80942H7.58789L9.88867 2.70395C10.1103 2.21223 10.2963 1.79647 10.4697 1.48911C10.6339 1.19814 10.8628 0.859214 11.2354 0.676605L11.4189 0.599457Z' fill='#{$nav-white-0}'/></svg>";
+  $sidenav-favorite-icon-svg: $star-icon-svg;
+  $sidenav-favorite-icon-svg-filled: $star-icon-svg-filled;
   $sidenav-favorite-size: 1.25rem; /* 20px */
   $sidenav-link-gap: map.get($spacers, 5);
   $sidenav-link-segment-icon-height: 5.625rem; /* 90px */
@@ -1814,34 +2168,6 @@ body {
     display: block;
     height: $size;
     width: $size;
-  }
-
-  @mixin fade-in {
-    opacity: 1;
-    visibility: visible;
-  }
-
-  @mixin fade-out {
-    opacity: 0;
-    visibility: hidden;
-  }
-
-  @mixin filter-nav-orange-0 {
-    /*
-     * CSS workaround to change element color (including its `background-image`)
-     * from white to any given color, `$orange-0-dark` in this case. Though it
-     * evaluates to `#ff9938`, not the exact `#ff9933`, it is _good enough_.
-     * Generated with: https://codepen.io/jumarjuaton/full/mdJYWYq
-     */
-    filter: invert(57%) sepia(100%) saturate(478%) hue-rotate(336deg) brightness(141%) contrast(101%);
-  }
-
-  @mixin filter-nav-gray-3 {
-    /*
-     * CSS workaround to change element color (including its `background-image`) from white to `$nav-gray-3`.
-     * Generated with: https://codepen.io/jumarjuaton/full/mdJYWYq
-     */
-    filter: invert(69%) sepia(15%) saturate(1%) hue-rotate(311deg) brightness(223%) contrast(98%);
   }
 
   @include box-shadow(0.0625rem 0 0 0 $navy-2, $box-shadow);
@@ -2010,9 +2336,23 @@ body {
 
     &.active {
       @include fade-in;
-      @include filter-nav-orange-0;
+      @include filter($orange-0-dark);
       background-image: #{escape-svg(url("data:image/svg+xml,#{$sidenav-favorite-icon-svg-filled}"))};
     }
+  }
+
+  .nb-sidenav-favorite-drag-handle {
+    @include fade-out;
+    @include transition($transition-base);
+    align-items: center;
+    cursor: move;
+    display: inline-flex;
+    justify-content: center;
+    margin-inline-end: -#{map.get($spacers, 20)};
+    padding-inline-end: map.get($spacers, 10);
+    padding-inline-start: map.get($spacers, 10);
+    position: relative;
+    z-index: 1;
   }
 
   .nb-sidenav-link-wrapper {
@@ -2026,9 +2366,10 @@ body {
 
     &:has(> :focus-visible), /* CSS has `:focus-within` pseudo-class available but it works similar to `:focus` rather than `:focus-visible` */
     &:hover {
-      background-color: $navy-2;
+      background-color: $navy-15;
 
-      > .nb-sidenav-favorite {
+      > .nb-sidenav-favorite,
+      > .nb-sidenav-favorite-drag-handle {
         @include fade-in;
       }
     }
@@ -2097,7 +2438,7 @@ body {
 
       > :first-child, /* Nav menu tab icon */
       > :last-child::after { /* Chevron icon */
-        @include filter-nav-gray-3;
+        @include filter($nav-gray-3);
       }
     }
 
@@ -2106,7 +2447,7 @@ body {
 
       > :first-child, /* Nav menu tab icon */
       > :last-child::after { /* Chevron icon */
-        @include filter-nav-orange-0;
+        @include filter($orange-0-dark);
       }
     }
 
@@ -2343,6 +2684,30 @@ $nb-drawer-open-box-shadow: 0 0 0.625rem 0 rgba(0, 0, 0, 0.25);
         opacity: 1;
       }
     }
+  }
+}
+
+/*
+ * Export field picker: rows nested under another, indented under its checkbox. Under a top-level row they also clear
+ * its drag handle.
+ */
+.nb-export-nested {
+  margin-left: 2rem;
+
+  &.nb-export-nested-root {
+    margin-left: 4.5rem;
+  }
+}
+
+/*
+ * Children stacked in a single grid cell, so the box keeps the height of the tallest of them whichever is visible -
+ * e.g. alternative texts swapped with `.invisible` rather than `.d-none`, so nothing below moves as they change.
+ */
+.nb-stacked {
+  display: grid;
+
+  > * {
+    grid-area: 1 / 1;
   }
 }
 
@@ -2789,6 +3154,10 @@ pre.version, pre.version-stamp {
   .table {
     tbody > tr {
       cursor: pointer;
+
+      &.disabled {
+        cursor: not-allowed;
+      }
     }
 
     /*
@@ -2896,6 +3265,56 @@ pre.version, pre.version-stamp {
 
 .nb-card-body-exposed {
   background: var(--#{$prefix}body-bg);
+}
+
+/* Favorite button */
+@include color-mode(dark, true) {
+  .nb-btn-favorite {
+    @include filter($white-0);
+
+    &.active {
+      @include filter($orange-0-dark);
+    }
+  }
+}
+
+.nb-btn-favorite {
+  $btn-favorite-icon-svg: $star-icon-svg;
+  $btn-favorite-icon-svg-filled: $star-icon-svg-filled;
+  $btn-favorite-padding: map.get($spacers, 2);
+  $btn-favorite-size: 1.25rem; /* 20px */
+
+  @include fade-out;
+  @include filter($black-0);
+  @include transition($transition-base);
+  background: no-repeat #{$btn-favorite-padding} center/$btn-favorite-size #{escape-svg(url("data:image/svg+xml,#{$btn-favorite-icon-svg}"))};
+  border: none;
+  box-sizing: content-box;
+  height: $btn-favorite-size;
+  padding: $btn-favorite-padding;
+  margin-block: -#{$btn-favorite-padding}; /* Satisfy 24px accessible target size, but also make sure to fit the line height. */
+  width: $btn-favorite-size;
+
+  &.active {
+    @include filter($orange-0);
+  }
+
+  &.active,
+  &:focus-visible,
+  &:hover {
+    @include fade-in;
+    background-image: #{escape-svg(url("data:image/svg+xml,#{$btn-favorite-icon-svg-filled}"))};
+  }
+
+  @media (hover: none) { /* Always show the button on touchscreen devices. */
+    @include fade-in;
+  }
+
+  #header:hover &,                    /* Show `nb-btn-favorite` while hovering over its `#header` ancestor. */
+  #header:has(:focus-visible) &,      /* or when one of its `#header` ancestor descendants has visible focus, */
+  body:has(#search_popup) #header & { /* or when search popup is active. */
+    @include fade-in;
+  }
 }
 
 /* Workaround to fix `d-none` being overridden by `d-md-flex` (and possibly other `d-{display}` classes). */

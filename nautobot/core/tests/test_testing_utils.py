@@ -76,7 +76,7 @@ class AssertNoRepeatedQueriesContextManagerTestCase(UnitTestTestCase):
         from unittest.mock import MagicMock
 
         mock_context = MagicMock()
-        mock_context.captured_queries = [{"sql": f"SELECT {i} FROM mytable"} for i in range(10)]  # noqa: S608
+        mock_context.captured_queries = [{"sql": f"SELECT {i} FROM mytable"} for i in range(10)]  # ruff: ignore[hardcoded-sql-expression]
 
         ctx = AssertNoRepeatedQueries(self, threshold=10)
         ctx._context = mock_context
@@ -124,7 +124,7 @@ class AssertNoRepeatedQueriesContextManagerTestCase(UnitTestTestCase):
 
         mock_context = MagicMock()
         mock_context.captured_queries = [
-            {"sql": f"SELECT * FROM mytable WHERE name = '{name}'"}  # noqa: S608
+            {"sql": f"SELECT * FROM mytable WHERE name = '{name}'"}  # ruff: ignore[hardcoded-sql-expression]
             for name in ["a", "b", "c", "d", "e", "f"]
         ]
 

@@ -292,9 +292,9 @@ class ExampleModelUIViewSet(views.NautobotUIViewSet):
                     # Inappropriately constructed HTML is appropriately escaped on render
                     "e": '<a href="https://example.org/evil-link/e/">e</a>',
                     # Unicode is handled correctly
-                    "i": "ℹ︎",  # noqa:RUF001 - intentional letter-like unicode
+                    "i": "ℹ︎",  # ruff: ignore[ambiguous-unicode-character-string] - intentional letter-like unicode
                     "o": "º",
-                    "u": "µ",
+                    "u": "µ",  # ruff: ignore[ambiguous-unicode-character-string] - intentional letter-like unicode
                 },
                 # As above, data not matching a specific `columns` entry will not be rendered
                 {"a": 97, "b": 98, "c": 99, "e": 101, "i": 105, "o": 111, "u": 17},
@@ -381,7 +381,7 @@ class AnotherExampleModelUIViewSet(
     def list(self, request, *args, **kwargs):
         """View that sometimes returns an error through HTMX, to demonstrate HTMX error handling in the template."""
         if (
-            request.headers.get("HX-Request", False) and random.choice([True, False])  # noqa: S311 # suspicious-non-cryptographic-random-usage
+            request.headers.get("HX-Request", False) and random.choice([True, False])  # ruff: ignore[suspicious-non-cryptographic-random-usage]
         ):
             raise RuntimeError("This is a test of error responses from HTMX. Do not adjust your Nautobot.")
         return super().list(request, *args, **kwargs)

@@ -799,7 +799,7 @@ class GraphQLExtendSchemaType(GraphQLTestCaseBase):
         schema = extend_schema_type_tags(self.schema, Location)
 
         self.assertTrue(hasattr(schema, "resolve_tags"))
-        self.assertIsInstance(getattr(schema, "resolve_tags"), types.FunctionType)
+        self.assertIsInstance(schema.resolve_tags, types.FunctionType)  # pylint: disable=no-member
 
     def test_extend_config_context(self):
         schema = extend_schema_type_config_context(DeviceTypeGraphQL, Device)
@@ -810,19 +810,19 @@ class GraphQLExtendSchemaType(GraphQLTestCaseBase):
         schema = extend_schema_type(DeviceTypeGraphQL)
         self.assertIn("config_context", schema._meta.fields.keys())
         self.assertTrue(hasattr(schema, "resolve_tags"))
-        self.assertIsInstance(getattr(schema, "resolve_tags"), types.FunctionType)
+        self.assertIsInstance(schema.resolve_tags, types.FunctionType)  # pylint: disable=no-member
 
     def test_extend_schema_location(self):
         schema = extend_schema_type(self.schema)
         self.assertNotIn("config_context", schema._meta.fields.keys())
         self.assertTrue(hasattr(schema, "resolve_tags"))
-        self.assertIsInstance(getattr(schema, "resolve_tags"), types.FunctionType)
+        self.assertIsInstance(schema.resolve_tags, types.FunctionType)
 
     def test_extend_schema_null_field_choices(self):
         schema = extend_schema_type_null_field_choice(self.schema, Interface)
 
         self.assertTrue(hasattr(schema, "resolve_mode"))
-        self.assertIsInstance(getattr(schema, "resolve_mode"), types.FunctionType)
+        self.assertIsInstance(schema.resolve_mode, types.FunctionType)  # pylint: disable=no-member
 
 
 class GraphQLExtendSchemaRelationship(GraphQLTestCaseBase):
@@ -1263,6 +1263,10 @@ class GraphQLAPIPermissionTest(GraphQLTestCaseBase):
         location_list = list(Location.objects.values_list("name", flat=True))
         self.assertEqual(location_names, location_list)
 
+    def test_graphql_query_invalid_json(self):
+        response = self.clients[0].post(self.api_url, "query: hello {}", content_type="application/json")
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+
 
 class GraphQLQueryTest(GraphQLTestCaseBase):
     """Execute various GraphQL queries and verify their correct responses."""
@@ -1290,7 +1294,7 @@ class GraphQLQueryTest(GraphQLTestCaseBase):
         roles = Role.objects.get_for_model(Device)
         cls.device_role1 = roles[0]
         cls.device_role2 = roles[1]
-        cls.device_role3 = random.choice(roles)  # noqa: S311  # suspicious-non-cryptographic-random-usage
+        cls.device_role3 = random.choice(roles)
         cls.location_statuses = list(Status.objects.get_for_model(Location))[:2]
         cls.location_type = LocationType.objects.get(name="Campus")
         cls.location1 = Location.objects.filter(location_type=cls.location_type).first()
@@ -3099,7 +3103,7 @@ class MakeFilterCacheKeyTestCase(UnitTestTestCase):
     def test_result_is_hashable(self):
         result = _make_filter_cache_key({"tags": ["a", "b"], "name": "test"})
         # Should be usable as a dict key
-        {result: True}
+        _ = {result: True}
 
     def test_same_kwargs_different_order_produce_same_key(self):
         key1 = _make_filter_cache_key({"a": 1, "b": 2})

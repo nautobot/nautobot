@@ -1,4 +1,5 @@
 # pylint: disable=no-member  # it doesn't recognize the class attributes assigned in common_test_data()
+from decimal import Decimal
 import uuid
 
 from django.contrib.auth import get_user_model
@@ -26,6 +27,7 @@ from nautobot.dcim.choices import (
     RackTypeChoices,
     RackWidthChoices,
     SubdeviceRoleChoices,
+    WeightUnitChoices,
 )
 from nautobot.dcim.constants import (
     NONCONNECTABLE_IFACE_TYPES,
@@ -1446,6 +1448,8 @@ class DeviceTypeTestCase(FilterTestCases.FilterTestCase, CustomFieldsFilters.Cus
         ("console_port_templates", "console_port_templates__name"),
         ("console_server_port_templates", "console_server_port_templates__id"),
         ("console_server_port_templates", "console_server_port_templates__name"),
+        ("depth",),
+        ("depth_unit",),
         ("device_bay_templates", "device_bay_templates__id"),
         ("device_bay_templates", "device_bay_templates__name"),
         ("device_family", "device_family__id"),
@@ -1469,6 +1473,8 @@ class DeviceTypeTestCase(FilterTestCases.FilterTestCase, CustomFieldsFilters.Cus
         ("software_image_files", "software_image_files__id"),
         ("software_image_files", "software_image_files__image_file_name"),
         ("u_height",),
+        ("weight",),
+        ("weight_unit",),
     ]
 
     @classmethod
@@ -1483,6 +1489,10 @@ class DeviceTypeTestCase(FilterTestCases.FilterTestCase, CustomFieldsFilters.Cus
             part_number="Part Number 4",
             u_height=4,
             is_full_depth=True,
+            depth=600,
+            depth_unit=RackDimensionUnitChoices.UNIT_MILLIMETER,
+            weight=Decimal("12.50"),
+            weight_unit=WeightUnitChoices.UNIT_KILOGRAM,
         )
         device_type.tags.set(Tag.objects.get_for_model(DeviceType))
 
@@ -3392,6 +3402,21 @@ class CableTypeTestCase(FilterTestCases.FilterTestCase):
                 CableType.objects.filter(a_connectors=F("b_connectors")),
             )
 
+    def test_is_multi_connector(self):
+        # The factory only produces multi-connector types; add a single-connector one so both branches match.
+        CableType.objects.create(name="Single connector 1x1", a_connectors=1, b_connectors=1, total_lanes=1)
+        multi_connector = Q(a_connectors__gt=1) | Q(b_connectors__gt=1)
+        with self.subTest("is_multi_connector: True"):
+            self.assertQuerySetEqualAndNotEmpty(
+                self.filterset({"is_multi_connector": True}, self.queryset).qs,
+                CableType.objects.filter(multi_connector),
+            )
+        with self.subTest("is_multi_connector: False"):
+            self.assertQuerySetEqualAndNotEmpty(
+                self.filterset({"is_multi_connector": False}, self.queryset).qs,
+                CableType.objects.exclude(multi_connector),
+            )
+
     def test_is_shuffle(self):
         with self.subTest("is_shuffle: True"):
             self.assertQuerySetEqualAndNotEmpty(
@@ -4540,11 +4565,20 @@ class ModuleTypeTestCase(FilterTestCases.FilterTestCase):
         ("module_bay_templates", "module_bay_templates__id"),
         ("module_family", "module_family__id"),
         ("module_family", "module_family__name"),
+        ("weight",),
+        ("weight_unit",),
     ]
 
     @classmethod
     def setUpTestData(cls):
         common_test_data(cls)
+
+        ModuleType.objects.create(
+            manufacturer=Manufacturer.objects.first(),
+            model="Weighed Module Type",
+            weight=Decimal("0.45"),
+            weight_unit=WeightUnitChoices.UNIT_KILOGRAM,
+        )
 
     def test_compatible_with_module_bay(self):
         """Test filtering module types that are compatible with a specific module bay based on module family."""

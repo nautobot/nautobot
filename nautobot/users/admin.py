@@ -205,7 +205,7 @@ class ObjectPermissionForm(forms.ModelForm):
 
         # Format ContentType choices
         order_content_types(self.fields["object_types"])
-        self.fields["object_types"].choices.insert(0, ("", "---------"))
+        self.fields["object_types"].choices.insert(0, ("", "—"))
 
         # Order group and user fields
         self.fields["groups"].queryset = self.fields["groups"].queryset.order_by("name")
@@ -247,7 +247,7 @@ class ObjectPermissionForm(forms.ModelForm):
                     tokens = {"$user": None}  # setting token to null user ID
                     model.objects.filter(qs_filter_from_constraints(constraints, tokens)).exists()
                 except FieldError as e:
-                    raise ValidationError({"constraints": f"Invalid filter for {model}: {e}"})
+                    raise ValidationError({"constraints": f"Invalid filter for {model}: {e}"}) from e
 
 
 class ActionListFilter(admin.SimpleListFilter):

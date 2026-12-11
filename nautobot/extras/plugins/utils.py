@@ -32,7 +32,7 @@ def load_plugin(plugin_name, settings):
     try:
         plugin = importlib.import_module(plugin_name)
     except ModuleNotFoundError as err:
-        if getattr(err, "name") == plugin_name:
+        if err.name == plugin_name:
             raise PluginNotFound(
                 f"Unable to import plugin {plugin_name}: Module not found. Check that the plugin module has been "
                 f"installed within the correct Python environment."
@@ -95,7 +95,7 @@ def get_sso_backend_name(social_auth_module):
     """
     try:
         backend_class = import_string(social_auth_module)
-    except ImportError:
-        raise ImproperlyConfigured(f"Unable to import Social Auth Module {social_auth_module}.")
+    except ImportError as err:
+        raise ImproperlyConfigured(f"Unable to import Social Auth Module {social_auth_module}.") from err
     backend_name = backend_class.name
     return backend_name

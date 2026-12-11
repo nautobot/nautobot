@@ -53,6 +53,7 @@ from nautobot.dcim.choices import (
     RackTypeChoices,
     RackWidthChoices,
     SubdeviceRoleChoices,
+    WeightUnitChoices,
 )
 from nautobot.dcim.constants import (
     CABLE_TERMINATION_MODELS,
@@ -406,6 +407,8 @@ class DeviceFamilySerializer(TaggedModelSerializerMixin, NautobotModelSerializer
 
 
 class DeviceTypeSerializer(TaggedModelSerializerMixin, NautobotModelSerializer):
+    depth_unit = ChoiceField(choices=RackDimensionUnitChoices, allow_blank=True, required=False)
+    weight_unit = ChoiceField(choices=WeightUnitChoices, allow_blank=True, required=False)
     subdevice_role = ChoiceField(choices=SubdeviceRoleChoices, allow_blank=True, required=False)
     front_image = serializers.ImageField(allow_null=True, required=False)
     rear_image = serializers.ImageField(allow_null=True, required=False)
@@ -603,6 +606,27 @@ class DeviceSerializer(TaggedModelSerializerMixin, NautobotModelSerializer):
                 raise ValidationError(
                     {
                         "installed_device": f"Cannot install device; parent bay is already taken ({parent_bay.installed_device})"
+                    }
+                )
+
+            # Child devices must be assigned to the same location/rack as the parent device (mirrors the
+            # PopulateDeviceBayForm queryset used by the UI).
+            if "location" in attrs or self.instance is None:
+                device_location = attrs.get("location")
+            else:
+                device_location = self.instance.location
+            if "rack" in attrs or self.instance is None:
+                device_rack = attrs.get("rack")
+            else:
+                device_rack = self.instance.rack
+            if device_location != parent_bay.device.location or device_rack != parent_bay.device.rack:
+                raise ValidationError(
+                    {
+                        "parent_bay": (
+                            "Cannot install device; child devices must first be assigned to the location/rack "
+                            f"of the parent device (location: {parent_bay.device.location}, "
+                            f"rack: {parent_bay.device.rack})"
+                        )
                     }
                 )
 
@@ -1498,6 +1522,7 @@ class ModuleSerializer(TaggedModelSerializerMixin, NautobotModelSerializer):
 
 
 class ModuleTypeSerializer(TaggedModelSerializerMixin, NautobotModelSerializer):
+    weight_unit = ChoiceField(choices=WeightUnitChoices, allow_blank=True, required=False)
     front_image = serializers.ImageField(allow_null=True, required=False)
     rear_image = serializers.ImageField(allow_null=True, required=False)
 

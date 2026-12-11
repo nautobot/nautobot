@@ -49,15 +49,15 @@ def _get_registered_content(obj, method, template_context, return_html=True):
         instance = template_extension(context)
         content = getattr(instance, method)()
         if not return_html:
-            for i, content in enumerate(content):
-                objects.append({f"{plugin_name}:{i + 1}": content})
+            for i, c in enumerate(content):
+                objects.append({f"{plugin_name}:{i + 1}": c})
         else:
             html += content
 
     if not return_html:
         return objects
 
-    return mark_safe(html)  # noqa: S308  # suspicious-mark-safe-usage -- we have to trust plugins to provide safe HTML
+    return mark_safe(html)  # ruff: ignore[suspicious-mark-safe-usage]  # we have to trust plugins to provide safe HTML
 
 
 def _get_registered_ui_content(obj, attr) -> list:

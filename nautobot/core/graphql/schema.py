@@ -414,7 +414,7 @@ def extend_schema_type_tags(schema_type, model):
     def resolve_tags(self, info):
         return self.tags.all()
 
-    setattr(schema_type, "resolve_tags", resolve_tags)
+    schema_type.resolve_tags = resolve_tags
 
     return schema_type
 
@@ -438,7 +438,7 @@ def extend_schema_type_config_context(schema_type, model):
         return self.get_config_context()
 
     schema_type._meta.fields["config_context"] = graphene.Field.mounted(generic.GenericScalar())
-    setattr(schema_type, "resolve_config_context", resolve_config_context)
+    schema_type.resolve_config_context = resolve_config_context
 
     return schema_type
 
@@ -454,7 +454,7 @@ def extend_schema_type_global_features(schema_type, model):
         def resolve_dynamic_groups(self, info):
             return self.dynamic_groups
 
-        setattr(schema_type, "resolve_dynamic_groups", resolve_dynamic_groups)
+        schema_type.resolve_dynamic_groups = resolve_dynamic_groups
         schema_type._meta.fields["dynamic_groups"] = graphene.Field.mounted(graphene.List(DynamicGroupType))
 
     return schema_type

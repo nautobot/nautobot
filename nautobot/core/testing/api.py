@@ -1,5 +1,6 @@
 import csv
 from io import StringIO
+import json
 from typing import Optional, Sequence, Union
 
 from django.conf import settings
@@ -18,7 +19,10 @@ from rest_framework.relations import ManyRelatedField
 from rest_framework.test import APITransactionTestCase as _APITransactionTestCase
 
 from nautobot.core import constants
+from nautobot.core.api.import_export import build_document_records, build_import_document
+from nautobot.core.api.parsers import NautobotJSONImportParser
 from nautobot.core.api.utils import get_serializer_for_model
+from nautobot.core.jobs.import_utils import import_serializer_context
 from nautobot.core.models import fields as core_fields
 from nautobot.core.models.tree_queries import TreeModel
 from nautobot.core.testing import mixins, utils, views
@@ -137,7 +141,7 @@ class APITestCase(views.ModelTestCase):
 
     def get_change_logged_m2m_side_objects(self, instance):
         """If self.model is an explicit M2M through model, return the non-null, change-logged objects it associates."""
-        side_field_names = extras_utils.get_change_logged_m2m_through_side_field_names().get(self.model, ())
+        side_field_names = extras_utils.get_change_logged_m2m_side_field_names(self.model)
         side_objects = []
         for field_name in side_field_names:
             side_object = getattr(instance, field_name, None)
@@ -939,6 +943,88 @@ class APIViewTestCases:
                     # an ObjectChange against both of the objects it associates between
                     self.assert_m2m_side_objects_change_logged(changed_m2m_side_objects)
 
+        @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+        def test_recreate_object_document(self):
+            """Export an object to the JSON/YAML document format, delete it, and recreate it from the document.
+
+            The counterpart to `test_recreate_object_csv`, but at the serializer layer rather than over
+            HTTP: the document format is not a REST representation -- it is written by `ExportObjectList`
+            and read by `ImportObjects` -- so there is no endpoint to round-trip it through.
+
+            What this is really for is the field vocabulary. An export instantiates its serializer with
+            `for_import_export=True`, which exposes M2M fields a REST response omits; if the reader's view
+            of the model's fields differs from the writer's, strict mode rejects a file Nautobot itself
+            produced. That mismatch is a property of each model's serializer, so it wants testing per
+            model rather than on whichever one a hand-written test happened to pick.
+            """
+            for feature in ("export", "import"):
+                if not extras_utils.FeatureQuery(feature).includes(self.model):
+                    self.skipTest(f"{self.model._meta.label_lower} does not support {feature}")
+            if hasattr(self, "get_deletable_object"):
+                instance = self.get_deletable_object()
+            else:
+                instance = utils.get_deletable_objects(self.model, self._get_queryset()).first()
+            if instance is None:
+                self.fail("Couldn't find a single deletable object!")
+
+            serializer_class = get_serializer_for_model(self.model)
+            content_type = ContentType.objects.get_for_model(self.model)
+            # Built exactly as `ExportObjectList._render_serialized` builds it, down to the `default=str`
+            # encoding, so that what is parsed back is what a real export would have written.
+            export_serializer = serializer_class(
+                self._get_queryset().filter(pk=instance.pk),
+                many=True,
+                context={"request": None, "depth": 0},
+                for_import_export=True,
+            )
+            document = build_import_document(
+                f"{content_type.app_label}.{content_type.model}", build_document_records(export_serializer.data)
+            )
+            document_json = json.dumps(document, indent=2, default=str)
+
+            old_data = serializer_class(instance, context={"request": None}).data
+            # save the pk because .delete() will clear it, making the test below always pass
+            orig_pk = instance.pk
+            instance.delete()
+
+            # `strict_fields` as the Job sets it: an unrecognized field is what this test is looking for
+            data = NautobotJSONImportParser().parse(
+                stream=StringIO(document_json),
+                parser_context={"request": None, "serializer_class": serializer_class, "strict_fields": True},
+            )
+            self.assertEqual(len(data), 1)
+            # Deserialized under the same context the Job uses, request and all
+            new_serializer = serializer_class(data=data[0], context=import_serializer_context(self.user))
+            self.assertTrue(new_serializer.is_valid(), new_serializer.errors)
+            new_instance = new_serializer.save()
+            if isinstance(orig_pk, int):
+                self.assertNotEqual(new_instance.pk, orig_pk)
+            else:
+                # for our non-integer PKs, we're expecting the creation to respect the requested PK
+                self.assertEqual(new_instance.pk, orig_pk)
+
+            new_data = serializer_class(new_instance, context={"request": None}).data
+            for field_name, field in new_serializer.fields.items():
+                if isinstance(field, ManyRelatedField) and field_name != "tags":
+                    # As in `test_recreate_object_csv`: comparing M2M membership is its own problem. The
+                    # import of these fields is still exercised above, where a strict parse would reject
+                    # any the reader does not know about.
+                    continue
+                if field.read_only or field.write_only:
+                    continue
+                if field_name in ["created", "last_updated"]:
+                    self.assertNotEqual(
+                        old_data[field_name],
+                        new_data[field_name],
+                        f"{field_name} should have been updated on delete/recreate but it didn't change!",
+                    )
+                else:
+                    self.assertEqual(
+                        old_data[field_name],
+                        new_data[field_name],
+                        f"{field_name} should have been unchanged on delete/recreate but it differs!",
+                    )
+
         # TODO: The override_settings here is a temporary workaround for not breaking any app tests
         # long term fix should be using appropriate object permissions instead of the blanket override
         @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
@@ -1053,7 +1139,7 @@ class APIViewTestCases:
             PATCH a single object without permission.
             """
             url = self._get_detail_url(self._get_queryset().first())
-            update_data = self.update_data or getattr(self, "create_data")[0]
+            update_data = self.update_data or self.create_data[0]  # pylint: disable=no-member
 
             # Try PATCH without permission
             with utils.disable_warnings("django.request"):
@@ -1096,7 +1182,7 @@ class APIViewTestCases:
             self.maxDiff = None
             instance = self._get_queryset().first()
             url = self._get_detail_url(instance)
-            update_data = self.update_data or getattr(self, "create_data")[0]
+            update_data = self.update_data or self.create_data[0]  # pylint: disable=no-member
 
             # Add object-level permission
             obj_perm = users_models.ObjectPermission(name="Test permission", actions=["change"])
@@ -1107,32 +1193,36 @@ class APIViewTestCases:
             # Verify that an empty PATCH results in no change to the object.
             # This is to catch issues like https://github.com/nautobot/nautobot/issues/3533
 
-            # Add object-level permission for GET
-            obj_perm.actions = ["view"]
-            obj_perm.save()
-            # Get initial serialized object representation
-            get_response = self.client.get(url, **self.header)
-            self.assertHttpStatus(get_response, status.HTTP_200_OK)
-            initial_serialized_object = get_response.json()
-            strip_serialized_object(initial_serialized_object)
+            with override_settings(CHANGELOG_SKIP_UNCHANGED_SAVES=True):
+                # Add object-level permission for GET
+                obj_perm.actions = ["view"]
+                obj_perm.save()
+                # Get initial serialized object representation
+                get_response = self.client.get(url, **self.header)
+                self.assertHttpStatus(get_response, status.HTTP_200_OK)
+                initial_serialized_object = get_response.json()
+                strip_serialized_object(initial_serialized_object)
 
-            # Redefine object-level permission for PATCH
-            obj_perm.actions = ["change"]
-            obj_perm.save()
+                # Redefine object-level permission for PATCH
+                obj_perm.actions = ["change"]
+                obj_perm.save()
 
-            # Send empty PATCH request
-            response = self.client.patch(url, {}, format="json", **self.header)
-            self.assertHttpStatus(response, status.HTTP_200_OK)
-            serialized_object = response.json()
-            strip_serialized_object(serialized_object)
-            self.assertEqual(initial_serialized_object, serialized_object)
+                # Send empty PATCH request
+                changes_before = lookup.get_changes_for_model(instance)
+                changes_before_count = changes_before.count()
+                changes_before = list(changes_before)
+                response = self.client.patch(url, {}, format="json", **self.header)
+                self.assertHttpStatus(response, status.HTTP_200_OK)
+                serialized_object = response.json()
+                strip_serialized_object(serialized_object)
+                self.assertEqual(initial_serialized_object, serialized_object)
 
-            # Verify ObjectChange creation -- yes, even though nothing actually changed
-            # TODO: This may change (hah) at some point -- see https://github.com/nautobot/nautobot/issues/3321
-            if hasattr(self.model, "to_objectchange"):
-                objectchanges = lookup.get_changes_for_model(instance)
-                self.assertEqual(objectchanges[0].action, extras_choices.ObjectChangeActionChoices.ACTION_UPDATE)
-                objectchanges.delete()
+                # An empty PATCH changes nothing a reader would see, so it adds no ObjectChange.
+                if hasattr(self.model, "to_objectchange"):
+                    objectchanges = lookup.get_changes_for_model(instance)
+                    self.assertQuerySetEqual(objectchanges, changes_before)
+                    self.assertEqual(objectchanges.count(), changes_before_count)
+                    objectchanges.delete()
 
             # Verify that a PATCH with some data updates that data correctly.
             response = self.client.patch(url, update_data, format="json", **self.header)

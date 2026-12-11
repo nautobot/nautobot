@@ -1,4 +1,5 @@
 from django.db.models import Prefetch
+from django.utils.html import format_html_join
 from django.utils.safestring import mark_safe
 import django_tables2 as tables
 from django_tables2.utils import Accessor
@@ -11,7 +12,7 @@ from nautobot.core.tables import (
     TagColumn,
     ToggleColumn,
 )
-from nautobot.core.templatetags.helpers import render_boolean
+from nautobot.core.templatetags.helpers import hyperlinked_object, placeholder, render_boolean
 from nautobot.dcim.models import Interface
 from nautobot.dcim.tables import InterfaceTable
 from nautobot.dcim.tables.devices import ModularDeviceComponentTable
@@ -553,6 +554,7 @@ class PrefixTable(StatusTableMixin, RoleTableMixin, BaseTable):
         row_attrs = {
             "class": lambda record: "table-success" if not record.present_in_database else "",
         }
+        show_row_overviews = False
 
 
 class PrefixDetailTable(PrefixTable):
@@ -659,6 +661,9 @@ class IPAddressTable(StatusTableMixin, RoleTableMixin, BaseTable):
         verbose_name="",
     )
 
+    # Map this column to the serializer's own `namespace` field instead of to a path through its `parent` field
+    column_serializer_field_overrides = {"parent__namespace": "namespace"}
+
     def render_pk(self, value, record):
         """Suppress the bulk-select checkbox for non-IPAddress rows (e.g. IPRange or available-IP rows)."""
         if not isinstance(record, IPAddress):
@@ -700,10 +705,28 @@ class IPAddressDetailTable(IPAddressTable):
     nat_inside = tables.Column(linkify=True, verbose_name="NAT (Inside)")
     tenant = TenantColumn()
     tags = TagColumn(url_name="ipam:ipaddress_list")
-    assigned = BooleanColumn(accessor="assigned_count")
+    assigned = BooleanColumn(accessor="is_assigned")
+    primary_ip_for = tables.Column(empty_values=(), orderable=False, verbose_name="Primary IP For")
 
-    def render_assigned(self, column, value):
-        return column.render(value > 0)
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, user=user, **kwargs)
+        if user is None:
+            return
+        for relation in IPAddress.primary_ip_for_relations:
+            queryset = IPAddress._meta.get_field(relation).related_model.objects.restrict(user, "view")
+            self.add_conditional_prefetch("primary_ip_for", prefetch=Prefetch(relation, queryset=queryset))
+
+    def render_primary_ip_for(self, record):
+        # Only render from the permission-restricted prefetch added in __init__, never from unrestricted queries
+        prefetched = getattr(record, "_prefetched_objects_cache", {})
+        if not isinstance(record, IPAddress) or not all(
+            relation in prefetched for relation in IPAddress.primary_ip_for_relations
+        ):
+            return ""
+        hosts = [host for relation in IPAddress.primary_ip_for_relations for host in prefetched[relation]]
+        if not hosts:
+            return placeholder(None)
+        return format_html_join(mark_safe("<br>"), "{}", ((hyperlinked_object(host),) for host in hosts))
 
     class Meta(IPAddressTable.Meta):
         fields = (
@@ -716,6 +739,7 @@ class IPAddressDetailTable(IPAddressTable):
             "tenant",
             "nat_inside",
             "assigned",
+            "primary_ip_for",
             "dns_name",
             "description",
             "tags",
@@ -769,7 +793,7 @@ class IPAddressRangeTable(StatusTableMixin, RoleTableMixin, BaseTable):
     end_address = tables.TemplateColumn(template_code=IPADDRESSRANGE_COPY, order_by=("end_host",))
     size = tables.Column(accessor="size", orderable=False, verbose_name="Size")
     parent = tables.Column(linkify=True, verbose_name="Parent Prefix")
-    namespace = tables.Column(linkify=True, accessor="parent__namespace")
+    namespace = tables.Column(linkify=True, order_by=("parent__namespace",))
     tenant = TenantColumn()
     count_as_utilized = BooleanColumn(verbose_name="Mark Utilized")
     is_exclusive = BooleanColumn(verbose_name="Exclusive")

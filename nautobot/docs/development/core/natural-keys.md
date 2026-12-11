@@ -118,3 +118,50 @@ class MyUnnaturalModel(BaseModel):
 
     natural_key = AttributeRemover()
 ```
+
+### Natural Keys and Export/Import Match Fields
+
+When [exporting and importing records](../../user-guide/feature-guides/import-and-export.md), a model's natural key also serves as the basis for its default declared [match fields](../../user-guide/feature-guides/import-and-export.md#match-fields) in an export. The natural-key field names are translated to the serializer fields any lookups start from: for example, a natural key of `name`, `tenant__name` and `location__name` makes the default match fields `name`, `tenant` and `location`.
+
+#### Overriding the Default Match Fields
+
+If the model's database-level natural key differs from the REST API serializer's fields that should be used for lookup on import, you can declare on the serializer a `Meta.import_match_fields` attribute to override the above default. For example, `IPAddress.natural_key_field_names = ["parent__namespace", "host"]`, but `IPAddressSerializer` has `namespace` and `address` fields instead. In this case we must declare `IPAddressSerializer.Meta.import_match_fields = ["namespace", "address"]` as an override.
+
+#### Overriding Matching Behavior
+
+Each import match field must be a writable field of the serializer that contains a single value (not a to-many field such as `tags`). By default, an import matches existing records by mapping `(match_field, row_value)` to a `QuerySet.filter(match_field=row_value)` call, so every match-field must be a valid filter for the queryset. When this isn't the case, you as the serializer's developer have two ways to override this default logic:
+
+- A serializer can define `Meta.related_field_query_paths` to specify mappings between serializer related fields and their equivalent queryset filters. For example, the IP Address serializer matches partly on the serializer field `namespace`, which isn't actually a filter on `IPAddress` QuerySets -- it needs to be mapped to the nested database lookup `parent__namespace`, so we declare `IPAddressSerializer.Meta.related_field_query_paths = {"namespace": "parent__namespace"}`.
+    - This mapping, if defined, also applies on export, so in the case of IPAddress exports, the `namespace` serializer field is declared as a default match field (instead of `parent__namespace`) and is exported as its natural-key lookup (`namespace__name`).
+- A serializer can override the instance method `translate_import_match_field_and_value_to_database_lookup(field_name, value)` in cases where the previous option is insufficient, for example where the serializer field's _value_ also needs to be transformed in some way. Again, the IP Address serializer is an example of this, where it needs to transform a provided `address` value (`netaddr.IPNetwork("10.0.0.1/24")`) to its `host` value alone (`netaddr.IPAddress("10.0.0.1")`) for a proper query lookup.
+
+!!! warning
+    Any override to `translate_import_match_field_and_value_to_database_lookup()` must handle the possibility that `value` is `None`, as it is called this way when validating match fields, including when determining a model's default match fields during export and import.
+
+#### Avoiding Conflicts Between Fields
+
+In cases where the default (all-fields) export would include fields that contain derived values or that are otherwise redundant with the preferred natural-key fields, a serializer can additionally define `Meta.derived_fields_omitted_from_default_export`.
+
+`derived_fields_omitted_from_default_export` is a list of field names that are omitted from the default export, but can still be explicitly selected for inclusion if desired.
+
+The IP Address serializer again provides an example here - the serializer `parent` field derives its value from the natural-key `namespace` and `address` fields on an import. It would be undesirable to include this field in the default export since a change to the `namespace` would invalidate the `parent` and vice versa. Therefore, `IPAddressSerializer.Meta.derived_fields_omitted_from_default_export` is declared as `["parent"]`.
+
+#### Worked Example
+
+Putting all of the above together, the relevant parts of `IPAddressSerializer` look like this:
+
+```python
+class IPAddressSerializer(NautobotModelSerializer):
+    class Meta:
+        model = IPAddress
+        fields = "__all__"
+        # The natural key's `parent__namespace` is written as `namespace`, and `host` as part of `address`
+        import_match_fields = ["namespace", "address"]
+        related_field_query_paths = {"namespace": "parent__namespace"}
+        derived_fields_omitted_from_default_export = ["parent"]
+
+    def translate_import_match_field_and_value_to_database_lookup(self, field_name, value):
+        if field_name == "address":
+            return {"host": value.ip if value is not None else None}
+        return super().translate_import_match_field_and_value_to_database_lookup(field_name, value)
+```

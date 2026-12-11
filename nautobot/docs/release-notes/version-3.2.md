@@ -289,6 +289,278 @@ As usual for Nautobot minor-version releases, 3.2.0 includes updates to many of 
 <!-- pyml disable-num-lines 2 blanks-around-headers -->
 <!-- towncrier release notes start -->
 
+## v3.2.11 (2026-12-02)
+
+### Security in v3.2.11
+
+- [#9880](https://github.com/nautobot/nautobot/issues/9880) - Updated dependency `netutils` to `>=1.19.3,<2` to mitigate GHSA-pmc7-66pj-9r9q.
+- [#9882](https://github.com/nautobot/nautobot/issues/9882) - Updated development NPM dependency `cross-spawn` to `7.1.2` to mitigate Windows-specific vulnerability CVE-2026-137199.
+- [#9885](https://github.com/nautobot/nautobot/issues/9885) - Updated development NPM dependency `terser` to `5.51.4` to mitigate CVE-2026-140012.
+- [#9888](https://github.com/nautobot/nautobot/issues/9888) - Updated dependency `social-auth-core` to `>=7.3.0,<7.4` to mitigate many security vulnerabilities.
+- [#9888](https://github.com/nautobot/nautobot/issues/9888) - Updated dependency `social-auth-app-django` to `>=8.2.0,<8.3`.
+- [#9894](https://github.com/nautobot/nautobot/issues/9894) - Updated dependency `django` to `>=5.2.20,<5.3` to mitigate multiple vulnerabilities.
+
+### Changed in v3.2.11
+
+- [#9888](https://github.com/nautobot/nautobot/issues/9888) - As a consequence of the update to `social-auth-core` 7.x, IdP-initiated SAML logins are now disabled by default. Administrators who wish to allow this feature must now explicitly set `SOCIAL_AUTH_SAML_ALLOW_IDP_INITIATED = True` in their `nautobot_config.py`.
+- [#9890](https://github.com/nautobot/nautobot/issues/9890) - Updated marketplace manifest with upcoming 3.3 Release Cycle new apps: Lifecycle Planner, Custom Dashboards, Automated Topology, SSoT Enterprise, Agentic Governance, NautobotAI
+
+### Fixed in v3.2.11
+
+- [#9862](https://github.com/nautobot/nautobot/issues/9862) - Fixed bulk delete, bulk rename and bulk disconnect failing to apply when the selection included an object that the user does not have permission to delete or change.
+- [#9865](https://github.com/nautobot/nautobot/issues/9865) - Fixed missing sidebar and tree icons caused by invalid CSS in the built stylesheet.
+- [#9866](https://github.com/nautobot/nautobot/issues/9866) - Fixed the Device and Virtual Machine edit and detail pages running extra database queries for every interface IP assignment when building the primary IP choices.
+- [#9893](https://github.com/nautobot/nautobot/issues/9893) - Fixed an `AttributeError` when rendering an object list view filtered by a multi-value filter, such as `/extras/object-changes/?time__lte=...`, whose filter form field accepts only a single value.
+
+### Dependencies in v3.2.11
+
+- [#9871](https://github.com/nautobot/nautobot/issues/9871) - Updated NPM dependency `bootstrap` to `^5.3.9`.
+- [#9871](https://github.com/nautobot/nautobot/issues/9871) - Updated NPM dependency `graphql-ws` to `^6.4.3`.
+- [#9872](https://github.com/nautobot/nautobot/issues/9872) - Updated dependency `pyyaml` to `>=6.0.4,<6.1`.
+- [#9872](https://github.com/nautobot/nautobot/issues/9872) - Updated dependency `nh3` to `>=0.3.8,<0.4`.
+- [#9872](https://github.com/nautobot/nautobot/issues/9872) - Updated dependency `regex` to `>=2026.11.30`.
+
+### Housekeeping in v3.2.11
+
+- [#9838](https://github.com/nautobot/nautobot/issues/9838) - Enhanced the `prepare_release` GitHub workflow to allow explicitly providing a previous tag to compare against.
+- [#9838](https://github.com/nautobot/nautobot/issues/9838) - Fixed the `prepare_release` GitHub workflow not bumping the version when creating a prerelease. It still skips bumping the version **if** the version is a non-"0" prerelease number **and** a corresponding GitHub release tag doesn't already exist.
+- [#9859](https://github.com/nautobot/nautobot/issues/9859) - Updated the `pypa/gh-action-pypi-publish` action used in publishing releases to PyPI to v1.14.3.
+- [#9871](https://github.com/nautobot/nautobot/issues/9871) - Updated NPM development dependency `postcss` to `^8.5.34`.
+- [#9871](https://github.com/nautobot/nautobot/issues/9871) - Updated NPM development dependency `postcss-loader` to `^8.2.2`.
+- [#9872](https://github.com/nautobot/nautobot/issues/9872) - Updated development dependency `faker` to `^40.63.0`.
+- [#9872](https://github.com/nautobot/nautobot/issues/9872) - Updated development dependency `mkdocstrings-python` to `~2.0.11`.
+- [#9872](https://github.com/nautobot/nautobot/issues/9872) - Updated development dependency `pymarkdownlnt` to `~0.9.42`.
+
+## v3.2.10 (2026-11-23)
+
+### Security in v3.2.10
+
+- [GHSA-f79c-pvw4-9rw3](https://github.com/nautobot/nautobot/security/advisories/GHSA-f79c-pvw4-9rw3) - Fixed the `connected-device` REST API endpoint to render the connected device in a brief `{id, object_type, url, display}` form when the requesting user does not have permission to view it.
+- [GHSA-gfqr-fp2c-h495](https://github.com/nautobot/nautobot/security/advisories/GHSA-gfqr-fp2c-h495) - Fixed Custom Links rendering a target URL with a disallowed scheme (such as `javascript:`), which could execute script in the browser of a user who clicked the link.
+- [GHSA-v8x2-8vhg-5vc3](https://github.com/nautobot/nautobot/security/advisories/GHSA-v8x2-8vhg-5vc3) - Fixed Git repository sync following a symbolic link that points outside the repository checkout, which could read a worker-local file and store its contents in records such as Export Templates or Config Contexts.
+- [#9425](https://github.com/nautobot/nautobot/issues/9425) - Updated NPM dependency `linkify-it` to `6.1.0` to mitigate several security vulnerabilities.
+- [#9425](https://github.com/nautobot/nautobot/issues/9425) - Updated NPM dependency `markdown-it` to `15.0.3` to mitigate multiple security vulnerabilities.
+- [#9779](https://github.com/nautobot/nautobot/issues/9779) - Fixed the REST API job-run endpoint treating a string `dryrun` value such as `"false"` as truthy, which let a user bypass an applicable approval workflow and run a job immediately.
+- [#9780](https://github.com/nautobot/nautobot/issues/9780) - Fixed user-authored Jinja2 templates (Custom Links, Job Buttons, etc.) being able to call several state-changing model methods, such as cancelling an approval workflow or triggering its scheduled-job callbacks.
+- [#9781](https://github.com/nautobot/nautobot/issues/9781) - Fixed the object approval-workflow view displaying approval stages and responses that the user did not have permission to view.
+- [#9793](https://github.com/nautobot/nautobot/issues/9793) - Fix VM Interface detail page showing information about untagged VLANs to users without VLAN view permission.
+- [#9804](https://github.com/nautobot/nautobot/issues/9804) - Fixed a Saved View with a non-integer `pagination_count` or a non-object `config` causing a server error on list views it was applied to, and added validation that rejects such configuration when a Saved View is created or edited.
+- [#9854](https://github.com/nautobot/nautobot/issues/9854) - Fixed approval workflow stage and approval workflow states being directly modifiable through the REST API, which allowed bypassing approval requirements.
+
+### Added in v3.2.10
+
+- [#9801](https://github.com/nautobot/nautobot/issues/9801) - Added the `window.nb.editor.create()` and `window.nb.editor.dispose()` JavaScript functions, allowing Apps to use the Monaco-based code and diff editor in content that is added to a page after it has loaded.
+- [#9809](https://github.com/nautobot/nautobot/issues/9809) - Added the `DATABASE_HEALTH_CHECK_READ_ONLY` setting to run a read-only `SELECT 1` database health check without enabling maintenance mode.
+
+### Changed in v3.2.10
+
+- [GHSA-gfqr-fp2c-h495](https://github.com/nautobot/nautobot/security/advisories/GHSA-gfqr-fp2c-h495) - Changed Custom Link target URLs to only permit URL schemes listed in the `ALLOWED_URL_SCHEMES` setting (relative URLs are still allowed); a link whose rendered URL uses any other scheme, such as `javascript:`, is now rendered disabled.
+- [#9425](https://github.com/nautobot/nautobot/issues/9425) - Migrated the GraphiQL UI from GraphiQL v2.x to v5.x.
+- [#9494](https://github.com/nautobot/nautobot/issues/9494) - Changed DistinctViewTabs to not render at all, if user lacks permission to view their content.
+- [#9735](https://github.com/nautobot/nautobot/issues/9735) - Changed dynamic dropdowns in forms to sort choices by name by default for models whose default ordering groups records by a related object.
+- [#9735](https://github.com/nautobot/nautobot/issues/9735) - Changed the Circuit dropdown in the Circuit Termination filter form to sort by circuit ID.
+- [#9809](https://github.com/nautobot/nautobot/issues/9809) - Changed the read-only database health check (used in maintenance mode) to run `SELECT 1`, so it confirms that the database answers a query rather than only that it accepts a connection.
+
+### Fixed in v3.2.10
+
+- [#8702](https://github.com/nautobot/nautobot/issues/8702) - Fixed `parse_redis_connection()` producing an invalid Redis URL when `NAUTOBOT_REDIS_USERNAME` or `NAUTOBOT_REDIS_PASSWORD` contains URL-reserved characters such as `#`, `/`, `@` or `:`.
+- [#8892](https://github.com/nautobot/nautobot/issues/8892) - Fixed the `audit_graphql_queries` management command failing with `AttributeError` because it called the nonexistent `ExecutionResult.to_dict()`, and made it report GraphQL syntax errors instead of crashing.
+- [#9747](https://github.com/nautobot/nautobot/issues/9747) - Fixed live Job search results opening the Job detail page instead of the Run/Schedule page.
+- [#9759](https://github.com/nautobot/nautobot/issues/9759) - Fixed an error when saving a Custom Field scope filter that filters by content type.
+- [#9759](https://github.com/nautobot/nautobot/issues/9759) - Fixed Dynamic Group filters rejecting content type selections for models such as Role and Status.
+- [#9763](https://github.com/nautobot/nautobot/issues/9763) - Fixed exported Job console log timestamps not being rendered in the requesting user's configured timezone.
+- [#9788](https://github.com/nautobot/nautobot/issues/9788) - Fixed errors and change log entries with a null `id` and `url` when objects are deleted under deferred change logging, such as during a bulk edit.
+- [#9807](https://github.com/nautobot/nautobot/issues/9807) - Fixed permission name preventing users to run Jobs from Job detail page
+- [#9818](https://github.com/nautobot/nautobot/issues/9818) - Fixed scheduled Jobs being sent to a Job Queue's old name after the Job Queue was renamed.
+- [#9818](https://github.com/nautobot/nautobot/issues/9818) - Fixed dry-runs of scheduled Jobs failing after the scheduled Job's Job Queue was renamed.
+- [#9818](https://github.com/nautobot/nautobot/issues/9818) - Fixed scheduled Jobs being sent to a deleted Job Queue instead of the Job's default Job Queue.
+- [#9820](https://github.com/nautobot/nautobot/issues/9820) - Fixed GraphQL queries for nested generic relations, such as `associated_contacts`, `associated_data_compliance`, and `associated_object_metadata`, performing two additional database queries for every related object.
+- [#9821](https://github.com/nautobot/nautobot/issues/9821) - Fixed the embedded create and search buttons on object forms, whose accessible names included the icon character.
+- [#9822](https://github.com/nautobot/nautobot/issues/9822) - Fixed embedded-action "Add" and "Search" button tooltips remaining visible after opening the modal.
+- [#9847](https://github.com/nautobot/nautobot/issues/9847) - Fixed `run_job_for_testing()` and `create_job_result_and_run_job()` failing to run a job when a test passes a queryset for a `MultiObjectVar` or a model instance for an `ObjectVar`.
+
+### Dependencies in v3.2.10
+
+- [#9425](https://github.com/nautobot/nautobot/issues/9425) - Updated NPM dependency `@graphiql/plugin-explorer` to `^5.1.5`.
+- [#9425](https://github.com/nautobot/nautobot/issues/9425) - Updated NPM dependency `graphiql` to `^5.4.0`.
+- [#9425](https://github.com/nautobot/nautobot/issues/9425) - Updated NPM dependency `graphql-ws` to `^6.4.2`.
+- [#9425](https://github.com/nautobot/nautobot/issues/9425) - Updated NPM dependency `react` to `^19.3.1`.
+- [#9425](https://github.com/nautobot/nautobot/issues/9425) - Updated NPM dependency `react-dom` to `^19.3.1`.
+- [#9425](https://github.com/nautobot/nautobot/issues/9425) - Removed NPM dependency `whatwg-fetch`.
+
+### Housekeeping in v3.2.10
+
+- [#9425](https://github.com/nautobot/nautobot/issues/9425) - Updated NPM development dependency `webpack` to `^5.112.2`.
+- [#9783](https://github.com/nautobot/nautobot/issues/9783) - Fixed OpenTelemetry exporter tests leaking periodic metric reader threads throughout the rest of the test run.
+- [#9789](https://github.com/nautobot/nautobot/issues/9789) - Added a CODEOWNERS file with the `nautobot/product-open-source` team as code owner.
+- [#9820](https://github.com/nautobot/nautobot/issues/9820) - Split the GraphQL N+1 query test into one test class per app so that the parallel test runner can distribute it across processes.
+- [#9835](https://github.com/nautobot/nautobot/issues/9835) - Patched `invoke.runners.bytes_to_read` to prevent a hang when running Invoke developer commands under Python 3.14 and later.
+- [#9841](https://github.com/nautobot/nautobot/issues/9841) - Added optional `artifactory_username` and `artifactory_password` secrets to the upstream app testing workflow, so that apps with private Network to Code dependencies can install those dependencies.
+
+## v3.2.9 (2026-11-09)
+
+### Breaking Changes in v3.2.9
+
+- [#9741](https://github.com/nautobot/nautobot/issues/9741) - Due to updating `social-auth-core` and `social-auth-app-django`, deployments that override the `SOCIAL_AUTH_PIPELINE` setting may need to update their configuration to add an entry for `"social_core.pipeline.social_auth.social_names"`. If this is not added, some SSO backends may no longer automatically populate the `first_name` and `last_name` fields when creating new User records in Nautobot.
+
+### Security in v3.2.9
+
+- [GHSA-h3qx-qrj8-q6wf](https://github.com/nautobot/nautobot/security/advisories/GHSA-h3qx-qrj8-q6wf) - Fixed a vulnerability in which the "Export Object List" system Job, and any other code that applied object permissions to API tokens, allowed a user to read the keys of other users' API tokens. Applying object permissions to tokens now always limits every user, including superusers, to their own tokens; staff users with the appropriate permissions can still manage all users' tokens in the Django admin interface.
+- [GHSA-h3qx-qrj8-q6wf](https://github.com/nautobot/nautobot/security/advisories/GHSA-h3qx-qrj8-q6wf) - Changed the "Export Object List" and "Import Objects" system Jobs to refuse to export or import API tokens, as doing so would write token keys to a file that other users may be able to download.
+- [GHSA-546w-cg72-vf5w](https://github.com/nautobot/nautobot/security/advisories/GHSA-546w-cg72-vf5w) - Fixed a bypass of the `sensitive_fields` control where a user-authored Jinja2 template could infer a sensitive field's value by filtering a queryset on it.
+- [GHSA-w2v9-g37h-x98j](https://github.com/nautobot/nautobot/security/advisories/GHSA-w2v9-g37h-x98j) - Fixed a bypass of the `sensitive_fields` control where the `hyperlinked_object` and `hyperlinked_object_target_new_tab` template filters could read a sensitive field or private attribute of an object.
+- [GHSA-w2v9-g37h-x98j](https://github.com/nautobot/nautobot/security/advisories/GHSA-w2v9-g37h-x98j) - Fixed a bypass of the `sensitive_fields` control where a user-authored Jinja2 template could read a sensitive field through a model or field method that reads a field by name, such as `serializable_value()`.
+- [#9716](https://github.com/nautobot/nautobot/issues/9716) - Fixed the "Non-Racked Devices" table on the Rack detail view displaying devices that the user did not have permission to view.
+- [#9741](https://github.com/nautobot/nautobot/issues/9741) - Updated dependency `social-auth-core` to `>=6.2.0,<6.3` to mitigate CVE-2026-115910.
+- [#9751](https://github.com/nautobot/nautobot/issues/9751) - Fixed the circuit "Swap Terminations" view not enforcing the `circuits.change_circuittermination` permission or object-level permission constraints on the circuit terminations being modified.
+- [#9764](https://github.com/nautobot/nautobot/issues/9764) - Updated dependency `django` to `>=5.2.19,<5.3` to mitigate multiple security vulnerabilities.
+- [#9765](https://github.com/nautobot/nautobot/issues/9765) - Updated dependency `oauthlib` to 4.0.1 to mitigate CVE-2026-49272. As this is not a direct dependency, it will not auto-update when upgrading. Please be sure to upgrade your local environment.
+
+### Added in v3.2.9
+
+- [#9714](https://github.com/nautobot/nautobot/issues/9714) - Added the `PERSISTENT_CACHE_TIMEOUT` setting to optionally expire custom field, relationship, and similar caches that are otherwise only refreshed when their underlying data changes.
+
+### Changed in v3.2.9
+
+- [GHSA-w2v9-g37h-x98j](https://github.com/nautobot/nautobot/security/advisories/GHSA-w2v9-g37h-x98j) - Changed the `meta` filter in Jinja2 templates to return only the attributes that identify a model, such as `app_label` and `verbose_name`; any other `_meta` attribute now raises an error.
+- [#9762](https://github.com/nautobot/nautobot/issues/9762) - Updated Marketplace entries for Apps no longer relevant in 3.2.
+
+### Removed in v3.2.9
+
+- [#9676](https://github.com/nautobot/nautobot/issues/9676) - Removed support for `--database` parameter from `nautobot-server generate_test_data` command, as it did not generally work correctly for non-default databases.
+
+### Fixed in v3.2.9
+
+- [#3146](https://github.com/nautobot/nautobot/issues/3146) - Added bulk rename/edit/delete buttons to the Interfaces panel on the Virtual Machine detail view, matching the Device detail view behavior.
+- [#6475](https://github.com/nautobot/nautobot/issues/6475) - Fixed custom fields, relationships, and notes not being available when assigning an existing contact or team to an object.
+- [#8497](https://github.com/nautobot/nautobot/issues/8497) - Added REST API validation that a device being installed in a device bay must be assigned to the same location and rack as the parent device, matching the existing UI behavior.
+- [#9684](https://github.com/nautobot/nautobot/issues/9684) - Fixed long JSON and YAML values overflowing panels and tables, including exception messages on Job Result detail pages.
+- [#9692](https://github.com/nautobot/nautobot/issues/9692) - Fixed the Device LLDP Neighbors tab issuing database queries for each cabled interface to render its connected endpoint.
+- [#9714](https://github.com/nautobot/nautobot/issues/9714) - Fixed a race condition where persistent caches could stay stale indefinitely after their underlying data was changed while other requests were in flight.
+- [#9730](https://github.com/nautobot/nautobot/issues/9730) - Fixed the "Data Compliance" tab not appearing on detail views that use a legacy HTML template, such as Module and Cable, and its page showing the object's main tab instead of its compliance results.
+- [#9731](https://github.com/nautobot/nautobot/issues/9731) - Fixed incorrect positioning of bulk-action buttons in a small number of object-table panels.
+- [#9758](https://github.com/nautobot/nautobot/issues/9758) - Fixed an unhandled exception in bulk-rename views resulting in an HTTP 500 error.
+- [#9758](https://github.com/nautobot/nautobot/issues/9758) - Changed some leftover `print()` calls in custom field provisioning background tasks to proper logger `debug()` calls.
+- [#9767](https://github.com/nautobot/nautobot/issues/9767) - Fixed the Job detail page not loading the code of a JOBS_ROOT or Git repository Job when the web worker serving the request had not yet imported it.
+- [#9767](https://github.com/nautobot/nautobot/issues/9767) - Fixed a 500 error on the Job detail page for a Job with an overridden time limit when the Job's code could not be loaded. The default time limit is now shown as unknown.
+- [#9767](https://github.com/nautobot/nautobot/issues/9767) - Fixed the Job detail page repeating "default is" for overridden fields on a Job that is not installed.
+
+### Dependencies in v3.2.9
+
+- [#9599](https://github.com/nautobot/nautobot/issues/9599) - Updated npm dependency `postcss` to `^8.5.32`.
+- [#9705](https://github.com/nautobot/nautobot/issues/9705) - Dropped support for Python 3.10 as it has reached end-of-life.
+- [#9741](https://github.com/nautobot/nautobot/issues/9741) - Updated dependency `social-auth-app-django` to `>=7.2.0,<7.3`.
+- [#9744](https://github.com/nautobot/nautobot/issues/9744) - Updated dependency `django-tables2` to `>=3.0.1,<3.1`.
+- [#9744](https://github.com/nautobot/nautobot/issues/9744) - Updated the set of `opentelemetry` dependencies to `>=1.45.2,<1.46` and `>=0.66b2,<0.67`.
+
+### Documentation in v3.2.9
+
+- [GHSA-w2v9-g37h-x98j](https://github.com/nautobot/nautobot/security/advisories/GHSA-w2v9-g37h-x98j) - Added guidance for App and core developers on writing Jinja2 template filters that do not bypass the template sandbox.
+- [#9739](https://github.com/nautobot/nautobot/issues/9739) - Restructured App developer migration documentation to more clearly delineate v1-to-v2 guides from v2-to-v3 guides.
+
+### Housekeeping in v3.2.9
+
+- [#9676](https://github.com/nautobot/nautobot/issues/9676) - Fixed `nautobot-server test` execution potentially deleting or overwriting preexisting files in the development environment's `GIT_ROOT`, `MEDIA_ROOT`, and `STATIC_ROOT` directories.
+- [#9676](https://github.com/nautobot/nautobot/issues/9676) - Fixed `nautobot-server generate_test_data` cached output file omitting data for non-static DynamicGroup members.
+- [#9730](https://github.com/nautobot/nautobot/issues/9730) - Added a test that checks that the tabs of an object's detail view do not render the object's main detail template in place of their own content.
+- [#9744](https://github.com/nautobot/nautobot/issues/9744) - Updated development dependency `faker` to `^40.44.0`.
+- [#9744](https://github.com/nautobot/nautobot/issues/9744) - Updated development dependency `mkdocs-glightbox` to `~0.5.3`.
+- [#9744](https://github.com/nautobot/nautobot/issues/9744) - Updated development dependency `mkdocstrings` to `~1.0.8`.
+- [#9744](https://github.com/nautobot/nautobot/issues/9744) - Updated development dependency `mkdocstrings-python` to `~2.0.10`.
+- [#9758](https://github.com/nautobot/nautobot/issues/9758) - Fixed and consolidated test case cleanup logic in OpenTelemetry test cases to avoid state leakage into other tests that could result in intermittent test failures.
+- [#9768](https://github.com/nautobot/nautobot/issues/9768) - Fixed an intermittent failure in the `test_modal_rendered` integration test.
+
+## v3.2.8 (2026-10-27)
+
+### Security in v3.2.8
+
+- [GHSA-gpjq-54xp-rrj5](https://github.com/nautobot/nautobot/security/advisories/GHSA-gpjq-54xp-rrj5) - Fixed a stored XSS vulnerability when rendering custom field labels and choice values on the Import Objects page.
+- [GHSA-hjmc-4p4r-6fhx](https://github.com/nautobot/nautobot/security/advisories/GHSA-hjmc-4p4r-6fhx) - Fixed the `Import Objects` system Job allowing imported objects to reference related objects that the importing user did not have permission to view, which also revealed whether such objects existed.
+- [GHSA-mqq2-g399-v4mp](https://github.com/nautobot/nautobot/security/advisories/GHSA-mqq2-g399-v4mp) - Fixed a stored XSS vulnerability when rendering a Required Validation Rule's custom error message into object create and edit forms.
+- [GHSA-mw4m-fgfr-qc98](https://github.com/nautobot/nautobot/security/advisories/GHSA-mw4m-fgfr-qc98) - Fixed Job object variables, and the objects that job button receivers act on, accepting objects that the user submitting the job did not have permission to view, which also revealed whether such objects existed.
+- [GHSA-mw4m-fgfr-qc98](https://github.com/nautobot/nautobot/security/advisories/GHSA-mw4m-fgfr-qc98) - Fixed the REST API's dry run of a scheduled job not enforcing the constraints of the requesting user's permission to view scheduled jobs.
+- [GHSA-5qqh-654x-4g4q](https://github.com/nautobot/nautobot/security/advisories/GHSA-5qqh-654x-4g4q) - Fixed a stored XSS vulnerability when rendering device type and software version names in the software image summary on the Device, Virtual Machine and Inventory Item forms.
+- [GHSA-rg7h-q6c5-hr4h](https://github.com/nautobot/nautobot/security/advisories/GHSA-rg7h-q6c5-hr4h) - Fixed the REST API and the `Import Objects` system Job allowing objects to reference users and groups that the requesting user did not have permission to view.
+- [GHSA-rg7h-q6c5-hr4h](https://github.com/nautobot/nautobot/security/advisories/GHSA-rg7h-q6c5-hr4h) - Fixed web UI forms accepting users and groups that the requesting user did not have permission to view.
+- [GHSA-rg7h-q6c5-hr4h](https://github.com/nautobot/nautobot/security/advisories/GHSA-rg7h-q6c5-hr4h) - Fixed `WritableNestedSerializer` and `SerializedPKRelatedField`, as used by App serializers, accepting related objects that the requesting user did not have permission to view.
+- [GHSA-37vj-5gff-ww9c](https://github.com/nautobot/nautobot/security/advisories/GHSA-37vj-5gff-ww9c) - Fixed related objects in REST API requests, `Import Objects` data, and Job inputs being looked up by attributes that could reveal data the requesting user did not have permission to view, including other users' API tokens.
+- [#9606](https://github.com/nautobot/nautobot/issues/9606) - Changed the IP address merge tool to require the `ipam.add_ipaddress` and `ipam.delete_ipaddress` permissions in addition to `ipam.change_ipaddress`.
+- [#9606](https://github.com/nautobot/nautobot/issues/9606) - Fixed the IP address merge tool not enforcing object-level `add`, `change`, and `delete` permission constraints on the IP addresses it merges and creates.
+- [#9626](https://github.com/nautobot/nautobot/issues/9626) - Updated dependency `djangorestframework` to `>=3.18.3,<3.19` to mitigate several vulnerabilities.
+- [#9640](https://github.com/nautobot/nautobot/issues/9640) - Updated dependency `certifi` to `2026.10.23` to mitigate several security vulnerabilities. As this is not a direct dependency, it will not auto-update when upgrading. Please be sure to upgrade your local environment.
+- [#9640](https://github.com/nautobot/nautobot/issues/9640) - Updated dependency `gitpython` to `>=3.2.1,<3.3` to mitigate CVE-2026-114145.
+- [#9644](https://github.com/nautobot/nautobot/issues/9644) - Fixed the REST API `available-vlans` endpoint of VLAN groups revealing the existence and name of another VLAN group that the requesting user did not have permission to view.
+- [#9687](https://github.com/nautobot/nautobot/issues/9687) - Updated dependency `pillow` (only for Python 3.11 and later) to `>=13.0.0,<14` to mitigate multiple vulnerabilities. Note that version 13 of `pillow` does not support Python 3.10, which is nearing end-of-life; while Nautobot _currently_ continues to support Python 3.10, it is not possible to mitigate this and other security vulnerabilities while remaining on Python 3.10. Installations on Python 3.10 are strongly encouraged to update to a newer supported version of Python at the earliest opportunity.
+- [#9702](https://github.com/nautobot/nautobot/issues/9702) - Updated dependency `opentelemetry-sdk` and associated dependencies to `>=1.45.1,<1.46` and `>=0.66b1,<0.67` respectively to mitigate CVE-2026-114603.
+- [#9706](https://github.com/nautobot/nautobot/issues/9706) - Updated development npm dependency `serialize-javascript` to `7.1.4` to mitigate CVE-2026-115897.
+- [#9707](https://github.com/nautobot/nautobot/issues/9707) - Updated development npm dependency `fast-uri` to `3.1.9` to mitigate several security vulnerabilities.
+
+### Added in v3.2.8
+
+- [GHSA-mw4m-fgfr-qc98](https://github.com/nautobot/nautobot/security/advisories/GHSA-mw4m-fgfr-qc98) - Added `restrict_queryset()` to `nautobot.apps.models`, to restrict any queryset, including of users and groups, to the objects that a user has permission to act on.
+- [GHSA-mw4m-fgfr-qc98](https://github.com/nautobot/nautobot/security/advisories/GHSA-mw4m-fgfr-qc98) - Added `mock_wsgi_request()` to `nautobot.apps.utils`, to construct a minimal request, such as to carry a user, outside of handling an actual HTTP request.
+- [#9660](https://github.com/nautobot/nautobot/issues/9660) - Added `CHANGELOG_M2M_EXCLUDED_ASSOCIATIONS` setting to exclude selected sides of many-to-many association models from automatic change logging, for improved performance when an object has many associations.
+- [#9715](https://github.com/nautobot/nautobot/issues/9715) - Added an `is_multi_connector` filter to `CableTypeFilterSet` and an `is_multi_connector` column to `CableTypeTable`.
+
+### Changed in v3.2.8
+
+- [GHSA-mw4m-fgfr-qc98](https://github.com/nautobot/nautobot/security/advisories/GHSA-mw4m-fgfr-qc98) - Changed Job object variables to accept, in the Job form and the REST API, only objects that the user submitting the job has permission to view.
+- [GHSA-mw4m-fgfr-qc98](https://github.com/nautobot/nautobot/security/advisories/GHSA-mw4m-fgfr-qc98) - Changed job button receivers to act only on objects of a type that one of their enabled job buttons applies to; App tests that run a job button receiver directly may need to create a `JobButton` for that job and content type.
+- [GHSA-rg7h-q6c5-hr4h](https://github.com/nautobot/nautobot/security/advisories/GHSA-rg7h-q6c5-hr4h) - Changed the REST API and the `Import Objects` system Job to require `users.view_user` permission to reference a user other than the requesting user, and `auth.view_group` permission to reference a group; App tests based on `APIViewTestCases` whose data references other users or groups may need to grant these permissions, as `EXEMPT_VIEW_PERMISSIONS = ["*"]` does not cover them.
+- [GHSA-rg7h-q6c5-hr4h](https://github.com/nautobot/nautobot/security/advisories/GHSA-rg7h-q6c5-hr4h) - Changed `WritableNestedSerializer` and `SerializedPKRelatedField`, as used by App serializers, to accept only related objects that the requesting user has permission to view.
+- [GHSA-rg7h-q6c5-hr4h](https://github.com/nautobot/nautobot/security/advisories/GHSA-rg7h-q6c5-hr4h) - Changed `restrict_form_fields()` to also restrict users and groups to those that the user has permission to view, a user always being permitted to view themselves; as for any other related object, editing an object in the web UI therefore requires permission to view the users and groups it references, and App tests based on `ViewTestCases` whose form data references other users or groups may likewise need to grant these permissions.
+- [GHSA-37vj-5gff-ww9c](https://github.com/nautobot/nautobot/security/advisories/GHSA-37vj-5gff-ww9c) - Changed the lookup of a related object by attributes, in the REST API and the `Import Objects` system Job, to accept only exact matches on its fields and forward relations, and to match through other related objects only where the requesting user may view them or the attributes are part of the object's natural key.
+- [GHSA-37vj-5gff-ww9c](https://github.com/nautobot/nautobot/security/advisories/GHSA-37vj-5gff-ww9c) - Changed Job object variables given as a dictionary of attributes, such as when running a Job through the REST API, to accept only exact matches on the object's fields and forward relations.
+- [#9616](https://github.com/nautobot/nautobot/issues/9616) - Changed object detail views to not show the "Data Compliance" tab when no relevant data-compliance records exist.
+- [#9661](https://github.com/nautobot/nautobot/issues/9661) - Changed accessibility assertions in integration tests to run against a downloaded copy of axe-core rather than being skipped when it is not installed locally.
+
+### Fixed in v3.2.8
+
+- [GHSA-mqq2-g399-v4mp](https://github.com/nautobot/nautobot/security/advisories/GHSA-mqq2-g399-v4mp) - Fixed Required Validation Rule custom error messages leaving a field invalid after the user filled it in.
+- [#7052](https://github.com/nautobot/nautobot/issues/7052) - Fixed a `ValueError` raised when rendering `generic/object_list.html` from a view that does not provide `list_url` in the template context, such as an App list view that overrides `get()`.
+- [#8222](https://github.com/nautobot/nautobot/issues/8222) - Fixed the Virtual Server REST API incorrectly requiring the `protocol` field.
+- [#9256](https://github.com/nautobot/nautobot/issues/9256) - Added graceful handling in the UI when creating a Scheduled Job fails validation.
+- [#9486](https://github.com/nautobot/nautobot/issues/9486) - Fixed the "Edit", "Delete", "Connect", and similar buttons in tables on some object detail views and tabs generating a `return_url` that was missing the path of the current page.
+- [#9507](https://github.com/nautobot/nautobot/issues/9507) - Fixed App metric functions being registered and evaluated during `nautobot-server migrate` and `post_upgrade` even when `METRICS_ENABLED` is `False`.
+- [#9606](https://github.com/nautobot/nautobot/issues/9606) - Fixed the IP address merge tool's change log entries for `Device` and `VirtualMachine` objects showing an empty primary IP instead of the merged IP address.
+- [#9606](https://github.com/nautobot/nautobot/issues/9606) - Fixed the IP address merge tool recording the merged IP address as updated rather than created when tags were selected.
+- [#9613](https://github.com/nautobot/nautobot/issues/9613) - Changed Device detail view to no longer show the "Dynamic Groups" tab when no relevant dynamic groups exist or the user lacks permission.
+- [#9613](https://github.com/nautobot/nautobot/issues/9613) - Fixed missing "Dynamic Groups" tab in most detail views.
+- [#9628](https://github.com/nautobot/nautobot/issues/9628) - Fixed canceled Jobs still running when they were canceled while waiting in a busy Celery queue.
+- [#9634](https://github.com/nautobot/nautobot/issues/9634) - Fixed "Update Group Assignment for All" in object list views assigning every object of that type to the selected group(s) instead of only the objects matching the current filters.
+- [#9643](https://github.com/nautobot/nautobot/issues/9643) - Fixed deleting a Cable not creating a changelog entry, and therefore not firing webhooks, job hooks, and events for its disconnected terminations.
+- [#9646](https://github.com/nautobot/nautobot/issues/9646) - Fixed the dynamic groups API returning HTTP 500 when a filter that takes one value, such as `has_primary_ip`, was given a list.
+- [#9656](https://github.com/nautobot/nautobot/issues/9656) - Fixed the IP address merge tool returning a server error when a `Device` or `VirtualMachine` fails validation.
+- [#9656](https://github.com/nautobot/nautobot/issues/9656) - Fixed the IP address merge tool listing IP addresses outside the user's `delete` permission constraints.
+- [#9663](https://github.com/nautobot/nautobot/issues/9663) - Fixed examples on the Constance configuration page rendering on a single line instead of as formatted JSON.
+- [#9668](https://github.com/nautobot/nautobot/issues/9668) - Fixed N+1 database queries when rendering primary IP addresses in the device list view.
+- [#9680](https://github.com/nautobot/nautobot/issues/9680) - Fixed table columns showing content types issuing one database query per row.
+- [#9680](https://github.com/nautobot/nautobot/issues/9680) - Fixed table columns whose accessor follows a foreign key to a to-many relation issuing one database query per row.
+- [#9680](https://github.com/nautobot/nautobot/issues/9680) - Fixed relationship table columns issuing several database queries per row.
+- [#9682](https://github.com/nautobot/nautobot/issues/9682) - Fixed the Front Ports and Rear Ports REST API issuing one database query per row to serialize the cable peer.
+- [#9682](https://github.com/nautobot/nautobot/issues/9682) - Fixed the Jobs REST API issuing one database query per row to serialize `task_queues`.
+- [#9682](https://github.com/nautobot/nautobot/issues/9682) - Fixed REST API list endpoints at `depth=1` issuing one database query per row to retrieve the parent bay of each nested Device, for example on the Interfaces and Device Bays endpoints.
+- [#9685](https://github.com/nautobot/nautobot/issues/9685) - Fixed the missing "Data Compliance" tab on the Module Family detail view.
+- [#9685](https://github.com/nautobot/nautobot/issues/9685) - Fixed a server error when directly browsing to the "Data Compliance" URL of a Module Family.
+- [#9698](https://github.com/nautobot/nautobot/issues/9698) - Fixed job buttons running their job on the first of the job's queues instead of on its default job queue.
+- [#9715](https://github.com/nautobot/nautobot/issues/9715) - Fixed `CableTermination.get_cable_peer()`, `cable_peer`, and `get_cable_peers()` ignoring the lane mapping on multi-connector cables with the same number of connectors on both sides.
+- [#9715](https://github.com/nautobot/nautobot/issues/9715) - Fixed `CablePath` creation, `CablePath.interface_connections()`, and the `trace_paths` command to create and list one path per mapped far connector on multi-connector cables with the same number of connectors on both sides. Deployments with existing multi-connector cables may need to run `nautobot-server trace_paths --force`.
+
+### Dependencies in v3.2.8
+
+- [#9600](https://github.com/nautobot/nautobot/issues/9600) - Updated dependency `social-auth-core` to `>=5.2.0,<5.3`.
+
+### Documentation in v3.2.8
+
+- [#9606](https://github.com/nautobot/nautobot/issues/9606) - Documented the special permission behaviors of the IP address merge tool in the permissions guide and the IP address merge tool guide.
+- [#9665](https://github.com/nautobot/nautobot/issues/9665) - Added a High Availability guide describing how to deploy Nautobot across multiple servers.
+
+### Housekeeping in v3.2.8
+
+- [#9486](https://github.com/nautobot/nautobot/issues/9486) - Added a test that checks that every link with a `return_url` on an object's detail view and its tabs points back to a valid path.
+- [#9600](https://github.com/nautobot/nautobot/issues/9600) - Updated development dependency `faker` to `^40.43.0`.
+- [#9600](https://github.com/nautobot/nautobot/issues/9600) - Updated development dependency `pymarkdownlnt` to `~0.9.41`.
+
 ## v3.2.7 (2026-10-13)
 
 ### Security in v3.2.7

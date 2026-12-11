@@ -1,4 +1,5 @@
 from django import forms
+from django.db.models import Prefetch, Q
 
 from nautobot.core.constants import CHARFIELD_MAX_LENGTH
 from nautobot.core.forms import (
@@ -23,6 +24,7 @@ from nautobot.dcim.form_mixins import (
     LocatableModelBulkEditFormMixin,
     LocatableModelFilterFormMixin,
     LocatableModelFormMixin,
+    UnassignedPrimaryIPFormMixin,
 )
 from nautobot.dcim.forms import INTERFACE_MODE_HELP_TEXT, InterfaceCommonForm
 from nautobot.dcim.models import Device, Platform, SoftwareImageFile, SoftwareVersion
@@ -42,7 +44,7 @@ from nautobot.extras.forms import (
     TagsBulkEditFormMixin,
 )
 from nautobot.extras.models import Status
-from nautobot.ipam.models import IPAddress, IPAddressToInterface, VLAN, VRF
+from nautobot.ipam.models import IPAddress, VLAN, VRF
 from nautobot.tenancy.forms import TenancyFilterForm, TenancyForm
 from nautobot.tenancy.models import Tenant
 
@@ -194,7 +196,13 @@ class ClusterFilterForm(NautobotFilterForm, LocatableModelFilterFormMixin, Tenan
 #
 
 
-class VirtualMachineForm(NautobotModelForm, TenancyForm, LocalContextModelForm):
+class VirtualMachineForm(UnassignedPrimaryIPFormMixin, NautobotModelForm, TenancyForm, LocalContextModelForm):
+    class PrimaryIPChoiceField(forms.ModelChoiceField):
+        def label_from_instance(self, obj):
+            if obj.relevant_vm_interfaces:
+                return f"{obj.address} ({obj.relevant_vm_interfaces[0]})"
+            return f"{obj.address} (NAT)"
+
     cluster_group = DynamicModelChoiceField(
         queryset=ClusterGroup.objects.all(),
         required=False,
@@ -205,6 +213,18 @@ class VirtualMachineForm(NautobotModelForm, TenancyForm, LocalContextModelForm):
         queryset=Cluster.objects.all(), query_params={"cluster_group_id": "$cluster_group"}
     )
     platform = DynamicModelChoiceField(queryset=Platform.objects.all(), required=False)
+    primary_ip4 = PrimaryIPChoiceField(
+        queryset=None,  # overridden in __init__, below
+        label="Primary IPv4 Address",
+        widget=StaticSelect2(),
+        required=False,
+    )
+    primary_ip6 = PrimaryIPChoiceField(
+        queryset=None,  # overridden in __init__, below
+        label="Primary IPv6 Address",
+        widget=StaticSelect2(),
+        required=False,
+    )
     software_image_files = DynamicModelMultipleChoiceField(
         queryset=SoftwareImageFile.objects.all(),
         required=False,
@@ -246,59 +266,32 @@ class VirtualMachineForm(NautobotModelForm, TenancyForm, LocalContextModelForm):
             "local_config_context_data": "Local config context data overwrites all sources contexts in the final rendered "
             "config context",
         }
-        widgets = {
-            "primary_ip4": StaticSelect2(),
-            "primary_ip6": StaticSelect2(),
-        }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
         if self.instance.present_in_database:
+            # Gather queryset of all interfaces belonging to this VM
+            interfaces = self.instance.interfaces.all()
+
             # Compile list of choices for primary IPv4 and IPv6 addresses
             for ip_version in [4, 6]:
-                ip_choices = [(None, "---------")]
+                ip_queryset = (
+                    IPAddress.objects.filter(ip_version=ip_version)
+                    .filter(Q(vm_interfaces__in=interfaces) | Q(nat_inside__vm_interfaces__in=interfaces))
+                    .distinct()
+                    .prefetch_related(Prefetch("vm_interfaces", queryset=interfaces, to_attr="relevant_vm_interfaces"))
+                )
 
-                # Gather PKs of all interfaces belonging to this VM
-                interface_ids = self.instance.interfaces.values_list("pk", flat=True)
-
-                # Collect interface IPs
-                interface_ip_assignments = IPAddressToInterface.objects.filter(
-                    vm_interface__in=interface_ids
-                ).select_related("ip_address")
-                if interface_ip_assignments.exists():
-                    ip_list = [
-                        (
-                            assignment.ip_address.id,
-                            f"{assignment.ip_address.address} ({assignment.vm_interface})",
-                        )
-                        for assignment in interface_ip_assignments
-                        if assignment.ip_address.ip_version == ip_version
-                    ]
-                    ip_choices.append(("Interface IPs", ip_list))
-
-                    # Collect NAT IPs
-                    nat_ips = []
-                    for ip_assignment in interface_ip_assignments:
-                        if not ip_assignment.ip_address.nat_outside_list.exists():
-                            continue
-                        nat_ips.extend(
-                            [
-                                (ip.id, f"{ip.address} (NAT)")
-                                for ip in ip_assignment.ip_address.nat_outside_list.all()
-                                if ip.ip_version == ip_version
-                            ]
-                        )
-                    ip_choices.append(("NAT IPs", nat_ips))
-                self.fields[f"primary_ip{ip_version}"].choices = ip_choices
+                self.fields[f"primary_ip{ip_version}"].queryset = ip_queryset
 
             self.initial["vrfs"] = self.instance.vrfs.values_list("id", flat=True)
 
         else:
             # An object that doesn't exist yet can't have any IPs assigned to it
-            self.fields["primary_ip4"].choices = []
+            self.fields["primary_ip4"].queryset = IPAddress.objects.none()
             self.fields["primary_ip4"].widget.attrs["readonly"] = True
-            self.fields["primary_ip6"].choices = []
+            self.fields["primary_ip6"].queryset = IPAddress.objects.none()
             self.fields["primary_ip6"].widget.attrs["readonly"] = True
 
     def save(self, *args, **kwargs):

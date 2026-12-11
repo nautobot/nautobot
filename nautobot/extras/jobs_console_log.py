@@ -211,7 +211,7 @@ class JobConsoleLogExecutor:
             Exception: If job execution fails
         """
         cmd = self._build_command()
-        with subprocess.Popen(  # noqa: S603 cmd built from trusted internal values
+        with subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true]  # cmd has an argument list from _build_command() and runs without a shell
             cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,

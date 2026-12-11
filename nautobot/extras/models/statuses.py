@@ -88,7 +88,7 @@ class StatusField(ForeignKeyLimitedByContentTypes):
             I am added to the model via `StatusField.contribute_to_class()`.
             """
             field_method = getattr(self, field.name)
-            return getattr(field_method, "color")
+            return field_method.color
 
         # Install `.get_FOO_color()` onto the model using our own version.
         if f"get_{self.name}_color" not in cls.__dict__:

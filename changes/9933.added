@@ -1,0 +1,3 @@
+Added a `within` argument to `BasePage.select2_filter_search()` and `BasePage.select2_filter_pick()`, which finds the field only inside that locator.
+Added `nautobot.playwright.embedded_modal.EmbeddedModal` and `ObjectFormPage.embedded_modal()` for the embedded create and search modal of a create form.
+Added `BasePage.close_modal()`, which waits until a modal has finished hiding.

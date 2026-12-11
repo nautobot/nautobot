@@ -117,12 +117,32 @@ Return True if the user has _all_ permissions in the list.
 {{ request.user|has_perms(group_item_details.permissions) }}
 ```
 
+### humanize_duration
+
++++ 3.3.0
+
+Humanize a `datetime.timedelta` at a readable granularity.
+
+```no-highlight
+timedelta(milliseconds=340) => "<1s"
+timedelta(seconds=192) => "3m 12s"
+timedelta(seconds=31300) => "8h 41m"
+timedelta(days=1, seconds=10800) => "1d 3h"
+```
+
+```django
+{{ duration_value | humanize_duration }}
+```
+
 ### humanize_speed
 
 Humanize speeds given in Kbps.
-    1544 => "1.544 Mbps"
-    100000 => "100 Mbps"
-    10000000 => "10 Gbps"
+
+```no-highlight
+1544 => "1.544 Mbps"
+100000 => "100 Mbps"
+10000000 => "10 Gbps"
+```
 
 ```django
 {{ speed_value | humanize_speed }}
@@ -162,6 +182,8 @@ This filter also accepts an optional `field` parameter, which allows you to use 
 {{ location|hyperlinked_object("name") }}
 ```
 
+The `field` parameter cannot name a field that the model declares as [sensitive](../../development/core/sensitive-fields.md), such as an API token's `key`, or an attribute whose name starts with an underscore. Rendering a template that does so raises an error instead of displaying the value.
+
 ### meta
 
 Return the specified Meta attribute of a model.
@@ -169,6 +191,9 @@ Return the specified Meta attribute of a model.
 ```django
 {{ obj | meta('app_label') }}
 ```
+
+!!! note
+    For security, in Jinja2 templates this filter only returns the attributes that identify the model: `app_label`, `label`, `label_lower`, `model_name`, `object_name`, `verbose_name` and `verbose_name_plural`. Requesting any other attribute raises an error. Django templates are not restricted.
 
 ### meters_to_feet
 
@@ -328,9 +353,12 @@ The set of permitted HTML tags is defined in `nautobot.core.constants.HTML_ALLOW
 ### render_uptime
 
 Render an uptime value in seconds to a human readable value.
-    1024768 => "11 days 20 hours 39 minutes"
-    1 => "0 days 0 hours 0 minutes"
-    3660 => "0 days 1 hour 1 minute"
+
+```no-highlight
+1024768 => "11 days 20 hours 39 minutes"
+1 => "0 days 0 hours 0 minutes"
+3660 => "0 days 1 hour 1 minute"
+```
 
 ```django
 {{ 1024768 | render_uptime }}

@@ -6,6 +6,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Group
 from django.contrib.contenttypes.models import ContentType
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db.models import Q
 from django.test import override_settings, RequestFactory, tag
 from django.utils.timezone import now
 
@@ -45,6 +46,9 @@ from nautobot.extras.filters import (
     ApprovalWorkflowStageDefinitionFilterSet,
     ApprovalWorkflowStageFilterSet,
     ApprovalWorkflowStageResponseFilterSet,
+    ArchivedJobLogEntryFilterSet,
+    ArchivedJobResultFilterSet,
+    ArchivedObjectChangeFilterSet,
     ComputedFieldFilterSet,
     ConfigContextFilterSet,
     ContactAssociationFilterSet,
@@ -90,6 +94,9 @@ from nautobot.extras.models import (
     ApprovalWorkflowStage,
     ApprovalWorkflowStageDefinition,
     ApprovalWorkflowStageResponse,
+    ArchivedJobLogEntry,
+    ArchivedJobResult,
+    ArchivedObjectChange,
     ComputedField,
     ConfigContext,
     Contact,
@@ -551,6 +558,61 @@ class ApprovalWorkflowStageResponseFilterTestCase(ApprovalWorkflowTestMixin, Fil
     )
 
 
+class ArchivedJobLogEntryTestCase(FilterTestCases.FilterTestCase):
+    queryset = ArchivedJobLogEntry.objects.all()
+    filterset = ArchivedJobLogEntryFilterSet
+    generic_filter_tests = (
+        ("grouping",),
+        ("job_result", "job_result__id"),
+        ("log_level",),
+        ("log_object",),
+        ("message",),
+    )
+
+
+class ArchivedJobResultFilterSetTestCase(FilterTestCases.FilterTestCase):
+    queryset = ArchivedJobResult.objects.all()
+    filterset = ArchivedJobResultFilterSet
+    generic_filter_tests = (
+        ("cancel_type",),
+        ("canceled_by_user_name",),
+        ("date_canceled",),
+        ("date_created",),
+        ("date_started",),
+        ("date_done",),
+        ("job_model", "job_model_id"),
+        ("name",),
+        ("status",),
+        ("user_name",),
+    )
+
+
+class ArchivedObjectChangeTestCase(FilterTestCases.FilterTestCase):
+    queryset = ArchivedObjectChange.objects.all()
+    filterset = ArchivedObjectChangeFilterSet
+    generic_filter_tests = (
+        ("action",),
+        ("change_context",),
+        ("change_context_detail",),
+        ("changed_object_type_id",),
+        ("changed_object_id",),
+        ("object_repr",),
+        ("request_id",),
+        ("time",),
+        ("user_name",),
+    )
+
+    def test_changed_object_type(self):
+        content_type_ids = list(ArchivedObjectChange.objects.values_list("changed_object_type_id", flat=True)[:3])
+        params = {"changed_object_type": []}
+        for ctid in content_type_ids:
+            ct = ContentType.objects.get_for_id(ctid)
+            params["changed_object_type"].append(f"{ct.app_label}.{ct.model}")
+        self.assertQuerySetEqualAndNotEmpty(
+            self.filterset(params, self.queryset).qs, self.queryset.filter(changed_object_type_id__in=content_type_ids)
+        )
+
+
 class ComputedFieldTestCase(FilterTestCases.FilterTestCase):
     queryset = ComputedField.objects.all()
     filterset = ComputedFieldFilterSet
@@ -791,6 +853,25 @@ class ContentTypeFilterSetTestCase(FilterTestCases.FilterTestCase):
         self.assertQuerySetEqual(
             self.filterset(params, self.queryset, request=request).qs,
             self.queryset.exclude(app_label="extras", model="status"),
+        )
+
+    def test_can_import(self):
+        # With no request user, can't import anything
+        params = {"can_import": True}
+        self.assertQuerySetEqual(self.filterset(params, self.queryset).qs, self.queryset.none())
+        params = {"can_import": False}
+        self.assertQuerySetEqual(self.filterset(params, self.queryset).qs, self.queryset)
+        # With user, filter by add or change permission
+        request = self.factory.get("/api/extras/content-types/")
+        request.user = self.user
+        importable = Q(app_label="dcim", model="location") | Q(app_label="extras", model="status")
+        params = {"can_import": True}
+        self.assertQuerySetEqual(
+            self.filterset(params, self.queryset, request=request).qs, self.queryset.filter(importable)
+        )
+        params = {"can_import": False}
+        self.assertQuerySetEqual(
+            self.filterset(params, self.queryset, request=request).qs, self.queryset.exclude(importable)
         )
 
     def test_can_delete(self):
@@ -1357,8 +1438,12 @@ class JobFilterSetTestCase(FilterTestCases.FilterTestCase):
         self.assertTrue(self.filterset(params, self.queryset).qs.exists())
 
     def test_dryrun_default(self):
+        """Assert the `dryrun_default` filter returns exactly those Jobs whose `dryrun_default` is True."""
         params = {"dryrun_default": True}
-        self.assertEqual(self.filterset(params, self.queryset).qs.count(), 0)
+        filterset = self.filterset(params, self.queryset)
+        filterset_result = filterset.qs
+        expected_queryset = self.queryset.filter(dryrun_default=True)
+        self.assertQuerySetEqualAndNotEmpty(filterset_result, expected_queryset)
 
     @tag("example_app")
     def test_hidden(self):
@@ -1432,6 +1517,8 @@ class JobResultFilterSetTestCase(FilterTestCases.FilterTestCase):
     queryset = JobResult.objects.all()
     filterset = JobResultFilterSet
     generic_filter_tests = (
+        ("canceled_by",),
+        ("date_canceled",),
         ("date_created",),
         ("date_started",),
         ("date_done",),
@@ -1440,6 +1527,7 @@ class JobResultFilterSetTestCase(FilterTestCases.FilterTestCase):
         ("job_model_id", "job_model__id"),
         ("name",),
         ("status",),
+        ("user",),
     )
 
     @classmethod
@@ -1679,7 +1767,9 @@ class JobLogEntryTestCase(FilterTestCases.FilterTestCase):
     filterset = JobLogEntryFilterSet
     generic_filter_tests = (
         ("grouping",),
+        ("job_result", "job_result__id"),
         ("log_level",),
+        ("log_object",),
         ("message",),
     )
 
@@ -1837,6 +1927,10 @@ class ObjectChangeTestCase(FilterTestCases.FilterTestCase):
     queryset = ObjectChange.objects.all()
     filterset = ObjectChangeFilterSet
     generic_filter_tests = (
+        ("action",),
+        ("object_repr",),
+        ("request_id",),
+        ("time",),
         ("user", "user__id"),
         ("user", "user__username"),
         ("user_id", "user__id"),
@@ -2009,25 +2103,15 @@ class ObjectMetadataTestCase(FilterTestCases.FilterTestCase):
         ct_1_pk, ct_2_pk = self.queryset.values_list("assigned_object_type", flat=True)[:2]
         ct_1 = ContentType.objects.get(pk=ct_1_pk)
         ct_2 = ContentType.objects.get(pk=ct_2_pk)
-        # Default ordering for the model is just by metadata_type, so if we have multiple records it's nondeterministic
-        oms = (
-            self.queryset.filter(assigned_object_type=ct_1_pk)
-            .distinct()
-            .order_by("metadata_type", "assigned_object_id")
-        )
+        # Default ordering for the model is just by metadata_type, so if we have multiple records it's nondeterministic;
+        # `pk` breaks ties between records of the same type on the same object (e.g. multiple contacts)
+        ordering = ("metadata_type", "assigned_object_id", "pk")
+        oms = self.queryset.filter(assigned_object_type=ct_1_pk).distinct().order_by(*ordering)
         params = {"assigned_object_type": [f"{ct_1.app_label}.{ct_1.model}"]}
-        self.assertQuerySetEqualAndNotEmpty(
-            self.filterset(params, self.queryset).qs.order_by("metadata_type", "assigned_object_id"), oms
-        )
-        oms = (
-            self.queryset.filter(assigned_object_type=ct_2_pk)
-            .distinct()
-            .order_by("metadata_type", "assigned_object_id")
-        )
+        self.assertQuerySetEqualAndNotEmpty(self.filterset(params, self.queryset).qs.order_by(*ordering), oms)
+        oms = self.queryset.filter(assigned_object_type=ct_2_pk).distinct().order_by(*ordering)
         params = {"assigned_object_type": [f"{ct_2.app_label}.{ct_2.model}"]}
-        self.assertQuerySetEqualAndNotEmpty(
-            self.filterset(params, self.queryset).qs.order_by("metadata_type", "assigned_object_id"), oms
-        )
+        self.assertQuerySetEqualAndNotEmpty(self.filterset(params, self.queryset).qs.order_by(*ordering), oms)
 
 
 class RelationshipTestCase(FilterTestCases.FilterTestCase):

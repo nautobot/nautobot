@@ -29,7 +29,7 @@ def custom_validator_clean(model_class):
         for custom_validator in registry["plugin_custom_validators"][model_name]:
             # If the class has not overridden the specified method, we can skip it (because we know it
             # will raise NotImplementedError).
-            if getattr(custom_validator, "clean") == getattr(CustomValidator, "clean"):
+            if custom_validator.clean == CustomValidator.clean:
                 continue
             custom_validator(model_instance).clean()
 
