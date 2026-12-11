@@ -1,0 +1,1 @@
+Added `EDIT_PATH` and `navigate_to_edit()` to `nautobot.playwright.object_form_page.ObjectFormPage`, to open an object's edit form by URL.
