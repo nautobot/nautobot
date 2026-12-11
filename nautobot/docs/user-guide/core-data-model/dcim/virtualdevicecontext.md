@@ -6,7 +6,7 @@ A Virtual Device Context (VDC) refers to a logical partition of a physical netwo
 
 ## Overview
 
-![Virtual Device Context Overview](../../../media/models/virtual_device_context_overview.png)
+![Virtual Device Context Overview](../../../media/models/virtual_device_context_overview.webp)
 
 In the above example, the physical device `ams01-edge01` has been "sliced" into two customer VDCs (`cust1-vdc` and `cust2-vdc`). Each of the VDCs contain much of the same data as regular devices, like roles, statuses, tenant relationships, primary IP addresses, etc. As for interfaces, the host device's interfaces can be assigned to one or more VDCs that live on the device. From the example, devices may also retain interfaces that are not assigned to any VDC.
 

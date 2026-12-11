@@ -110,4 +110,4 @@ By combining the `type` and `power_path` fields, you can model various industry-
 
 ## Example Power Topology
 
-![Power distribution model](../../../media/power_distribution.png){: style="width: 50%"}
+![Power distribution model](../../../media/power_distribution.webp){: style="width: 50%"}

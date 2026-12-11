@@ -16,8 +16,8 @@ The following diagrams represent the logic behind VPN Models at a high level.
 
 ### Tunnel-based VPN Architecture
 
-![VPN Models](../../../media/models/vpn_models_high_level_light.png#only-light){ .on-glb }
-![VPN Models](../../../media/models/vpn_models_high_level_dark.png#only-dark){ .on-glb }
+![VPN Models](../../../media/models/vpn_models_high_level_light.webp#only-light){ .on-glb }
+![VPN Models](../../../media/models/vpn_models_high_level_dark.webp#only-dark){ .on-glb }
 
 ### Termination-based VPN Architecture
 

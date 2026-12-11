@@ -47,4 +47,4 @@ Power panels can distribute power to other power panels through power feeds with
 
 ## Example Power Topology
 
-![Power distribution model](../../../media/power_distribution.png){: style="width: 50%"}
+![Power distribution model](../../../media/power_distribution.webp){: style="width: 50%"}

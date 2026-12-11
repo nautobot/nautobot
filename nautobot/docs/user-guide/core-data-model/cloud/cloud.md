@@ -6,8 +6,8 @@ The new Cloud data models allow the modeling of [cloud networks](./cloudnetwork.
 
 ### Diagram
 
-![AWS Direct Connect](../../../media/models/cloud_aws_direct_connect_light.png#only-light)
-![AWS Direct Connect](../../../media/models/cloud_aws_direct_connect_dark.png#only-dark)
+![AWS Direct Connect](../../../media/models/cloud_aws_direct_connect_light.webp#only-light)
+![AWS Direct Connect](../../../media/models/cloud_aws_direct_connect_dark.webp#only-dark)
 
 ### Pseudocode
 
