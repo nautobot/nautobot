@@ -49,6 +49,9 @@ The following context data is available within the template when rendering a Job
 
 All [built-in Jinja2 filters](../template-filters.md) are available and it's also possible to [develop and register custom Jinja2 filters](../../../development/apps/api/platform-features/jinja2-filters.md).
 
+!!! warning
+    Object permissions are not enforced when a Job Button's text is rendered. A template that traverses relations (for example `obj.tenant.devices.all()`) can show data about objects that neither the button's author nor the user viewing the page has permission to view. Grant permission to create or change Job Buttons only to trusted users. To limit a traversal to objects the viewing user may see, use `restrict()`, for example `obj.tenant.devices.restrict(request.user, "view")`. See [User-Authored Jinja2 Templates](../../administration/guides/permissions.md#user-authored-jinja2-templates) for details.
+
 ## Conditional Rendering
 
 Only buttons which render with non-empty text are included on the page. You can employ conditional Jinja2 logic to control the conditions under which a button gets rendered.
