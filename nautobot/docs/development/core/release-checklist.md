@@ -64,7 +64,7 @@ Follow the [install instructions](../../user-guide/administration/installation/n
 The goal of this step is to walk through the entire install process _as documented_ to make sure nothing there needs to be changed or updated, to catch any errors or omissions in the documentation, and to ensure that it is current with each release.
 
 !!! tip
-    Fire up `mkdocs serve --livereload` in your development environment to start the documentation server! This allows you to view the documentation locally and automatically rebuilds the documents as you make changes.
+    Fire up `zensical serve --livereload` in your development environment to start the documentation server! This allows you to view the documentation locally and automatically rebuilds the documents as you make changes.
 
 Commit any necessary changes to the documentation before proceeding with the release.
 
@@ -214,7 +214,7 @@ Once you have verified that all of the above is correct, publish the release and
     First, you'll need to render the documentation.
 
     ```no-highlight
-    poetry run mkdocs build
+    poetry run invoke build-and-check-docs
     ```
 
     Second, you'll need to build the Python package distributions (which will include the rendered documentation):
