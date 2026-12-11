@@ -9,7 +9,7 @@ class SoftwareImageSummaryFormPage(ObjectFormPage):
     """An add or edit form that lists the selected software version's images below the Software Version field."""
 
     _SUMMARY = "#software_version_image_description"
-    # The form script adds one link per image after the API responds. Until then the list has only a placeholder item.
+    # The form script adds one link per image after the API responds.
     _IMAGE_LINK = "#software_version_image_list a"
     # The test data puts this class on a `<b>` element inside each name.
     # The element exists only if the summary inserted a name as HTML.
