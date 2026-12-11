@@ -4,7 +4,11 @@
      style="margin-left: -30px"
      aria-label="{{ face|capfirst }} elevation of rack {{ object }}"
 >
-    <div hx-get="{% url 'dcim-api:rack-elevation' pk=object.pk %}?face={{ face }}&render=svg"
+    <div class="rack_elevation"
+         data-rack-face="{{ face }}"
+         data-rack-id="{{ object.id }}"
+         data-rack-name="{{ object.name }}"
+         hx-get="{% url 'dcim-api:rack-elevation' pk=object.pk %}?face={{ face }}&render=svg"
          hx-trigger="intersect"
          hx-swap="outerHTML"
     >
