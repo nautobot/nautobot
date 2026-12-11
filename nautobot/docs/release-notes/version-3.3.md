@@ -10,15 +10,15 @@ This document describes all new features and changes in Nautobot 3.3.
 
 Saving an object without changing any of its field values no longer creates a change record or triggers webhooks, job hooks, or events. If an integration depends on these, set [`CHANGELOG_SKIP_UNCHANGED_SAVES`](../user-guide/administration/configuration/settings.md#changelog_skip_unchanged_saves) to `False`.
 
-### App Developers
-
-`Webhook.check_for_conflicts()`, `JobHook.check_for_conflicts()`, and `SeleniumTestCase.assertNoAccessibilityViolations()` have been removed, and static files under `drf_spectacular_sidecar/` are no longer available. Models can opt out of the import and export Jobs by setting `is_importable_model` or `is_exportable_model` to `False`.
-
 #### Configure `REST_API_MAX_DEPTH` If Needed
 
 You may wish to audit your logs of existing REST API `GET` requests to see what values of the `depth` query parameter are being used, as the default maximum value of this parameter has been decreased ([see below](#rest-api-maximum-depth-default)).
 
 If the new default maximum of 5 is too restrictive for your clients' usage, you can configure [`REST_API_MAX_DEPTH`](../user-guide/administration/configuration/settings.md#rest_api_max_depth) to a higher value. Conversely, you may wish to configure a lower maximum value to limit clients' abilities to perform highly expensive REST queries.
+
+### App Developers
+
+`Webhook.check_for_conflicts()`, `JobHook.check_for_conflicts()`, and `SeleniumTestCase.assertNoAccessibilityViolations()` have been removed, and static files under `drf_spectacular_sidecar/` are no longer available. Models can opt out of the import and export Jobs by setting `is_importable_model` or `is_exportable_model` to `False`.
 
 ## Release Overview
 
@@ -85,7 +85,7 @@ As in every Nautobot minor release, 3.3.0 includes updates to many of Nautobot's
 
 <!-- towncrier release notes start -->
 
-## v3.3.0 (2027-12-07)
+## v3.3.0 (2026-12-07)
 
 No significant changes.
 
