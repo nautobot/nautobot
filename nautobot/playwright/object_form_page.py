@@ -45,7 +45,7 @@ class ObjectFormPage(BasePage):
         expect(self.page.locator(self._SUBMIT_BUTTON)).to_be_attached()
 
     def navigate_to_edit(self, pk):
-        """Go to the edit form of the object *pk* and wait for its submit button."""
+        """Go to the edit form of the object with primary key *pk* and wait for its submit button."""
         if not self.EDIT_PATH:
             raise ValueError(f"{type(self).__name__} must set EDIT_PATH (e.g. '/dcim/devices/{{pk}}/edit/').")
         self._goto(self.EDIT_PATH.format(pk=pk))
