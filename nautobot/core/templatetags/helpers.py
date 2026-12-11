@@ -553,6 +553,15 @@ def fgcolor(value):
 
 @library.filter()
 @register.filter()
+def multiply(x, y):
+    """Return x * y."""
+    if x is None or y is None:
+        return None
+    return x * y
+
+
+@library.filter()
+@register.filter()
 def divide(x, y):
     """Return x/y (rounded).
 

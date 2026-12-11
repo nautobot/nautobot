@@ -1,69 +1,69 @@
 /* Stylesheet for rendering SVG rack elevations */
-* {
+svg.rack-elevation * {
     font-family: sans-serif;
     font-size: 13px;
 }
-rect {
+svg.rack-elevation rect {
     box-sizing: border-box;
 }
-text {
+svg.rack-elevation text {
     text-anchor: middle;
     dominant-baseline: middle;
 }
-.rack {
+svg.rack-elevation .rack {
     background-color: #f0f0f0;
     fill: none;
     stroke: black;
     stroke-width: 2px;
 }
-.slot {
+svg.rack-elevation .slot {
     fill: #f7f7f7;
     stroke: #a0a0a0;
 }
-.slot:hover {
+svg.rack-elevation .slot:hover {
     fill: #fff;
 }
-.slot+.add-device {
+svg.rack-elevation .slot+.add-device {
     fill: none;
 }
-.slot:hover+.add-device {
+svg.rack-elevation .slot:hover+.add-device {
     fill: blue;
 }
-.add-device:hover {
+svg.rack-elevation .add-device:hover {
     fill: blue;
 }
-.add-device:hover+.slot {
+svg.rack-elevation .add-device:hover+.slot {
     fill: #fff;
 }
-.reserved {
+svg.rack-elevation .reserved {
     fill: url(#reserved);
 }
-.reserved:hover {
+svg.rack-elevation .reserved:hover {
     fill: url(#reserved);
 }
-.occupied {
+svg.rack-elevation .occupied {
     fill: url(#occupied);
 }
-.occupied:hover {
+svg.rack-elevation .occupied:hover {
     fill: url(#occupied);
 }
-.blocked {
+svg.rack-elevation .blocked {
     fill: url(#blocked);
 }
-.blocked:hover {
+svg.rack-elevation .blocked:hover {
     fill: url(#blocked);
 }
-.blocked:hover+.add-device {
+svg.rack-elevation .blocked:hover+.add-device {
     fill: none;
 }
-.blocked_partial {
+svg.rack-elevation .blocked_partial {
     fill: url(#blocked_partial);
 }
-.blocked_partial:hover {
+svg.rack-elevation .blocked_partial:hover {
     fill: url(#blocked_partial);
 }
 
-.unit {
+svg.rack-elevation .unit {
     margin: 0;
     padding: 5px 0px;
 
@@ -71,6 +71,6 @@ text {
     font-size: 10px;
     font-family: "Helvetica Neue",Helvetica,Arial,sans-serif;
 }
-.hidden {
+svg.rack-elevation .hidden {
     visibility: hidden;
 }

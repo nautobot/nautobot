@@ -69,8 +69,8 @@ function set_rack_device_fullname_display(rack_elevation, display_fullname) {
         }
     }
 
-    rack_elevation.contentDocument.querySelectorAll('.rack-device-fullname').forEach(set_device_text_display_state(display_fullname));
-    rack_elevation.contentDocument.querySelectorAll('.rack-device-shortname').forEach(set_device_text_display_state(!display_fullname));
+    rack_elevation.querySelectorAll('.rack-device-fullname').forEach(set_device_text_display_state(display_fullname));
+    rack_elevation.querySelectorAll('.rack-device-shortname').forEach(set_device_text_display_state(!display_fullname));
 }
 
 // Fullname toggle button click event trigger
@@ -84,9 +84,31 @@ document.addEventListener('DOMContentLoaded', () => {
     set_rack_device_fullname_state(default_rackview_fullname_state);
 });
 
-// SVG objects get loaded after dom-ready so must be updated on load to match state
-document.querySelectorAll('object.rack_elevation').forEach((obj) => {
-    obj.addEventListener('load', (e) => {
-        set_rack_device_fullname_display(e.target, default_rackview_fullname_state);
-    })
-})
+// SVG objects get loaded by HTMX so must be updated after swap to match state
+document.addEventListener('htmx:afterSwap', (event) => {
+    if (event.detail?.elt?.classList.contains('rack_elevation')) {
+        set_rack_device_fullname_display(event.detail.elt, default_rackview_fullname_state);
+    }
+});
+
+document.addEventListener('htmx:responseError', (event) => {
+    if (event.detail?.elt?.classList.contains('rack_elevation')) {
+        const rack_id = event.detail.elt.getAttribute('data-rack-id');
+        const rack_name = event.detail.elt.getAttribute('data-rack-name');
+        const rack_face = event.detail.elt.getAttribute('data-rack-face');
+
+        const errorContainer = document.createElement('div');
+        errorContainer.setAttribute('style', 'white-space: wrap; text-align: center;');
+
+        const errorMessage = document.createElement('div');
+        errorMessage.textContent = `The ${rack_face} elevation of rack ${rack_name} could not be displayed.`;
+        errorContainer.appendChild(errorMessage);
+
+        const alternateLink = document.createElement('a');
+        alternateLink.href = `/dcim/devices/?rack=${rack_id}`;
+        alternateLink.textContent = 'View the devices in this rack as a list instead.';
+        errorContainer.appendChild(alternateLink);
+
+        event.detail.elt.children[0].replaceChildren(errorContainer);
+    }
+});
