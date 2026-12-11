@@ -31,6 +31,9 @@ class BasePage:
     _HEADER = "#header"
     # The one modal every page includes; the favorite form is loaded into it over HTMX.
     _GENERIC_MODAL = "#nautobot-generic-modal"
+    # The open Select2 dropdown. Select2 adds the select2-container--open class to both the widget
+    # and its dropdown, so this selector also requires the select2-dropdown class to match only the dropdown.
+    _OPEN_DROPDOWN = ".select2-container--open .select2-dropdown"
     # Options and the "No results found" message in the open Select2 dropdown. The message
     # `li` also has the option class, so count options by their text.
     _OPEN_DROPDOWN_OPTIONS = ".select2-container--open .select2-results__option:not([role='group'])"
@@ -160,6 +163,12 @@ class BasePage:
             option = self.page.locator(".select2-results__option:not(:has-text('Searching'))").first
         option.wait_for(state="visible", timeout=10_000)
         option.click()
+
+    def close_select2_dropdown(self):
+        """Close the open Select2 dropdown with Escape and wait until it is closed."""
+        expect(self.page.locator(self._OPEN_DROPDOWN)).to_have_count(1)
+        self.page.keyboard.press("Escape")
+        expect(self.page.locator(self._OPEN_DROPDOWN)).to_have_count(0)
 
     # -------------------------------------------------------------------------
     # Favorites
