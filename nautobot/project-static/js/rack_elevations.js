@@ -69,8 +69,8 @@ function set_rack_device_fullname_display(rack_elevation, display_fullname) {
         }
     }
 
-    rack_elevation.contentDocument.querySelectorAll('.rack-device-fullname').forEach(set_device_text_display_state(display_fullname));
-    rack_elevation.contentDocument.querySelectorAll('.rack-device-shortname').forEach(set_device_text_display_state(!display_fullname));
+    rack_elevation.querySelectorAll('.rack-device-fullname').forEach(set_device_text_display_state(display_fullname));
+    rack_elevation.querySelectorAll('.rack-device-shortname').forEach(set_device_text_display_state(!display_fullname));
 }
 
 // Fullname toggle button click event trigger
@@ -84,9 +84,9 @@ document.addEventListener('DOMContentLoaded', () => {
     set_rack_device_fullname_state(default_rackview_fullname_state);
 });
 
-// SVG objects get loaded after dom-ready so must be updated on load to match state
-document.querySelectorAll('object.rack_elevation').forEach((obj) => {
-    obj.addEventListener('load', (e) => {
-        set_rack_device_fullname_display(e.target, default_rackview_fullname_state);
-    })
-})
+// SVG objects get loaded by HTMX so must be updated after swap to match state
+document.addEventListener("htmx:afterSwap", (event) => {
+    if (event.detail?.elt?.classList.contains("rack_elevation")) {
+        set_rack_device_fullname_display(event.detail.elt, default_rackview_fullname_state);
+    }
+});

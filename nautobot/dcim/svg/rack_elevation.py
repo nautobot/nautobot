@@ -71,7 +71,10 @@ class RackElevationSVG:
         drawing.defs.add(new_filter)
 
     def _setup_drawing(self, width, height, face="front"):
-        drawing = svgwrite.Drawing(size=(width, height), **{"class": f"rack-elevation-{self.rack.id}-{face}"})
+        drawing = svgwrite.Drawing(
+            size=(width, height),
+            **{"class": f"rack-elevation-{self.rack.id}-{face} rack_elevation invert-in-dark-mode"},
+        )
 
         # add the stylesheet
         with open(f"{settings.STATICFILES_DIRS[0]}/css/rack_elevation.css") as css_file:
