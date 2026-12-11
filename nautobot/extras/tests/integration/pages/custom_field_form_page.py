@@ -20,7 +20,7 @@ class CustomFieldFormPage(ObjectFormPage):
     _VALIDATION_HELP_TEXT = "#nb-validation-{name}-field .form-text"
     # Picking a content type makes HTMX replace the Scope filter card with a card that contains the filter tabs. The
     # form's submit handler reads that card's Advanced tab, so `pick_content_type` waits until the tabs are in the page.
-    _SCOPE_FILTER_TABS = "#nb-scope-filter-form-container #filter-tabs"
+    _SCOPE_FILTER_TABS = "#filter-tabs"
 
     def __init__(self, page, base_url):
         """Store *page* and *base_url*, and create the `choices` component for the choice rows on *page*."""

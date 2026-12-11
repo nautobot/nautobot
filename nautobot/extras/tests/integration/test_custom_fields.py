@@ -52,7 +52,9 @@ def open_add_form(page, base_url):
     custom_fields = CustomFieldsPage(page, base_url)
     custom_fields.navigate()
     custom_fields.click_add()
-    return CustomFieldFormPage(page, base_url)
+    form = CustomFieldFormPage(page, base_url)
+    form.expect_url_contains("/add/")
+    return form
 
 
 def start_device_custom_field(page, base_url, create_object, label, field_type):
@@ -88,7 +90,7 @@ def get_custom_field(api, label):
 
 
 def get_choices(api, custom_field):
-    """Return the saved choices of *custom_field* (an API record) as a {value: weight} dict."""
+    """Return the saved choices of *custom_field* (an API record) as a {value: weight} dict, in the API's order (by weight, then value)."""
     response = api.get("/api/extras/custom-field-choices/", params={"custom_field": custom_field["key"]})
     assert response.ok, f"GET choices of {custom_field['key']} returned {response.status}: {response.text()}"
     return {choice["value"]: choice["weight"] for choice in response.json()["results"]}
@@ -106,7 +108,9 @@ def open_device_edit_form(page, base_url, device):
     detail = DeviceDetailPage(page, base_url)
     detail.navigate(device["id"])
     detail.click_edit()
-    return DeviceCreatePage(page, base_url)
+    form = DeviceCreatePage(page, base_url)
+    form.expect_url_contains("/edit/")
+    return form
 
 
 class CustomFieldTestCase:
@@ -119,20 +123,21 @@ class CustomFieldTestCase:
     @pytest.mark.behavioral
     @pytest.mark.parametrize("field_type", ["select", "multi-select"])
     def test_create_type_select_with_choices(self, auth_page, base_url, api, create_object, field_type):
-        """A field of *field_type* created with two choices shows both choices on its detail view."""
-        choices = ["choice1", "choice2"]
+        """A field of *field_type* created with two choices lists both choices by weight on its detail view."""
         label = unique_name()
         form = start_device_custom_field(auth_page, base_url, create_object, label, field_type)
-        for index, value in enumerate(choices):
-            form.choices.fill(index, value)
+        # The weights are out of alphabetical order, so a list sorted by value would fail the order checks.
+        form.choices.fill(0, "choice1", weight=200)
+        form.choices.fill(1, "choice2", weight=100)
 
         detail = submit_new_custom_field(auth_page, base_url, form, label)
 
-        for value in choices:
-            detail.expect_choice(value)
+        detail.expect_choices(["choice2", "choice1"])
         custom_field = get_custom_field(api, label)
         assert custom_field["type"]["value"] == field_type
-        assert set(get_choices(api, custom_field)) == set(choices)
+        choices = get_choices(api, custom_field)
+        assert choices == {"choice2": 100, "choice1": 200}
+        assert list(choices) == ["choice2", "choice1"]
 
     @pytest.mark.behavioral
     @pytest.mark.parametrize("field_type", ["select", "multi-select"])
@@ -149,11 +154,11 @@ class CustomFieldTestCase:
 
     @pytest.mark.behavioral
     def test_create_type_select_with_choices_adding_dynamic_row(self, auth_page, base_url, api, create_object):
-        """Clicking "Add another" adds a sixth choice row with the default weight, and its choice is saved with the others."""
+        """Clicking "Add another" adds a sixth choice row with the default weight, and its choice is saved and listed by weight with the others."""
         label = unique_name()
         form = start_device_custom_field(auth_page, base_url, create_object, label, "select")
-        form.choices.fill(0, "choice1")
-        form.choices.fill(1, "choice2")
+        form.choices.fill(0, "choice1", weight=200)
+        form.choices.fill(1, "choice2", weight=100)
         form.choices.expect_row_count(EXTRA_CHOICE_ROWS)
 
         new_row = form.choices.add_row()
@@ -161,14 +166,15 @@ class CustomFieldTestCase:
         assert new_row == EXTRA_CHOICE_ROWS
         form.choices.expect_row_count(EXTRA_CHOICE_ROWS + 1)
         form.choices.expect_row(new_row, "", weight=DEFAULT_CHOICE_WEIGHT)
-        form.choices.fill(new_row, "choice3")
+        # A weight lower than the others, so the added row's choice is listed first.
+        form.choices.fill(new_row, "choice3", weight=50)
 
         detail = submit_new_custom_field(auth_page, base_url, form, label)
 
-        choices = ["choice1", "choice2", "choice3"]
-        for value in choices:
-            detail.expect_choice(value)
-        assert set(get_choices(api, get_custom_field(api, label))) == set(choices)
+        detail.expect_choices(["choice3", "choice2", "choice1"])
+        choices = get_choices(api, get_custom_field(api, label))
+        assert choices == {"choice3": 50, "choice2": 100, "choice1": 200}
+        assert list(choices) == ["choice3", "choice2", "choice1"]
 
     @pytest.mark.behavioral
     def test_update_type_select_with_choices_editing_existing_choice(
@@ -204,7 +210,8 @@ class CustomFieldTestCase:
 
     # TODO(#9829): remove this marker when the bug is fixed. Deleting a saved choice's row hides the row but
     # sets TOTAL_FORMS to the number of rows still shown (jquery.formset.js). The hidden row keeps its index,
-    # so the last row, the one added here, falls outside TOTAL_FORMS and its choice is not saved.
+    # so the index of the last row, the one added here, is not lower than TOTAL_FORMS. Django reads only the
+    # rows whose index is lower than TOTAL_FORMS, so the choice in the added row is not saved.
     # With `raises=AssertionError`, pytest reports a click timeout (a `TimeoutError`) as a failure, not as the
     # expected failure.
     @pytest.mark.xfail(
@@ -222,6 +229,7 @@ class CustomFieldTestCase:
         detail_url = detail.current_url()
         detail.click_edit()
         form = CustomFieldFormPage(auth_page, base_url)
+        form.expect_url_contains("/edit/")
 
         new_row = form.choices.add_row()
         form.choices.delete_row(0)
@@ -247,6 +255,7 @@ class CustomFieldTestCase:
         detail_url = detail.current_url()
         detail.click_edit()
         form = CustomFieldFormPage(auth_page, base_url)
+        form.expect_url_contains("/edit/")
 
         form.choices.add_row()
         form.choices.delete_row(0)
@@ -349,14 +358,16 @@ class CustomFieldTestCase:
         custom_field_detail = CustomFieldDetailPage(auth_page, base_url)
         custom_field_detail.navigate(custom_field["id"])
         custom_field_detail.click_delete()
+        custom_field_detail.expect_url_contains("/delete/")
         ObjectDeletePage(auth_page, base_url).confirm_delete()
         custom_field_detail.expect_flash_message(f"Deleted custom field {custom_field['label']}")
 
         form = open_device_edit_form(auth_page, base_url, device)
         form.submit()
 
-        # The detail view and the API show only custom fields that still exist, so checking for the deleted
-        # field's value there would pass whatever is stored. The flash message and heading show that the save worked.
+        # The detail view and the API show only custom fields that still exist. A check that the deleted field's
+        # value is absent there would pass whether or not the value is still stored, so the test does not make it.
+        # The flash message and the heading show that the save worked.
         detail.expect_flash_message("Modified device")
         detail.expect_heading(device["name"])
 
