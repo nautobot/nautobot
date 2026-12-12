@@ -865,12 +865,12 @@ class RackGroupTest(APIViewTestCases.APIViewTestCase, APIViewTestCases.TreeModel
         )
 
 
-# Minimal 1x1 pixel PNG used for testing rack images.
+# Minimal 1x1 pixel PNG used for testing rack and module-type images.
 _MINIMAL_PNG = (
     b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01"
     b"\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde\x00"
-    b"\x00\x00\x0cIDATx\x9cc\xf8\x0f\x00\x00\x01\x01\x00"
-    b"\x05\x18\xd8N\x00\x00\x00\x00IEND\xaeB`\x82"
+    b"\x00\x00\x0cIDATx\x9cc\xf8\xcf\xc0\x00\x00\x03\x01\x01"
+    b"\x00\xc9\xfe\x92\xef\x00\x00\x00\x00IEND\xaeB`\x82"
 )
 
 
@@ -1537,9 +1537,54 @@ class DeviceTypeTest(Mixins.SoftwareImageFileRelatedModelMixin, APIViewTestCases
                     if other_role != role:
                         self.assertNotIn(str(other_device_type.pk), result_ids)
 
+    def test_multipart_image_upload(self):
+        """DeviceTypeViewSet accepts a multipart front_image upload."""
+        self.add_permissions("dcim.change_devicetype")
+        device_type = self._get_queryset().first()
+        url = self._get_detail_url(device_type)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with override_settings(MEDIA_ROOT=temp_dir):
+                image_file = SimpleUploadedFile(
+                    name="front.png",
+                    content=_MINIMAL_PNG,
+                    content_type="image/png",
+                )
+                response = self.client.patch(
+                    url,
+                    {"front_image": image_file},
+                    format="multipart",
+                    **self.header,
+                )
+                self.assertHttpStatus(response, status.HTTP_200_OK)
+                device_type.refresh_from_db()
+                self.assertTrue(bool(device_type.front_image))
+
 
 class ModuleTypeTest(APIViewTestCases.APIViewTestCase):
     model = ModuleType
+
+    def test_multipart_image_upload(self):
+        """Regression test for issue #9655: ModuleTypeViewSet supports multipart/form-data for image uploads."""
+        self.add_permissions("dcim.change_moduletype")
+        module_type = self._get_queryset().first()
+        url = self._get_detail_url(module_type)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with override_settings(MEDIA_ROOT=temp_dir):
+                image_file = SimpleUploadedFile(
+                    name="front.png",
+                    content=_MINIMAL_PNG,
+                    content_type="image/png",
+                )
+                response = self.client.patch(
+                    url,
+                    {"front_image": image_file},
+                    format="multipart",
+                    **self.header,
+                )
+                self.assertHttpStatus(response, status.HTTP_200_OK)
+                module_type.refresh_from_db()
+                self.assertTrue(bool(module_type.front_image))
+
     bulk_update_data = {
         "part_number": "ABC123",
         "comments": "changed comment",
