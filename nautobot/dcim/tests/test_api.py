@@ -1537,6 +1537,28 @@ class DeviceTypeTest(Mixins.SoftwareImageFileRelatedModelMixin, APIViewTestCases
                     if other_role != role:
                         self.assertNotIn(str(other_device_type.pk), result_ids)
 
+    def test_multipart_image_upload(self):
+        """DeviceTypeViewSet accepts a multipart front_image upload."""
+        self.add_permissions("dcim.change_devicetype")
+        device_type = self._get_queryset().first()
+        url = self._get_detail_url(device_type)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            with override_settings(MEDIA_ROOT=temp_dir):
+                image_file = SimpleUploadedFile(
+                    name="front.png",
+                    content=_MINIMAL_PNG,
+                    content_type="image/png",
+                )
+                response = self.client.patch(
+                    url,
+                    {"front_image": image_file},
+                    format="multipart",
+                    **self.header,
+                )
+                self.assertHttpStatus(response, status.HTTP_200_OK)
+                device_type.refresh_from_db()
+                self.assertTrue(bool(device_type.front_image))
+
 
 class ModuleTypeTest(APIViewTestCases.APIViewTestCase):
     model = ModuleType

@@ -7,7 +7,7 @@ import re
 from django.conf import settings
 from rest_framework import serializers
 from rest_framework.exceptions import ParseError
-from rest_framework.parsers import BaseParser, MultiPartParser
+from rest_framework.parsers import BaseParser, DataAndFiles, MultiPartParser
 import yaml
 
 from nautobot.core.api.import_export import (
@@ -78,11 +78,38 @@ def normalize_form_data_custom_fields(data):
 
 
 class NautobotMultiPartParser(MultiPartParser):
-    """MultiPartParser that normalizes custom_fields from flat form keys."""
+    """MultiPartParser that folds flat custom field form keys into `custom_fields`.
+
+    The parent parser returns `DataAndFiles` whose `data` is a `QueryDict`.
+    A `QueryDict` can only store strings, so the folded mapping is written back
+    as a JSON object string for `CustomFieldsDataField` to decode. Callers that
+    read the form with `QueryDict.dict()`, including the Job run endpoint, still work.
+    """
 
     def parse(self, stream, media_type=None, parser_context=None):
-        data = super().parse(stream, media_type, parser_context)
-        return normalize_form_data_custom_fields(data)
+        parsed = super().parse(stream, media_type, parser_context)
+        if not isinstance(parsed, DataAndFiles):
+            return normalize_form_data_custom_fields(parsed)
+
+        data = parsed.data
+        plain = data.dict() if hasattr(data, "dict") else dict(data)
+        normalized = normalize_form_data_custom_fields(plain)
+        if not hasattr(data, "_mutable"):
+            parsed.data = normalized
+            return parsed
+
+        was_mutable = data._mutable
+        data._mutable = True
+        try:
+            for key in list(data):
+                if key not in normalized:
+                    del data[key]
+            custom_fields = normalized.get("custom_fields")
+            if isinstance(custom_fields, dict):
+                data["custom_fields"] = json.dumps(custom_fields)
+        finally:
+            data._mutable = was_mutable
+        return parsed
 
 
 # What a parser treats as "this data is malformed", reported to the caller as a ParseError with the
