@@ -191,6 +191,41 @@ class AdvancedProfileSettingsViewTest(TestCase):
         # Check if the session has the correct value
         self.assertFalse(self.client.session.get("silk_record_requests"))
 
+    def _get_profiling_request(self, silk_record_requests):
+        request = RequestFactory().get(reverse("home"))
+        SessionMiddleware(lambda request: None).process_request(request)
+        request.session["silk_record_requests"] = silk_record_requests
+        request.user = self.user
+        return request
+
+    def test_request_profiling_intercept(self):
+        """
+        Check that requests are profiled only when enabled on the session and allowed by ALLOW_REQUEST_PROFILING
+        """
+        # https://github.com/nautobot/nautobot/issues/8398
+        with override_settings(ALLOW_REQUEST_PROFILING=True):
+            self.assertTrue(settings.SILKY_INTERCEPT_FUNC(self._get_profiling_request(True)))
+            self.assertFalse(settings.SILKY_INTERCEPT_FUNC(self._get_profiling_request(False)))
+        with override_settings(ALLOW_REQUEST_PROFILING=False):
+            self.assertFalse(settings.SILKY_INTERCEPT_FUNC(self._get_profiling_request(True)))
+            self.assertFalse(settings.SILKY_INTERCEPT_FUNC(self._get_profiling_request(False)))
+
+    def test_disable_allow_request_profiling_after_user_enable(self):
+        """
+        Check that request profiling is shown as disabled once ALLOW_REQUEST_PROFILING is set to False
+        """
+        # https://github.com/nautobot/nautobot/issues/8398
+        with override_settings(ALLOW_REQUEST_PROFILING=True):
+            self.client.post(reverse("user:advanced_settings_edit"), {"request_profiling": True})
+            self.assertTrue(self.client.session["silk_record_requests"])
+            response = self.client.get(reverse("user:advanced_settings_edit"))
+            self.assertTrue(response.context["form"].initial["request_profiling"])
+
+        with override_settings(ALLOW_REQUEST_PROFILING=False):
+            response = self.client.get(reverse("user:advanced_settings_edit"))
+            self.assertHttpStatus(response, 200)
+            self.assertFalse(response.context["form"].initial["request_profiling"])
+
 
 class PreferenceTestCase(TestCase):
     def test_timezone_change(self):
