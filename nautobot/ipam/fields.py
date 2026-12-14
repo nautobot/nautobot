@@ -48,10 +48,10 @@ class VarbinaryIPField(models.BinaryField):
 
         try:
             return netaddr.IPAddress(value, version=version)
-        except netaddr.AddrFormatError:
-            raise ValidationError(f"Invalid IP address format: {value}")
+        except netaddr.AddrFormatError as e:
+            raise ValidationError(f"Invalid IP address format: {value}") from e
         except (TypeError, ValueError) as e:
-            raise ValidationError(e)
+            raise ValidationError(e) from e
 
     def from_db_value(self, value, expression, connection):
         """Converts DB (varbinary) to Python (str)."""

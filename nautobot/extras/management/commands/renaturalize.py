@@ -27,18 +27,18 @@ class Command(BaseCommand):
             for name in names:
                 try:
                     app_label, model_name = name.split(".")
-                except ValueError:
+                except ValueError as e:
                     raise CommandError(
                         f"Invalid format: {name}. Models must be specified in the form app_label.ModelName."
-                    )
+                    ) from e
                 try:
                     app_config = apps.get_app_config(app_label)
                 except LookupError as e:
-                    raise CommandError(str(e))
+                    raise CommandError(str(e)) from e
                 try:
                     model = app_config.get_model(model_name)
-                except LookupError:
-                    raise CommandError(f"Unknown model: {app_label}.{model_name}")
+                except LookupError as e:
+                    raise CommandError(f"Unknown model: {app_label}.{model_name}") from e
                 fields = [field for field in model._meta.concrete_fields if isinstance(field, NaturalOrderingField)]
                 if not fields:
                     raise CommandError(f"Invalid model: {app_label}.{model_name} does not employ natural ordering")

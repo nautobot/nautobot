@@ -6,10 +6,11 @@ import urllib.parse
 from django.conf import settings
 from django.contrib import messages
 from django.core.cache import cache
-from django.core.exceptions import FieldError, ValidationError
+from django.core.exceptions import FieldError, ImproperlyConfigured, ValidationError
 from django.db.models import ForeignKey
 from django.http import QueryDict
-from django.test.client import RequestFactory
+from django.template import Template
+from django.urls import reverse
 from django.utils.html import format_html, format_html_join
 from django.utils.safestring import mark_safe
 from django_tables2 import RequestConfig
@@ -28,7 +29,7 @@ from nautobot.core.utils.lookup import (
     get_form_for_model,
     get_view_for_model,
 )
-from nautobot.core.utils.requests import normalize_querydict
+from nautobot.core.utils.requests import mock_wsgi_request, normalize_querydict
 from nautobot.core.views.paginator import EnhancedPaginator, get_paginate_count
 from nautobot.extras.models import SavedView
 from nautobot.extras.tables import AssociatedContactsTable, DynamicGroupTable, ObjectMetadataTable
@@ -37,6 +38,7 @@ from nautobot.extras.utils import get_saved_view_or_none
 logger = logging.getLogger(__name__)
 
 METRICS_CACHE_KEY = "nautobot_app_metrics_cache"
+OVERVIEW_TEMPLATE = "components/htmx/overview.html"
 always_generated_metrics = [
     "nautobot_app_metrics_processing_ms"  # Always generate this metric to track the processing time of Nautobot App metrics, improved with caching.
 ]
@@ -167,8 +169,8 @@ def get_csv_form_fields_from_serializer_class(serializer_class):
     """From the given serializer class, build a list of field dicts suitable for rendering in the CSV import form."""
     serializer = serializer_class(context={"request": None, "depth": 0})
     fields = []
-    # Note lots of "noqa: S308" in this function. That's `suspicious-mark-safe-usage`, but in all of the below cases
-    # we control the input string and it's known to be safe, so mark_safe() is being used correctly here.
+    # Every mark_safe() call in this function receives a string that we write ourselves and know to be safe,
+    # so mark_safe() is used correctly here.
     for field_name, field in serializer.fields.items():
         if field.read_only:
             continue
@@ -368,6 +370,41 @@ def prepare_cloned_fields(instance):
     return param_string
 
 
+def get_add_another_url(request, obj=None):
+    """Return the URL of the current view, to redirect to after a "Create and Add Another" form submission.
+
+    The URL is built by reversing the name of the URL pattern that the request resolved to, rather than copied from
+    the request, so that the URL can only point to one of this server's own views. For that reason, the view must be
+    served from a named URL pattern. The request's query string is kept, so that the parameters that the form was
+    opened with, such as a parent object to add components to or a `return_url`, also applies to the next object.
+
+    Args:
+        request (HttpRequest): The form submission.
+        obj (Model): The object just created. If it has `clone_fields`, their values replace any values for those
+            fields in the query string, to pre-populate the next form. If a field is empty on `obj`, it is omitted
+            entirely from the resulting query string, since an empty query parameter would have no effect.
+
+    Returns:
+        (str): The URL path and query string.
+
+    Raises:
+        NoReverseMatch: if the view is served from a URL pattern that has no name.
+    """
+    match = request.resolver_match
+    url = reverse(match.view_name, args=match.args, kwargs=match.kwargs)
+    params = request.GET.copy()
+    if obj is not None and hasattr(obj, "clone_fields"):
+        # `prepare_cloned_fields` omits empty values, so first remove from the query string every key that it can set.
+        for key in [*obj.clone_fields, *(["tags"] if is_taggable(obj) else [])]:
+            params.pop(key, None)
+        cloned = QueryDict(prepare_cloned_fields(obj))
+        for key in cloned:
+            params.setlist(key, cloned.getlist(key))
+    if params:
+        url = f"{url}?{params.urlencode()}"
+    return url
+
+
 def view_changes_not_saved(request, view, current_saved_view):
     """
     Compare request.GET's query dict with the configuration stored on the current saved view
@@ -399,6 +436,84 @@ def view_changes_not_saved(request, view, current_saved_view):
             if set(value) != set(request.GET.getlist(key)):
                 return True
     return False
+
+
+def get_overview(object_detail_content, overview_fields=None, overview_html=None, overview_template_name=None):
+    """Determine what an object's overview should display, if anything.
+
+    HTML and field data are resolved lazily by the `resolve_overview` template tag, so that they are given the
+    context Django builds at render time rather than one assembled here.
+    """
+    declared = [kwarg for kwarg in (overview_fields, overview_html, overview_template_name) if kwarg is not None]
+    if len(declared) > 1:
+        raise ImproperlyConfigured(
+            "Only one of overview_fields, overview_html, or overview_template_name can be given at a time"
+        )
+
+    if overview_template_name is not None:
+        return {"template": OVERVIEW_TEMPLATE, "overview_template_name": overview_template_name}
+
+    if overview_html is not None:
+
+        def render_overview_html(context):
+            return Template(overview_html).render(context)
+
+        render_overview_html.do_not_call_in_templates = True
+
+        return {"template": OVERVIEW_TEMPLATE, "overview_html": render_overview_html}
+
+    def resolve_overview(context):
+        from nautobot.core.ui.object_detail import get_overview_panel, ObjectFieldsPanel  # Avoid circular import
+
+        if overview_fields is not None:
+            # This panel is never displayed. It acts only as the field data and rendering engine, so that
+            # explicitly declared fields render identically to the panel resolved below.
+            panel = ObjectFieldsPanel(
+                weight=100,
+                fields=list(overview_fields),
+                key_transforms={
+                    field: spec["key_transform"]
+                    for field, spec in overview_fields.items()
+                    if (spec or {}).get("key_transform")
+                },
+                value_transforms={
+                    field: spec["value_transforms"]
+                    for field, spec in overview_fields.items()
+                    if (spec or {}).get("value_transforms")
+                },
+            )
+        else:
+            panel = get_overview_panel(object_detail_content, context)
+
+        if panel is None:
+            return None
+
+        overview = []
+        for key, value in panel.get_data(context).items():
+            if value_display := panel.render_value(key, value, context):
+                overview.append((panel.render_key(key, value, context), value_display))
+
+        return overview
+
+    resolve_overview.do_not_call_in_templates = True
+
+    return {"template": OVERVIEW_TEMPLATE, "overview": resolve_overview}
+
+
+def has_overview(model):
+    """Determine whether the given model's view can produce an overview, without resolving one."""
+    from nautobot.core.ui.object_detail import get_overview_panel  # Avoid circular import
+    from nautobot.core.views.mixins import ObjectOverviewViewMixin  # Avoid circular import
+
+    view = get_view_for_model(model)
+    if view is None or not issubclass(view, ObjectOverviewViewMixin):
+        return False
+
+    for overview_attribute in (view.overview_template_name, view.overview_html, view.overview_fields):
+        if overview_attribute is not None:
+            return bool(overview_attribute)
+
+    return get_overview_panel(getattr(view, "object_detail_content", None)) is not None
 
 
 def common_detail_view_context(request, instance):
@@ -446,32 +561,47 @@ def common_detail_view_context(request, instance):
     return context
 
 
+def get_all_saved_views_for_user(user):
+    """
+    Get the SavedViews across all list views that the user is permitted to see.
+
+    Users with the `extras.view_savedview` permission can see all SavedViews; other users can see
+    only shared SavedViews and SavedViews they own.
+
+    Args:
+        user (User): The user to retrieve SavedViews for; may be an `AnonymousUser`.
+
+    Returns:
+        (QuerySet[SavedView]): The permitted SavedViews, ordered by name, deferred to `pk`, `name` and `view`.
+    """
+    # We are not using .restrict(request.user, "view") here
+    # User should be able to see any saved view that he has the list view access to.
+    saved_views = SavedView.objects.order_by("name").only("pk", "name", "view")
+    if user.has_perms(["extras.view_savedview"]):
+        return saved_views
+
+    shared_saved_views = saved_views.filter(is_shared=True)
+    if user.is_authenticated:
+        return shared_saved_views | saved_views.filter(owner=user)
+
+    return shared_saved_views
+
+
 def get_saved_views_for_user(user, list_url):
     """
     Get the SavedViews for the given list view that the user is permitted to see.
 
-    Users with the `extras.view_savedview` permission can see all SavedViews for the list view;
-    other users can see only shared SavedViews and SavedViews they own.
+    Users with the `extras.view_savedview` permission can see all SavedViews for the list view.
+    Other users can see only shared SavedViews and SavedViews they own.
 
     Args:
         user (User): The user to retrieve SavedViews for; may be an `AnonymousUser`.
         list_url (str): The list view name, for example `"dcim:device_list"`.
 
     Returns:
-        (QuerySet[SavedView]): The permitted SavedViews, ordered by name.
+        (QuerySet[SavedView]): The permitted SavedViews, ordered by name, deferred to `pk` and `name`.
     """
-    # We are not using .restrict(request.user, "view") here
-    # User should be able to see any saved view that he has the list view access to.
-    saved_views = SavedView.objects.filter(view=list_url).order_by("name").only("pk", "name")
-    if user.has_perms(["extras.view_savedview"]):
-        return saved_views
-
-    shared_saved_views = saved_views.filter(is_shared=True)
-    if user.is_authenticated:
-        user_owned_saved_views = SavedView.objects.filter(view=list_url, owner=user).order_by("name").only("pk", "name")
-        return shared_saved_views | user_owned_saved_views
-
-    return shared_saved_views
+    return get_all_saved_views_for_user(user).filter(view=list_url).only("pk", "name")
 
 
 def is_metrics_experimental_caching_enabled():
@@ -648,9 +778,8 @@ def get_bulk_queryset_from_view(
     for key, values in (filter_query_params or {}).items():
         values = values if isinstance(values, (list, tuple)) else [values]
         get_params.setlist(key, [str(value) for value in values])
-    synthetic_request = RequestFactory().get("/")
+    synthetic_request = mock_wsgi_request(user=user)
     synthetic_request.GET = get_params
-    synthetic_request.user = user
 
     def scoped_queryset(scoping_view_class):
         """Instantiate the given view and return its alter_queryset() result using the synthetic request."""
@@ -751,3 +880,70 @@ def get_bulk_queryset_from_view(
     # This should be unreachable code.
     log.debug("No valid operation found to generate bulk queryset.")
     raise RuntimeError("No valid operation found to generate bulk queryset.")
+
+
+def _is_exportable_path(serializer_class, path, *, user, logger=None):  # pylint: disable=redefined-outer-name
+    """Whether an export can actually emit this field path, for this user.
+
+    The same check an explicit selection gets, applied per path so that one unusable column is dropped
+    rather than taking a whole derived selection down with it.
+    """
+    from nautobot.core.api.import_export import validate_field_paths
+
+    try:
+        validate_field_paths(serializer_class, [path], user=user)
+    except ValueError as exc:
+        if logger is not None:
+            logger.debug("Cannot export `%s`: %s", path, exc)
+        return False
+    return True
+
+
+def get_list_view_export_paths(model, *, user, saved_view=None, table_changes_pending=False, logger=None):  # pylint: disable=redefined-outer-name
+    """The columns a model's list view is displaying, as export field paths.
+
+    The table is built the way the list view builds it -- from the saved view in use, else the user's own
+    stored table configuration, else the table's default columns -- so this is the same set of columns, in
+    the same order, that the user is looking at.
+
+    Not every column is exportable: row selection and action buttons are not data at all, and a computed
+    field or related-object count is a displayed value with no serializer field behind it. Those are
+    reported rather than silently dropped, since what was asked for is the view.
+
+    Used by the export field picker's "match the list view" button; the export itself takes an explicit
+    field selection, so this is resolved while someone is looking at it rather than at run time.
+
+    Args:
+        model: The model whose list view is in question.
+        user: The user whose table configuration and permissions apply.
+        saved_view (SavedView, optional): The saved view the list view is displaying, if any.
+        table_changes_pending (bool): Whether the list view has unsaved table configuration changes.
+        logger (Logger, optional): Where to record, at debug level, each path that cannot be exported.
+
+    Returns:
+        tuple: `(paths, omitted)` -- the exportable field paths in the order the view shows them, and the
+            names of the columns with no exportable equivalent. `paths` is None if the model has no table
+            class at all, and empty if none of its columns can be exported.
+    """
+    from nautobot.core.api.utils import get_serializer_for_model
+    from nautobot.core.utils.lookup import get_table_for_model
+
+    table_class = get_table_for_model(model)
+    if table_class is None:
+        return None, []
+
+    table = table_class(
+        model.objects.none(),
+        user=user,
+        saved_view=saved_view,
+        table_changes_pending=table_changes_pending,
+    )
+    serializer_class = get_serializer_for_model(model)
+    paths, omitted = [], []
+    for column, path in table.serializer_paths_by_visible_column(serializer_class).items():
+        if path is None or not _is_exportable_path(serializer_class, path, user=user, logger=logger):
+            omitted.append(column)
+        elif path not in paths:
+            # Two columns can map to the same field; a selection names each field once.
+            paths.append(path)
+    return paths, omitted

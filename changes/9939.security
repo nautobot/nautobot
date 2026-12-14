@@ -1,0 +1,1 @@
+Fixed the Text File secrets provider allowing a templated `path` to resolve outside its intended directory when an object attribute used in the template contained `..`.

@@ -40,7 +40,7 @@ class TenantColumn(tables.TemplateColumn):
     """
 
     def __init__(self, *args, **kwargs):
-        super().__init__(template_code=self.template_code, *args, **kwargs)
+        super().__init__(*args, template_code=self.template_code, **kwargs)
 
     def value(self, **kwargs):
         return str(kwargs["value"]) if kwargs["value"] else None

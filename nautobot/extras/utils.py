@@ -13,6 +13,7 @@ from typing import Optional, TYPE_CHECKING, Union
 
 from django.apps import apps
 from django.conf import settings
+from django.contrib.auth.models import Group
 from django.contrib.contenttypes.models import ContentType
 from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
@@ -48,6 +49,7 @@ from nautobot.extras.constants import (
     EXTRAS_FEATURES,
     JOB_MAX_NAME_LENGTH,
     JOB_OVERRIDABLE_FIELDS,
+    KUBERNETES_JSON_HEADERS,
 )
 from nautobot.extras.exceptions import KubernetesJobManifestError
 from nautobot.extras.registry import registry
@@ -56,6 +58,49 @@ if TYPE_CHECKING:
     from nautobot.extras.models import JobQueue
 
 logger = logging.getLogger(__name__)
+
+
+def resolve_object_urls(references):
+    """
+    Map each `(content_type_id, object_id)` tuple in `references` to that object's URL, for those that resolve at all.
+
+    Used to efficiently support tables of archived log models, such as `ArchivedObjectChange` which has a
+    `content_type_id` and `object_id` instead of the true GenericForeignKey that's present on `ObjectChange`.
+
+    Performs one query per distinct content type provided, which is more efficient than the naive table column
+    implementation which would perform one query per row.
+
+    If the given reference tuple doesn't resolve (missing content-type, no object with the given ID, or no detail URL
+    for the given model), the reference is omitted entirely from the returned result. This is a common scenario.
+
+    Args:
+        references (iterable): `(content_type_id, object_id)` pairs.
+
+    Returns:
+        (dict): Maps each tuple that has a URL to that URL.
+    """
+    by_content_type = collections.defaultdict(set)
+    for content_type_id, object_id in references:
+        if content_type_id is not None and object_id is not None:
+            by_content_type[content_type_id].add(object_id)
+
+    urls = {}
+    for content_type_id, object_ids in by_content_type.items():
+        try:
+            model = ContentType.objects.get_for_id(content_type_id).model_class()
+        except ContentType.DoesNotExist:
+            continue
+        if model is None:
+            continue
+        # Use _base_manager instead of objects, so as to bypass default managers like StaticGroupAssociation.objects,
+        # which apply default filters that would not be desired here.
+        for obj in model._base_manager.filter(pk__in=object_ids):
+            with contextlib.suppress(AttributeError):
+                url = obj.get_absolute_url()
+                if url:
+                    urls[(content_type_id, obj.pk)] = url
+
+    return urls
 
 
 def get_base_template(base_template: Optional[str], model: type[Model]) -> str:
@@ -298,6 +343,14 @@ class FeatureQuery:
         """
         return registry["model_features"][self.feature].items()
 
+    def includes(self, model):
+        """
+        Return whether the given model class or instance supports this feature.
+        """
+        populate_model_features_registry()
+        app_label, model_name = model._meta.label_lower.split(".")
+        return model_name in registry["model_features"].get(self.feature, {}).get(app_label, [])
+
     def get_choices(self):
         """
         Given an extras feature, return a list of 2-tuple of `(model_label, pk)`
@@ -442,6 +495,18 @@ def populate_model_features_registry(refresh=False):
         {
             "feature_name": "custom_fields",
             "field_names": ["_custom_field_data"],
+            # Models with `_custom_field_data` can opt out via `is_custom_field_model = False`.
+            "additional_constraints": {"is_custom_field_model": True},
+        },
+        {
+            "feature_name": "export",
+            "field_names": [],
+            "additional_constraints": {"is_exportable_model": True},
+        },
+        {
+            "feature_name": "import",
+            "field_names": [],
+            "additional_constraints": {"is_importable_model": True},
         },
         {
             "feature_name": "metadata",
@@ -481,6 +546,13 @@ def populate_model_features_registry(refresh=False):
         )
         feature_name = lookup_conf["feature_name"]
         registry["model_features"][feature_name] = registry_items
+
+    # Add the plain Django models that the import/export Jobs also support, in addition to Nautobot's own models.
+    # ContentTypes are created and removed by Django as models are installed, so they may be exported but not imported.
+    for model_class, feature_names in ((Group, ("export", "import")), (ContentType, ("export",))):
+        app_label, model_name = model_class._meta.label_lower.split(".")
+        for feature_name in feature_names:
+            registry["model_features"][feature_name].setdefault(app_label, []).append(model_name)
 
     if not registry.get("populate_model_features_registry_called", False):
         registry["populate_model_features_registry_called"] = True
@@ -885,7 +957,9 @@ def run_kubernetes_job_and_return_job_result(job_result, job_kwargs):
         with build_kubernetes_api_client() as api_client:
             api_instance = kubernetes.client.BatchV1Api(api_client)
             job_result.log(f"Creating job pod {pod_name} in namespace {pod_namespace}")
-            api_instance.create_namespaced_job(body=pod_manifest, namespace=pod_namespace)
+            api_instance.create_namespaced_job(
+                body=pod_manifest, namespace=pod_namespace, _headers=dict(KUBERNETES_JSON_HEADERS)
+            )
 
     transaction.on_commit(create_kubernetes_job)
     return job_result

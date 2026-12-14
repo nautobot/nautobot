@@ -71,7 +71,7 @@ class InstalledAppsTable(tables.Table):
                 # User can't show/hide the "actions" column
                 actions = self.base_columns.pop("actions", None)
 
-                for name, column in self.base_columns.items():
+                for name in self.base_columns.keys():
                     if name in user_columns:
                         self.columns.show(name)
                     else:

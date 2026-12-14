@@ -37,7 +37,7 @@ from nautobot.core.middleware import GraphQLOpenTelemetryMiddleware
 from nautobot.dcim.models import Location
 
 try:
-    import MySQLdb  # noqa: F401  # mysqlclient C-extension; only present on the MySQL CI job
+    import MySQLdb  # ruff: ignore[unused-import]  # mysqlclient C-extension; only present on the MySQL CI job
     from opentelemetry.instrumentation.mysqlclient import MySQLClientInstrumentor
 
     _MYSQLCLIENT_AVAILABLE = True

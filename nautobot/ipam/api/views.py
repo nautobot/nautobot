@@ -138,9 +138,9 @@ class PrefixViewSet(NautobotModelViewSet):
         response, result = None, None
         try:
             result = netaddr.IPAddress(request.query_params.get(name, default))
-        except (netaddr.core.AddrFormatError, ValueError, TypeError) as e:
+        except (netaddr.core.AddrFormatError, ValueError, TypeError):
             response = Response(
-                {"detail": (f"Incorrectly formatted address in parameter {name}: {e}")},
+                {"detail": (f"Incorrectly formatted address in parameter {name}")},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         return response, result
@@ -419,7 +419,7 @@ class IPAddressToInterfaceViewSet(NautobotModelViewSet):
 # IP address ranges
 #
 class IPAddressRangeViewSet(NautobotModelViewSet):
-    queryset = IPAddressRange.objects.all()
+    queryset = IPAddressRange.objects.select_related("parent__namespace")
     serializer_class = serializers.IPAddressRangeSerializer
     filterset_class = filters.IPAddressRangeFilterSet
 

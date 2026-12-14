@@ -63,8 +63,8 @@ class ValidRegexValidator(RegexValidator):
     def __call__(self, value):
         try:
             return re.compile(value)
-        except (re.error, TypeError):
-            raise ValidationError(self.message, code=self.code, params={"value": value})
+        except (re.error, TypeError) as err:
+            raise ValidationError(self.message, code=self.code, params={"value": value}) from err
 
 
 class TimeLimitedRegexValidator(RegexValidator):

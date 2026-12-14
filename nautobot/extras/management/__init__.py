@@ -278,10 +278,10 @@ def _create_custom_role_or_status_instances(
     try:
         MetadataModel = apps.get_model(f"extras.{metadatamodel}")
         ContentType = apps.get_model("contenttypes.ContentType")
-    except LookupError:
+    except LookupError as err:
         raise LookupError(
             f"Could not find extras.{metadatamodel} and/or contenttypes.ContentType. Please make sure the correct migration dependencies are set before using this method"
-        )
+        ) from err
 
     added_total = 0
     linked_total = 0
@@ -375,10 +375,10 @@ def _clear_custom_role_or_status_instances(
     try:
         MetadataModel = apps.get_model(f"extras.{metadatamodel}")
         ContentType = apps.get_model("contenttypes.ContentType")
-    except LookupError:
+    except LookupError as err:
         raise LookupError(
             f"Could not find extras.{metadatamodel} and/or contenttypes.ContentType. Please make sure the correct migration dependencies are set before using this method"
-        )
+        ) from err
 
     deleted_total = 0
     unlinked_total = 0
@@ -415,7 +415,7 @@ def _clear_custom_role_or_status_instances(
             except Exception as err:
                 raise SystemExit(
                     f"Unexpected error while running data migration to remove {metadatamodel} {name} for {model_path}: {err}"
-                )
+                ) from err
 
     if verbosity >= 2:
         print(f"    Deleted {deleted_total}, unlinked {unlinked_total} {metadatamodel} records")

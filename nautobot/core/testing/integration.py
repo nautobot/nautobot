@@ -15,13 +15,6 @@ from splinter.browser import Browser
 from splinter.exceptions import ElementDoesNotExist
 
 from nautobot.core import testing
-from nautobot.core.testing.axe import (
-    AXE_DEFAULT_IMPACTS,
-    AXE_DEFAULT_TAGS,
-    AXE_DISABLED_RULES,
-    AXE_EXCLUDE_SELECTORS,
-    get_axe_core_source,
-)
 
 # URL used to connect to the Selenium host
 SELENIUM_URL = os.getenv("NAUTOBOT_SELENIUM_URL", "http://localhost:4444/wd/hub")
@@ -106,9 +99,9 @@ class ObjectsListMixin:
         """
         self.click_button("#add-button")
 
-    def click_table_link(self, row=1, column=2):
-        """By default, tries to click column next to checkbox to go to the details page."""
-        self.browser.find_by_xpath(f'//*[@id="object_list_form"]//tbody/tr[{row}]/td[{column}]/a').click()
+    def click_table_link(self, row=1, column=1):
+        """By default, tries to click first linked column to go to the details page."""
+        self.browser.find_by_xpath(f'//*[@id="object_list_form"]//tbody/tr[{row}]/td[a][{column}]/a').click()
 
     @property
     def objects_list_visible_items(self):
@@ -318,7 +311,7 @@ class SeleniumTestCase(StaticLiveServerTestCase, testing.NautobotTestCaseMixin):
     so there is no need to run `collectstatic` prior to running tests.
     """
 
-    host = "0.0.0.0"  # noqa: S104  # hardcoded-bind-all-interfaces -- false positive
+    host = "0.0.0.0"  # ruff: ignore[hardcoded-bind-all-interfaces]  # false positive
     selenium_host = SELENIUM_HOST  # Docker: `nautobot`; else `host.docker.internal`
     logged_in = False
 
@@ -336,7 +329,7 @@ class SeleniumTestCase(StaticLiveServerTestCase, testing.NautobotTestCaseMixin):
     def setUp(self):
         super().setUpNautobot(populate_status=True)
 
-        self.password = "testpassword"  # noqa: S105  # hardcoded-password-string
+        self.password = "testpassword"  # ruff: ignore[hardcoded-password-string]
         self.user.set_password(self.password)
         self.user.save()
 
@@ -411,7 +404,15 @@ class SeleniumTestCase(StaticLiveServerTestCase, testing.NautobotTestCaseMixin):
         add_button.click()
 
         # Wait for body element to appear
-        self.assertTrue(self.browser.is_element_present_by_css(".alert-success", wait_time=5), "Page failed to load")
+        self.assertTrue(self.browser.is_element_present_by_css(".nb-toast-success", wait_time=5), "Page failed to load")
+
+    def dismiss_toasts(self):
+        """
+        Helper function to dismiss all currently displayed toasts.
+        """
+        for close_button in self.browser.find_by_css("#toast-messages .toast.show .btn-close"):
+            close_button.click()
+        self.browser.is_element_not_present_by_css("#toast-messages .toast.show", wait_time=5)
 
     def _fill_select2_field(self, field_name, value, search_box_class=None):
         """
@@ -489,71 +490,6 @@ class SeleniumTestCase(StaticLiveServerTestCase, testing.NautobotTestCaseMixin):
         self.user.save()
         self.login(self.user.username, self.password)
         self.logged_in = True
-
-    def assertNoAccessibilityViolations(
-        self,
-        impacts=AXE_DEFAULT_IMPACTS,
-        tags=AXE_DEFAULT_TAGS,
-        context=None,
-        exclude=AXE_EXCLUDE_SELECTORS,
-        disabled_rules=AXE_DISABLED_RULES,
-    ):
-        """
-        Assert that the page currently loaded in the browser has no axe-core violations.
-
-        `context` limits the scan to a CSS selector, `exclude` drops selectors from it, and `disabled_rules` names rules
-        not to run at all -- pass `()` to scan with everything the tags select. Errors if axe-core cannot be loaded.
-        Failures name the rule, impact, help text and the first five offending selectors per rule.
-
-        Only violations are reported. axe's `incomplete` bucket -- checks it could not decide -- needs a human, so read
-        it separately (see "Scanning by hand" in `docs/development/core/ui-best-practices.md`). Do not assume an entry
-        there is a checker limitation: contrast is indeterminate for any part of an element falling outside the ancestor
-        that paints its background, so a label overflowing its container reports as undecidable when it is really a
-        layout bug.
-        """
-        self.browser.execute_script(get_axe_core_source())
-
-        # `axe.run` returns a promise, so this needs `execute_async_script`: the driver appends a resolve callback as the
-        # final argument.
-        results = self.browser.driver.execute_async_script(
-            """
-            const [context, exclude, tags, disabledRules, done] = [
-                arguments[0], arguments[1], arguments[2], arguments[3], arguments[arguments.length - 1],
-            ];
-            /* `include`/`exclude` take arrays of selector arrays, so pass bare `document` rather than including it. */
-            const axeContext = {};
-            if (context) { axeContext.include = [[context]]; }
-            if (exclude && exclude.length) { axeContext.exclude = exclude.map((selector) => [selector]); }
-            const axeOptions = { runOnly: { type: 'tag', values: tags } };
-            if (disabledRules.length) {
-                axeOptions.rules = Object.fromEntries(disabledRules.map((rule) => [rule, { enabled: false }]));
-            }
-            axe.run(Object.keys(axeContext).length ? axeContext : document, axeOptions)
-                .then((results) => done({ violations: results.violations }))
-                .catch((error) => done({ error: String(error) }));
-            """,
-            context,
-            list(exclude or ()),
-            list(tags),
-            list(disabled_rules or ()),
-        )
-
-        if results.get("error"):
-            self.fail(f"axe-core failed to run: {results['error']}")
-
-        violations = [violation for violation in results.get("violations", []) if violation.get("impact") in impacts]
-        if not violations:
-            return
-
-        lines = []
-        for violation in violations:
-            lines.append(f"  [{violation['impact']}] {violation['id']}: {violation['help']}")
-            lines.append(f"    {violation['helpUrl']}")
-            for node in violation.get("nodes", [])[:5]:  # The first few offenders are enough to act on.
-                target = ", ".join(node.get("target", []))
-                lines.append(f"    at {target}")
-        details = "\n".join(lines)
-        self.fail(f"{len(violations)} accessibility violation(s) at impact {impacts} on {self.browser.url}:\n{details}")
 
     def scroll_element_into_view(self, element=None, css=None, xpath=None, block="start"):
         """

@@ -230,18 +230,22 @@ class ComputedField(
         try:
             validate_jinja2(self.template)
         except TemplateSyntaxError as exc:
-            raise ValidationError({"template": f"Template syntax error on line {exc.lineno}: {exc.message}"})
+            raise ValidationError({"template": f"Template syntax error on line {exc.lineno}: {exc.message}"}) from exc
         except TemplateError as exc:
-            raise ValidationError({"template": f"Template error: {exc}"})
+            raise ValidationError({"template": f"Template error: {exc}"}) from exc
         except Exception as exc:
             # System-level exceptions (very rare) - memory, recursion, encoding issues
-            raise ValidationError(f"Template validation failed: {exc}")
+            raise ValidationError(f"Template validation failed: {exc}") from exc
 
 
 class CustomFieldModel(models.Model):
     """
     Abstract class for any model which may have custom fields associated with it.
     """
+
+    # Whether custom fields may be defined on this model. A subclass sets this False to opt out of the
+    # `custom_fields` model feature while keeping the `_custom_field_data` column.
+    is_custom_field_model = True
 
     _custom_field_data = models.JSONField(encoder=DjangoJSONEncoder, blank=True, default=dict)
 
@@ -357,7 +361,7 @@ class CustomFieldModel(models.Model):
                     value,
                 )
             except ValidationError as e:
-                raise ValidationError(f"Invalid value for custom field '{field_key}': {e.message}")
+                raise ValidationError(f"Invalid value for custom field '{field_key}': {e.message}") from e
 
         # Check for missing values, erroring on required ones and populating non-required ones automatically
         for cf in custom_fields.values():
@@ -733,7 +737,7 @@ class CustomField(
         Returns:
             list[str]: List of choice values, ordered by weight.
         """
-        if self.type not in [CustomFieldTypeChoices.TYPE_SELECT, CustomFieldTypeChoices.TYPE_MULTISELECT]:
+        if self.type not in CustomFieldTypeChoices.SELECTION_TYPES:
             return []
         cache_key = construct_cache_key(self, method_name="choices", branch_aware=True)
         choices = cache.get(cache_key)
@@ -801,7 +805,7 @@ class CustomField(
             try:
                 self.default = self.validate(self.default)
             except ValidationError as err:
-                raise ValidationError({"default": f'Invalid default value "{self.default}": {err.message}'})
+                raise ValidationError({"default": f'Invalid default value "{self.default}": {err.message}'}) from err
 
         # Minimum/maximum values can be set only for fields that support them
         if self.validation_minimum is not None and self.type not in CustomFieldTypeChoices.MIN_MAX_TYPES:
@@ -816,10 +820,7 @@ class CustomField(
             )
 
         # Choices can be set only on selection fields
-        if self.custom_field_choices.exists() and self.type not in (
-            CustomFieldTypeChoices.TYPE_SELECT,
-            CustomFieldTypeChoices.TYPE_MULTISELECT,
-        ):
+        if self.custom_field_choices.exists() and self.type not in CustomFieldTypeChoices.SELECTION_TYPES:
             raise ValidationError("Choices may be set only for custom selection fields.")
 
         # A selection field's default (if any) must be present in its available choices
@@ -871,7 +872,7 @@ class CustomField(
         # Boolean
         elif self.type == CustomFieldTypeChoices.TYPE_BOOLEAN:
             choices = (
-                (None, "---------"),
+                (None, "—"),
                 (True, "True"),
                 (False, "False"),
             )
@@ -898,11 +899,7 @@ class CustomField(
             )
 
         # Text-like fields
-        elif self.type in (
-            CustomFieldTypeChoices.TYPE_URL,
-            CustomFieldTypeChoices.TYPE_TEXT,
-            CustomFieldTypeChoices.TYPE_MARKDOWN,
-        ):
+        elif self.type in CustomFieldTypeChoices.TEXT_LIKE_TYPES:
             if self.type == CustomFieldTypeChoices.TYPE_URL:
                 field = LaxURLField(
                     required=required,
@@ -991,11 +988,7 @@ class CustomField(
         """
         if value not in [None, "", []]:
             # Validate text field
-            if self.type in (
-                CustomFieldTypeChoices.TYPE_TEXT,
-                CustomFieldTypeChoices.TYPE_URL,
-                CustomFieldTypeChoices.TYPE_MARKDOWN,
-            ):
+            if self.type in CustomFieldTypeChoices.TEXT_LIKE_TYPES:
                 if not isinstance(value, str):
                     raise ValidationError("Value must be a string")
                 if self.validation_minimum is not None and len(value) < self.validation_minimum:
@@ -1020,8 +1013,8 @@ class CustomField(
             elif self.type == CustomFieldTypeChoices.TYPE_INTEGER:
                 try:
                     value = int(value)
-                except ValueError:
-                    raise ValidationError("Value must be an integer.")
+                except ValueError as err:
+                    raise ValidationError("Value must be an integer.") from err
                 if self.validation_minimum is not None and value < self.validation_minimum:
                     raise ValidationError(f"Value must be at least {self.validation_minimum}")
                 if self.validation_maximum is not None and value > self.validation_maximum:
@@ -1039,16 +1032,16 @@ class CustomField(
                 if not isinstance(value, date):
                     try:
                         datetime.strptime(value, "%Y-%m-%d")
-                    except ValueError:
-                        raise ValidationError("Date values must be in the format YYYY-MM-DD.")
+                    except ValueError as err:
+                        raise ValidationError("Date values must be in the format YYYY-MM-DD.") from err
 
             # Validate datetime
             elif self.type == CustomFieldTypeChoices.TYPE_DATETIME:
                 if not isinstance(value, datetime):
                     try:
                         value = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
-                    except ValueError:
-                        raise ValidationError("DateTime values must be in ISO 8601 format.")
+                    except ValueError as err:
+                        raise ValidationError("DateTime values must be in ISO 8601 format.") from err
                 if value.tzinfo:
                     value = value.astimezone(datetime_timezone.utc)
                 else:
@@ -1180,9 +1173,7 @@ class CustomFieldChoice(BaseModel, ChangeLoggedModel):
         to="extras.CustomField",
         on_delete=models.CASCADE,
         related_name="custom_field_choices",
-        limit_choices_to=models.Q(
-            type__in=[CustomFieldTypeChoices.TYPE_SELECT, CustomFieldTypeChoices.TYPE_MULTISELECT]
-        ),
+        limit_choices_to=models.Q(type__in=list(CustomFieldTypeChoices.SELECTION_TYPES)),
     )
     value = models.CharField(max_length=CHARFIELD_MAX_LENGTH)
     weight = models.PositiveSmallIntegerField(default=100, help_text="Higher weights appear later in the list")
@@ -1198,7 +1189,7 @@ class CustomFieldChoice(BaseModel, ChangeLoggedModel):
         return self.value
 
     def clean(self):
-        if self.custom_field.type not in (CustomFieldTypeChoices.TYPE_SELECT, CustomFieldTypeChoices.TYPE_MULTISELECT):
+        if self.custom_field.type not in CustomFieldTypeChoices.SELECTION_TYPES:
             raise ValidationError("Custom field choices can only be assigned to selection fields.")
 
         if self.custom_field.validation_minimum is not None and len(self.value) < self.custom_field.validation_minimum:

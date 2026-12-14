@@ -1690,7 +1690,7 @@ class CablePath(BaseModel):
         while (len(path) + 1) % 3:
             path.append(None)
         path.append(self.destination)
-        return list(zip(*[iter(path)] * 3))
+        return list(zip(*[iter(path)] * 3, strict=True))
 
     def get_total_length(self):
         """

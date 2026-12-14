@@ -59,6 +59,21 @@ class BannerClassChoices(ChoiceSet):
 
 
 #
+# Condition
+#
+
+
+class ConditionTypeChoices(ChoiceSet):
+    TYPE_PRESET = "preset"
+    TYPE_EXPRESSION = "expression"
+
+    CHOICES = (
+        (TYPE_PRESET, "Preset"),
+        (TYPE_EXPRESSION, "Expression"),
+    )
+
+
+#
 # Contact Association
 #
 
@@ -154,6 +169,19 @@ class CustomFieldTypeChoices(ChoiceSet):
         TYPE_MULTISELECT,
         TYPE_JSON,
         TYPE_MARKDOWN,
+    )
+
+    # Types whose values are free text
+    TEXT_LIKE_TYPES = (
+        TYPE_TEXT,
+        TYPE_URL,
+        TYPE_MARKDOWN,
+    )
+
+    # Types whose values come from CustomFieldChoice
+    SELECTION_TYPES = (
+        TYPE_SELECT,
+        TYPE_MULTISELECT,
     )
 
 
@@ -296,7 +324,7 @@ class JobResultStatusChoices(ChoiceSet):
     STATUS_STARTED = states.STARTED
     STATUS_SUCCESS = states.SUCCESS
 
-    CHOICES = sorted(zip(states.ALL_STATES, states.ALL_STATES))
+    CHOICES = sorted(zip(states.ALL_STATES, states.ALL_STATES, strict=True))
 
     #: Set of all possible states.
     ALL_STATES = states.ALL_STATES
@@ -480,6 +508,13 @@ class ObjectChangeActionChoices(ChoiceSet):
         ACTION_DELETE: "danger",
     }
 
+    # Name of the boolean field on Webhook/JobHook that opts a hook in to each action.
+    HOOK_FLAGS = {
+        ACTION_CREATE: "type_create",
+        ACTION_UPDATE: "type_update",
+        ACTION_DELETE: "type_delete",
+    }
+
 
 class ObjectChangeEventContextChoices(ChoiceSet):
     CONTEXT_WEB = "web"
@@ -583,11 +618,11 @@ class SecretsGroupSecretTypeChoices(ChoiceSet):
     TYPE_AUTHPROTOCOL = "authentication-protocol"
     TYPE_KEY = "key"
     TYPE_NOTES = "notes"
-    TYPE_PASSWORD = "password"  # noqa: S105  # hardcoded-password-string -- false positive
+    TYPE_PASSWORD = "password"  # ruff: ignore[hardcoded-password-string]  # false positive
     TYPE_PRIVALGORITHM = "private-algorithm"
     TYPE_PRIVKEY = "private-key"
-    TYPE_SECRET = "secret"  # noqa: S105  # hardcoded-password-string -- false positive
-    TYPE_TOKEN = "token"  # noqa: S105  # hardcoded-password-string -- false positive
+    TYPE_SECRET = "secret"  # ruff: ignore[hardcoded-password-string]  # false positive
+    TYPE_TOKEN = "token"  # ruff: ignore[hardcoded-password-string]  # false positive
     TYPE_URL = "url"
     TYPE_USERNAME = "username"
 
