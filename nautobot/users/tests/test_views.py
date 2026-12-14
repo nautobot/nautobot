@@ -135,6 +135,19 @@ class PasswordUITest(TestCase):
                 self.assertIn("Remotely authenticated user credentials cannot be changed within Nautobot.", content)
 
 
+class TokenEditViewTest(TestCase):
+    def test_create_token_add_another(self):
+        """With `_addanother`, creating a token redirects back to the token form, keeping its query string."""
+        url = reverse("user:token_add")
+        response = self.client.post(
+            f"{url}?return_url=/foo/",
+            data={"description": "Add another token", "_addanother": ""},
+        )
+        self.assertHttpStatus(response, 302)
+        self.assertEqual(response.url, f"{url}?return_url=%2Ffoo%2F")
+        self.assertTrue(self.user.tokens.filter(description="Add another token").exists())
+
+
 class AdvancedProfileSettingsViewTest(TestCase):
     """
     Tests for the user's advanced settings profile edit view

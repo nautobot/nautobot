@@ -112,6 +112,7 @@ from nautobot.extras.models import (
     Webhook,
 )
 from nautobot.extras.models.jobs import JobButton, JobHook
+from nautobot.extras.registry import registry
 from nautobot.extras.tests.constants import BIG_GRAPHQL_DEVICE_QUERY
 from nautobot.extras.tests.test_relationships import RequiredRelationshipTestMixin
 from nautobot.extras.utils import TaggableClassesQuery
@@ -681,6 +682,41 @@ class ApprovalWorkflowStageTest(
                 scheduled_job = case["object"]
                 scheduled_job.refresh_from_db()
                 self.assertEqual(scheduled_job.decision_date, approval_workflow.decision_date)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_approve_or_deny_later_stage_before_earlier_stage_is_decided(self):
+        approval_workflow = self.approval_workflows[0]
+        approval_workflow_stage_1 = self.approval_workflow_stages[0]
+        approval_workflow_stage_definition_2 = ApprovalWorkflowStageDefinition.objects.create(
+            approval_workflow_definition=approval_workflow.approval_workflow_definition,
+            sequence=200,
+            name="Approval Workflow Stage Definition 2",
+            min_approvers=1,
+            denial_message="Stage 2 Denial Message",
+            approver_group=self.approver_group_1,
+        )
+        approval_workflow_stage_2 = ApprovalWorkflowStage.objects.create(
+            approval_workflow=approval_workflow,
+            approval_workflow_stage_definition=approval_workflow_stage_definition_2,
+            state=ApprovalWorkflowStateChoices.PENDING,
+        )
+        self.add_permissions("extras.change_approvalworkflowstage", "extras.change_scheduledjob")
+        self.user.groups.add(self.approver_group_1)
+
+        for action in ("approve", "deny"):
+            with self.subTest(action=action):
+                url = reverse(f"extras-api:approvalworkflowstage-{action}", kwargs={"pk": approval_workflow_stage_2.pk})
+                response = self.client.post(url, **self.header)
+                self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+                self.assertEqual(response.data["detail"], "Approval workflow stage is not active.")
+
+        approval_workflow_stage_2.refresh_from_db()
+        self.assertEqual(approval_workflow_stage_2.approval_workflow_stage_responses.count(), 0)
+        self.assertEqual(approval_workflow_stage_2.state, ApprovalWorkflowStateChoices.PENDING)
+        approval_workflow_stage_1.refresh_from_db()
+        self.assertEqual(approval_workflow_stage_1.state, ApprovalWorkflowStateChoices.PENDING)
+        approval_workflow.refresh_from_db()
+        self.assertEqual(approval_workflow.current_state, ApprovalWorkflowStateChoices.PENDING)
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_deny_with_approval_workflow_stage_in_approval_workflow_with_one_stage(self):
@@ -5722,6 +5758,71 @@ class RelationshipTest(APIViewTestCases.APIViewTestCase, RequiredRelationshipTes
             ).exists()
         )
 
+    def test_invalid_relationship_association_on_location_create_or_update(self):
+        """An association that fails model validation is reported as a 400 error with its validation message."""
+        relationship = Relationship(
+            label="Parent campus",
+            key="parent_campus",
+            type=RelationshipTypeChoices.TYPE_ONE_TO_MANY,
+            source_type=ContentType.objects.get_for_model(Location),
+            destination_type=ContentType.objects.get_for_model(Location),
+        )
+        relationship.validated_save()
+        location_status = Status.objects.get_for_model(Location).first()
+        existing_source = Location.objects.create(
+            name="Existing source location", status=location_status, location_type=self.lt
+        )
+        other_location = Location.objects.create(
+            name="Other source location", status=location_status, location_type=self.lt
+        )
+        # A one-to-many relationship permits only one source per destination.
+        RelationshipAssociation.objects.create(
+            relationship=relationship,
+            source_type=relationship.source_type,
+            source_id=existing_source.pk,
+            destination_type=relationship.destination_type,
+            destination_id=self.location.pk,
+        )
+        relationships_data = {relationship.key: {"destination": {"objects": [str(self.location.pk)]}}}
+
+        self.add_permissions(
+            "dcim.view_location",
+            "dcim.add_location",
+            "dcim.change_location",
+            "dcim.view_locationtype",
+            "extras.view_relationship",
+            "extras.add_relationshipassociation",
+            "extras.view_status",
+        )
+        for method, url, data in (
+            (
+                self.client.post,
+                reverse("dcim-api:location-list"),
+                {
+                    "name": "New location",
+                    "status": location_status.pk,
+                    "location_type": self.lt.pk,
+                    "relationships": relationships_data,
+                },
+            ),
+            (
+                self.client.patch,
+                reverse("dcim-api:location-detail", kwargs={"pk": other_location.pk}),
+                {"relationships": relationships_data},
+            ),
+        ):
+            with self.subTest(method=method.__name__):
+                response = method(url, data=data, format="json", **self.header)
+                self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+                self.assertEqual(
+                    response.data,
+                    {
+                        "relationships": [
+                            f"Unable to create more than one {relationship} association to {self.location} (destination)"
+                        ]
+                    },
+                )
+
     def test_required_relationships(self):
         """
         1. Try creating an object when no required target object exists
@@ -6402,7 +6503,18 @@ class SecretTest(APIViewTestCases.APIViewTestCase):
             response = self.client.get(reverse("extras-api:secret-check", kwargs={"pk": test_secret.pk}), **self.header)
             self.assertHttpStatus(response, status.HTTP_200_OK)
             self.assertEqual(response.data["result"], False)
-            self.assertIn("SecretValueNotFoundError", response.data["message"])
+            self.assertIn("not found", response.data["message"])
+
+        with self.subTest("Secret check failed with an error the provider did not anticipate"):
+            provider = registry["secrets_providers"]["text-file"]
+            with mock.patch.object(provider, "get_value_for_secret", side_effect=RuntimeError("internal detail")):
+                response = self.client.get(
+                    reverse("extras-api:secret-check", kwargs={"pk": test_secret.pk}), **self.header
+                )
+            self.assertHttpStatus(response, status.HTTP_200_OK)
+            self.assertEqual(response.data["result"], False)
+            self.assertIn("RuntimeError raised while retrieving the secret value", response.data["message"])
+            self.assertNotIn("internal detail", response.data["message"])
 
 
 class SecretsGroupTest(APIViewTestCases.APIViewTestCase):

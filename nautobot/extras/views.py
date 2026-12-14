@@ -89,8 +89,8 @@ from nautobot.core.views.paginator import EnhancedPaginator, get_paginate_count
 from nautobot.core.views.utils import (
     check_filter_for_display,
     common_detail_view_context,
+    get_add_another_url,
     get_obj_from_context,
-    prepare_cloned_fields,
 )
 from nautobot.core.views.viewsets import NautobotUIViewSet
 from nautobot.dcim.models import Controller, Device, Interface, Module, Rack, VirtualDeviceContext
@@ -640,6 +640,10 @@ class ApprovalWorkflowStageUIViewSet(
             messages.error(request, "Can not approve canceled approval workflow.")
             return redirect(self.get_return_url(request, instance))
 
+        if not instance.is_active_stage:
+            messages.error(request, "Can not approve a stage that is not active.")
+            return redirect(self.get_return_url(request, instance))
+
         if request.method == "GET":
             if existing_response := ApprovalWorkflowStageResponse.objects.filter(
                 approval_workflow_stage=instance, user=request.user
@@ -699,6 +703,10 @@ class ApprovalWorkflowStageUIViewSet(
 
         if instance.approval_workflow.is_canceled:
             messages.error(request, "Can not deny canceled approval workflow.")
+            return redirect(self.get_return_url(request, instance))
+
+        if not instance.is_active_stage:
+            messages.error(request, "Can not deny a stage that is not active.")
             return redirect(self.get_return_url(request, instance))
 
         if request.method == "GET":
@@ -1751,12 +1759,7 @@ class ObjectContactTeamMixin:
                 self.successful_post(request, obj, object_created, logger)
 
                 if "_addanother" in request.POST:
-                    # If the object has clone_fields, pre-populate a new instance of the form
-                    if hasattr(obj, "clone_fields"):
-                        url = f"{request.path}?{prepare_cloned_fields(obj)}"
-                        return redirect(url)
-
-                    return redirect(request.get_full_path())
+                    return redirect(get_add_another_url(request, obj))
 
                 return_url = form.cleaned_data.get("return_url")
                 if url_has_allowed_host_and_scheme(url=return_url, allowed_hosts=request.get_host()):
@@ -3180,7 +3183,7 @@ class JobUIViewSet(NautobotUIViewSet):
 
     def _render_response(self, request, job_model, job_class, job_form, job_execution_form, schedule_form):
         """Helper function to render the appropriate response, including handling HTMX modals."""
-        htmx_request = self.request.headers.get("HX-Request", False)
+        htmx_request = bool(self.request.headers.get("HX-Request", False))
         advanced_fields = ()
 
         if htmx_request:
@@ -3297,8 +3300,11 @@ class JobUIViewSet(NautobotUIViewSet):
     def _job_run_post(self, request, class_path=None, pk=None):
         job_model = self._get_job_model_or_404(class_path=class_path, pk=pk)
 
+        htmx_request = bool(self.request.headers.get("HX-Request", False))
         job_class = get_job(job_model.class_path, reload=True)
-        job_form = job_class.as_form(request.POST, request.FILES) if job_class is not None else None
+        job_form = (
+            job_class.as_form(request.POST, request.FILES, as_job_modal=htmx_request) if job_class is not None else None
+        )
         if job_form is not None:
             # Object variables only accept objects that the user may view
             restrict_form_fields(job_form, request.user)
@@ -3306,9 +3312,9 @@ class JobUIViewSet(NautobotUIViewSet):
         job_execution_form = job_class.as_execution_form(request.POST) if job_class is not None else None
 
         # HTMX modal: render the job form with pre-filled data instead of executing the job.
-        if self.request.headers.get("HX-Request", False) and request.POST.get("render_job_form"):
-            initial_form_data = normalize_querydict(request.POST, form_class=job_class.as_form_class())
-            job_form = job_class.as_form(initial=initial_form_data)
+        if htmx_request and request.POST.get("render_job_form"):
+            initial_form_data = normalize_querydict(request.POST, form_class=job_class.as_form_class(as_job_modal=True))
+            job_form = job_class.as_form(initial=initial_form_data, as_job_modal=True)
             restrict_form_fields(job_form, request.user)
             job_execution_form = job_class.as_execution_form(initial=initial_form_data)
             if self._resolve_enable_scheduling(request, job_model):
