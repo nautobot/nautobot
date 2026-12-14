@@ -706,7 +706,7 @@ def get_bulk_queryset_from_view(
         filter_query_params: A dictionary of filter parameters to apply to the queryset as produced by convert_querydict_to_dict(request.GET).
         pk_list: A list of primary keys to include, when not using a filter.
         saved_view_id: (Optional) UUID of a saved view to apply additional filters from.
-        action: The permission the user must hold on the objects, such as "view", "change" or "delete".
+        action: The permission that the user must have on the objects, such as "view", "change" or "delete".
         delete_all: Boolean indicating whether a "delete" action applies to all (filtered) objects rather than pk_list.
             Retained for backward compatibility. New callers should pass `is_all` instead.
         edit_all: Boolean indicating whether a "change" action applies to all (filtered) objects rather than pk_list.
