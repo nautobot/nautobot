@@ -534,7 +534,7 @@ class GetBulkQuerysetFromViewTestCase(TestCase):
             )
 
     def test_runtime_error_when_scope_missing_for_other_action(self):
-        """An action with no `*_all` flag requires an explicit `is_all`."""
+        """Raise RuntimeError when `is_all` is not passed for an action that has no `*_all` parameter."""
         with self.assertRaises(RuntimeError):
             get_bulk_queryset_from_view(
                 user=self.user,
