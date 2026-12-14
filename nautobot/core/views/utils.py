@@ -775,7 +775,8 @@ def get_bulk_queryset_from_view(
         """Instantiate the given view and return its alter_queryset() result using the synthetic request."""
         scoping_view = scoping_view_class()
         scoping_view.request = synthetic_request
-        # The permission-bearing UI action, so the view's get_action()/restrict() line up with `action`.
+        # Set the UI action that get_action() maps to the permission in `action` (for example "bulk_destroy"
+        # maps to "delete"), so that the view's alter_queryset() restricts by the same permission.
         scoping_view.action = view_action
         scoping_view.kwargs = {}
         return scoping_view.alter_queryset(synthetic_request)
