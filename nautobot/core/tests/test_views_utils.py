@@ -457,7 +457,7 @@ class GetBulkQuerysetFromViewTestCase(TestCase):
         self.assertQuerySetEqual(qs, [vrf], ordered=False)
 
     def test_is_all_false_and_no_pk_list(self):
-        """An action with no bulk view never widens to everything without an explicit `is_all`."""
+        """For an action that has no bulk view, return no objects when `is_all` is False and `pk_list` is empty."""
         qs = get_bulk_queryset_from_view(
             user=self.user,
             content_type=self.content_type,
