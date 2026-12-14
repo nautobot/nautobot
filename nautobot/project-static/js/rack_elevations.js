@@ -133,7 +133,6 @@ document.addEventListener('htmx:afterSwap', (event) => {
 
 document.addEventListener('htmx:responseError', (event) => {
     if (event.detail?.elt?.classList.contains('rack_elevation')) {
-        const rack_id = event.detail.elt.getAttribute('data-rack-id');
         const rack_name = event.detail.elt.getAttribute('data-rack-name');
         const rack_face = event.detail.elt.getAttribute('data-rack-face');
         const device_list_url = event.detail.elt.getAttribute('data-device-list-url');
