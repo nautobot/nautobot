@@ -714,10 +714,10 @@ def get_bulk_queryset_from_view(
         log: (Optional) Logger to use; defaults to this module's logger.
         is_all: Boolean indicating whether the action applies to all (filtered) objects rather than pk_list. Takes
             precedence over `delete_all` and `edit_all`.
-        view_type: (Optional) The view to scope through, as `get_view_for_model` names it. Defaults per
-            `BULK_VIEW_SCOPE_BY_ACTION`.
-        view_action: (Optional) The `action` to set on that view while scoping. Defaults per
-            `BULK_VIEW_SCOPE_BY_ACTION`.
+        view_type: (Optional) The view type passed to `get_view_for_model`, for example "List" or
+            "BulkEdit". Defaults per `BULK_VIEW_SCOPE_BY_ACTION`.
+        view_action: (Optional) The `action` set on that view before scoping, for example "list" or
+            "bulk_update". Defaults per `BULK_VIEW_SCOPE_BY_ACTION`.
 
     Returns:
         A Django queryset representing the objects to be affected by the bulk operation.
