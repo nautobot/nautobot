@@ -43,7 +43,7 @@ function set_rack_device_image_display(rack_elevation, display_image) {
 
 // When the user clicks the "Show Images" button, show or hide the device images in all rack elevations.
 document.querySelector('button.toggle-images').addEventListener('click', (e) => {
-    set_rack_device_image_state(!(e.target.getAttribute('selected') == 'true'));
+    set_rack_device_image_state(!(e.currentTarget.getAttribute('selected') == 'true'));
     return false;
 });
 
@@ -112,7 +112,7 @@ function set_rack_device_fullname_display(rack_elevation, display_fullname) {
 
 // Fullname toggle button click event trigger
 document.querySelector('button.toggle-fullname').addEventListener('click', (e) => {
-    set_rack_device_fullname_state(!(e.target.getAttribute('selected') == 'true'));
+    set_rack_device_fullname_state(!(e.currentTarget.getAttribute('selected') == 'true'));
     return false;
 });
 

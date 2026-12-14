@@ -871,6 +871,27 @@ class RackGroupUIViewSet(NautobotUIViewSet):
 #
 
 
+class RackToggleButton(object_detail.Button):
+    def __init__(self, *, label, icon, extra_classes, **kwargs):
+        self.extra_classes = extra_classes
+        super().__init__(
+            label=label,
+            icon=icon,
+            color=ButtonColorChoices.GREY,
+            template_path="dcim/inc/rack_toggle.html",
+            attributes={"selected": "selected"},
+            **kwargs,
+        )
+
+    def get_extra_context(self, context: Context):
+        extra_context = super().get_extra_context(context)
+        attributes = extra_context.get("attributes", {}) or {}
+        attributes.setdefault("selected", "selected")
+        extra_context["attributes"] = attributes
+        extra_context["extra_classes"] = self.extra_classes
+        return extra_context
+
+
 class RackUIViewSet(NautobotUIViewSet):
     bulk_update_form_class = forms.RackBulkEditForm
     filterset_class = filters.RackFilterSet
@@ -986,26 +1007,6 @@ class RackUIViewSet(NautobotUIViewSet):
             extra_context["attributes"] = attributes
             return extra_context
 
-    class RackToggleButton(object_detail.Button):
-        def __init__(self, *, label, icon, extra_classes, **kwargs):
-            self.extra_classes = extra_classes
-            super().__init__(
-                label=label,
-                icon=icon,
-                color=ButtonColorChoices.GREY,
-                template_path="dcim/inc/rack_toggle.html",
-                attributes={"selected": "selected"},
-                **kwargs,
-            )
-
-        def get_extra_context(self, context: Context):
-            extra_context = super().get_extra_context(context)
-            attributes = extra_context.get("attributes", {}) or {}
-            attributes.setdefault("selected", "selected")
-            extra_context["attributes"] = attributes
-            extra_context["extra_classes"] = self.extra_classes
-            return extra_context
-
     object_detail_content = object_detail.ObjectDetailContent(
         panels=(
             RackObjectFieldsPanel(
@@ -1116,7 +1117,7 @@ class RackUIViewSet(NautobotUIViewSet):
             RackNavigationButton(direction="prev", weight=20),
             RackNavigationButton(direction="next", weight=30),
             RackToggleButton(
-                label="Show Device Full Name",
+                label="Show Device Full Names",
                 icon="mdi mdi-checkbox-marked-circle-outline",
                 extra_classes="toggle-fullname",
                 weight=40,
@@ -1280,6 +1281,20 @@ class RackReservationUIViewSet(NautobotUIViewSet):
                 section=SectionChoices.RIGHT_HALF,
                 weight=100,
                 template_path="dcim/rack_elevation.html",
+            ),
+        ),
+        extra_buttons=(
+            RackToggleButton(
+                label="Show Device Full Names",
+                icon="mdi mdi-checkbox-marked-circle-outline",
+                extra_classes="toggle-fullname",
+                weight=40,
+            ),
+            RackToggleButton(
+                label="Show Images",
+                icon="mdi mdi-checkbox-marked-circle-outline",
+                extra_classes="toggle-images",
+                weight=50,
             ),
         ),
     )
