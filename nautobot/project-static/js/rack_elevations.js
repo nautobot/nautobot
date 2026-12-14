@@ -7,7 +7,7 @@ if (window.localStorage.getItem(window_ls_rack_device_image_display_key) != null
 }
 
 function set_rack_device_image_state(display_image) {
-    // First we update the button and stored state on button
+    // First, store the state in the `selected` attribute of the "Show Images" button, and switch the button's checkbox icon to match.
     const toggle_button = document.querySelector('button.toggle-images')
     const toggle_button_icon_classList = toggle_button.querySelector('.mdi').classList;
     toggle_button.setAttribute('selected', display_image);
@@ -26,7 +26,7 @@ function set_rack_device_image_state(display_image) {
         link_el.setAttribute('href', the_url);
     })
 
-    // Update the default state in memory so that later-loaded rack elevations also get the right state
+    // Store the new state in default_rackview_image_state, so that the htmx:afterSwap handler applies it to the rack elevations that load later.
     default_rackview_image_state = display_image;
 
     // Save our current preference for state in localStorage for future use
@@ -41,7 +41,7 @@ function set_rack_device_image_display(rack_elevation, display_image) {
     }
 }
 
-// Fullname toggle button click event trigger
+// When the user clicks the "Show Images" button, show or hide the device images in all rack elevations.
 document.querySelector('button.toggle-images').addEventListener('click', (e) => {
     set_rack_device_image_state(!(e.target.getAttribute('selected') == 'true'));
     return false;
@@ -80,7 +80,7 @@ function set_rack_device_fullname_state(display_fullname) {
         link_el.setAttribute('href', the_url);
     })
 
-    // Update the default state in memory so that later-loaded rack elevations also get the right state
+    // Store the new state in default_rackview_fullname_state, so that the htmx:afterSwap handler applies it to the rack elevations that load later.
     default_rackview_fullname_state = display_fullname;
 
     // Save our current preference for state in localStorage for future use

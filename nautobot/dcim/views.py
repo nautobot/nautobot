@@ -1165,7 +1165,7 @@ class RackUIViewSet(NautobotUIViewSet):
     )
     @xframe_options_sameorigin
     def elevation(self, request, pk=None):
-        rack = get_object_or_404(self.queryset, pk=pk)
+        rack = get_object_or_404(self.get_queryset(), pk=pk)
         serializer = serializers.RackElevationDetailFilterSerializer(data=request.GET)
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
