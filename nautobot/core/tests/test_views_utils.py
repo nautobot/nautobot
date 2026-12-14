@@ -430,7 +430,7 @@ class GetBulkQuerysetFromViewTestCase(TestCase):
         self.assertQuerySetEqual(qs, VRF.objects.filter(name=self.vrfs[2].name), ordered=False)
 
     def test_action_other_than_delete_or_change(self):
-        """An action with no bulk view is scoped through the list view and enforces that permission."""
+        """An action with no bulk view uses the list view's alter_queryset() and restricts by its own permission."""
         vrf = self.vrfs[2]
         view_only_user = User.objects.create_user(
             username="user_view_only",
