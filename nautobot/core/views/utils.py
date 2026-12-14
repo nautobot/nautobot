@@ -38,8 +38,9 @@ logger = logging.getLogger(__name__)
 
 METRICS_CACHE_KEY = "nautobot_app_metrics_cache"
 OVERVIEW_TEMPLATE = "components/htmx/overview.html"
-# The view a bulk action scopes through, and that view's own action, per action. Anything else scopes
-# through the model's list view.
+# For each bulk action, the view type to pass to get_view_for_model() and the `action` value to set on
+# that view before calling its alter_queryset(). For any other action, the model's list view is used
+# ("List", "list").
 BULK_VIEW_SCOPE_BY_ACTION = {
     "delete": ("BulkDelete", "bulk_destroy"),
     "change": ("BulkEdit", "bulk_update"),
