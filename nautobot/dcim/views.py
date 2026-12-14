@@ -19,7 +19,7 @@ from django.forms import (
     ModelMultipleChoiceField,
     MultipleHiddenInput,
 )
-from django.http.response import HttpResponseBadRequest, HttpResponseRedirect
+from django.http.response import HttpResponse, HttpResponseBadRequest, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template import Context
 from django.template.loader import render_to_string
@@ -27,6 +27,7 @@ from django.urls import reverse
 from django.utils.encoding import iri_to_uri
 from django.utils.html import format_html, format_html_join, mark_safe
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.generic import View
 from django_tables2 import RequestConfig
 from rest_framework.decorators import action
@@ -1156,6 +1157,29 @@ class RackUIViewSet(NautobotUIViewSet):
             context["next_rack"] = peer_racks.filter(name__gt=instance.name).order_by("name").first()
             context["prev_rack"] = peer_racks.filter(name__lt=instance.name).order_by("-name").first()
         return context
+
+    @action(
+        detail=True,
+        methods=["get"],
+        custom_view_base_action="view",
+    )
+    @xframe_options_sameorigin
+    def elevation(self, request, pk=None):
+        rack = get_object_or_404(self.queryset, pk=pk)
+        serializer = serializers.RackElevationDetailFilterSerializer(data=request.GET)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        drawing = rack.get_elevation_svg(
+            face=data["face"],
+            user=request.user,
+            unit_width=data["unit_width"],
+            unit_height=data["unit_height"],
+            legend_width=data["legend_width"],
+            include_images=data["include_images"],
+            base_url=request.build_absolute_uri("/"),
+            display_fullname=data["display_fullname"],
+        )
+        return HttpResponse(drawing.tostring(), content_type="image/svg+xml")
 
 
 class RackElevationListView(generic.ObjectListView):

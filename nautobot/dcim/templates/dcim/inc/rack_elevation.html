@@ -8,7 +8,7 @@
          data-rack-face="{{ face }}"
          data-rack-name="{{ object.name }}"
          data-device-list-url="{% url 'dcim:device_list' %}?rack={{ object.id }}"
-         hx-get="{% url 'dcim-api:rack-elevation' pk=object.pk %}?face={{ face }}&render=svg"
+         hx-get="{% url 'dcim:rack_elevation' pk=object.pk %}?face={{ face }}"
          hx-trigger="intersect"
          hx-swap="outerHTML"
     >
@@ -22,7 +22,7 @@
     </div>
 </div>
 <div class="text-center text-small">
-    <a href="{% url 'dcim-api:rack-elevation' pk=object.pk %}?face={{ face }}&render=svg"
+    <a href="{% url 'dcim:rack_elevation' pk=object.pk %}?face={{ face }}"
        class="rack_elevation_save_svg_link"
        download="rack_{{ face }}_{{ object }}.svg">
         <span aria-hidden="true" class="mdi mdi-content-save-outline"></span> Save SVG

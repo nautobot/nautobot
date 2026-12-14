@@ -831,6 +831,21 @@ class RackTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         response = self.client.get(reverse("dcim:rack_elevation_list"))
         self.assertHttpStatus(response, 200)
 
+    @override_settings(RACK_ELEVATION_DEFAULT_UNIT_HEIGHT=22, RACK_ELEVATION_DEFAULT_UNIT_WIDTH=230)
+    def test_get_rack_elevation_svg(self):
+        """
+        GET a single rack elevation as SVG for the UI.
+
+        The various alternate SVG rendering options are exercised more thoroughly in `nautobot.dcim.tests.test_api`.
+        """
+        rack = self.racks[0]
+        self.add_permissions("dcim.view_rack")
+        url = reverse("dcim:rack_elevation", kwargs={"pk": rack.pk})
+        response = self.client.get(url)
+        self.assertHttpStatus(response, 200)
+        self.assertEqual(response.get("Content-Type"), "image/svg+xml")
+        self.assertIn(b'class="slot" height="22" width="230"', response.content)
+
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_powerports(self):
         # Create Devices
