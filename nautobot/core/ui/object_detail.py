@@ -2960,7 +2960,8 @@ class _JobModalButton(Button):
             weight (int): A relative weighting of this Component relative to its peers. Typically lower weights will be
                 rendered "first", usually towards the top left of the page.
             required_permissions (list, optional): Permissions such as `["dcim.add_consoleport"]`.
-                The component will only be rendered if the user has these permissions.
+                The component will only be rendered if the user has these permissions, so these are also
+                what the Job behind it needs in order to run and finish successfully.
 
             Example:
                 _JobModalButton(
