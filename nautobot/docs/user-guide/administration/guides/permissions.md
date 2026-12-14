@@ -429,7 +429,7 @@ Broadly: **permissions about _who can do what_ (users, groups, permissions, toke
 
 Some other permissions, while not posing the same inherent security risks as those in the previous section, should still be granted with caution due to potential for wide-ranging impact.
 
-- Any permission that lets a user create or change a record containing a [user-authored Jinja2 template](#user-authored-jinja2-templates). This includes `add` and `change` on Custom Links, Computed Fields, Export Templates, Job Buttons, External Integrations and Secrets. Such templates are rendered without object-permission checks, so the author can read, and show to other users, any non-sensitive data in Nautobot, however their own `view` permissions are constrained.
+- Any permission that lets a user create or change a record containing a [user-authored Jinja2 template](#user-authored-jinja2-templates). This includes `add` and `change` on Custom Links, Computed Fields, Export Templates, Job Buttons, External Integrations and Secrets. Such templates are rendered without object-permission checks, so the author can read, and show to other users, any non-sensitive data in Nautobot, regardless of however their own `view` permissions are constrained.
 
 - [Data Validation rules](../../platform-functionality/data-validation.md) - misdefined validation rules can flag swathes of existing data as invalid, or even entirely prevent saving records.
 - [Computed Fields](../../platform-functionality/computedfield.md) - poorly defined (expensive to calculate/render) custom field Jinja2 templates can significantly reduce performance of list views and object detail views.
