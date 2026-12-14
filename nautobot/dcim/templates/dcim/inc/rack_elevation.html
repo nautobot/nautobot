@@ -8,6 +8,7 @@
          data-rack-face="{{ face }}"
          data-rack-id="{{ object.id }}"
          data-rack-name="{{ object.name }}"
+         data-device-list-url="{% url 'dcim:device_list' %}?rack={{ object.id }}"
          hx-get="{% url 'dcim-api:rack-elevation' pk=object.pk %}?face={{ face }}&render=svg"
          hx-trigger="intersect"
          hx-swap="outerHTML"

@@ -1,17 +1,51 @@
-// Toggle the display of device images within an SVG rack elevation
-$('button.toggle-images').click(function() {
-    var selected = $(this).attr('selected');
-    var rack_elevation = $(".rack_elevation");
-    if (selected) {
-        $('.device-image', rack_elevation.contents()).addClass('hidden');
+const window_ls_rack_device_image_display_key = 'rack_elevation_device_image';
+
+let default_rackview_image_state = true;
+
+if (window.localStorage.getItem(window_ls_rack_device_image_display_key) != null) {
+    default_rackview_image_state = (window.localStorage.getItem(window_ls_rack_device_image_display_key) == 'true');
+}
+
+function set_rack_device_image_state(display_image) {
+    // First we update the button and stored state on button
+    const toggle_button = document.querySelector('button.toggle-images')
+    const toggle_button_icon_classList = toggle_button.querySelector('.mdi').classList;
+    toggle_button.setAttribute('selected', display_image);
+    toggle_button_icon_classList[(display_image && 'add') || 'remove']('mdi-checkbox-marked-circle-outline');
+    toggle_button_icon_classList[(display_image && 'remove') || 'add']('mdi-checkbox-blank-circle-outline');
+
+    // Next update the already-loaded rack elevations to match desired state
+    document.querySelectorAll('.rack_elevation').forEach((rack_elevation) => {
+        set_rack_device_image_display(rack_elevation, display_image);
+    })
+
+    // Update the "Save SVG" links to match the presented state
+    document.querySelectorAll('.rack_elevation_save_svg_link').forEach((link_el) => {
+        const the_url = new URL(link_el.getAttribute('href'), window.location.href);
+        the_url.searchParams.set('include_images', display_image);
+        link_el.setAttribute('href', the_url);
+    })
+
+    // Update the default state in memory so that later-loaded rack elevations also get the right state
+    default_rackview_image_state = display_image;
+
+    // Save our current preference for state in localStorage for future use
+    window.localStorage.setItem(window_ls_rack_device_image_display_key, display_image.toString());
+}
+
+function set_rack_device_image_display(rack_elevation, display_image) {
+    if (display_image) {
+        rack_elevation.querySelectorAll('.device-image').forEach((image) => image.classList.remove('hidden'));
     } else {
-        $('.device-image', rack_elevation.contents()).removeClass('hidden');
+        rack_elevation.querySelectorAll('.device-image').forEach((image) => image.classList.add('hidden'));
     }
-    $(this).attr('selected', !selected);
-    $(this).children('span').toggleClass('mdi-checkbox-marked-circle-outline mdi-checkbox-blank-circle-outline');
+}
+
+// Fullname toggle button click event trigger
+document.querySelector('button.toggle-images').addEventListener('click', (e) => {
+    set_rack_device_image_state(!(e.target.getAttribute('selected') == 'true'));
     return false;
 });
-
 
 // Key for localStorage to store preferred state for device name presentation
 const window_ls_rack_device_fullname_display_key = 'rack_elevation_device_fullname';
@@ -34,8 +68,8 @@ function set_rack_device_fullname_state(display_fullname) {
     toggle_button_icon_classList[(display_fullname && 'add') || 'remove']('mdi-checkbox-marked-circle-outline');
     toggle_button_icon_classList[(display_fullname && 'remove') || 'add']('mdi-checkbox-blank-circle-outline');
 
-    // Next update the rack elevations to match desired state
-    document.querySelectorAll(".rack_elevation").forEach((rack_elevation) => {
+    // Next update the already-loaded rack elevations to match desired state
+    document.querySelectorAll('.rack_elevation').forEach((rack_elevation) => {
         set_rack_device_fullname_display(rack_elevation, display_fullname);
     })
 
@@ -45,6 +79,9 @@ function set_rack_device_fullname_state(display_fullname) {
         the_url.searchParams.set('display_fullname', display_fullname);
         link_el.setAttribute('href', the_url);
     })
+
+    // Update the default state in memory so that later-loaded rack elevations also get the right state
+    default_rackview_fullname_state = display_fullname;
 
     // Save our current preference for state in localStorage for future use
     window.localStorage.setItem(window_ls_rack_device_fullname_display_key, display_fullname.toString());
@@ -82,12 +119,15 @@ document.querySelector('button.toggle-fullname').addEventListener('click', (e) =
 // Ensure fullname toggle button and links are in right state once painted to user
 document.addEventListener('DOMContentLoaded', () => {
     set_rack_device_fullname_state(default_rackview_fullname_state);
+    set_rack_device_image_state(default_rackview_image_state);
 });
 
-// SVG objects get loaded by HTMX so must be updated after swap to match state
+// HTMX loads each rack elevation SVG lazily, so after swapping an SVG into the page,
+// show its full or short device names according to default_rackview_fullname_state.
 document.addEventListener('htmx:afterSwap', (event) => {
     if (event.detail?.elt?.classList.contains('rack_elevation')) {
         set_rack_device_fullname_display(event.detail.elt, default_rackview_fullname_state);
+        set_rack_device_image_display(event.detail.elt, default_rackview_image_state);
     }
 });
 
@@ -96,6 +136,7 @@ document.addEventListener('htmx:responseError', (event) => {
         const rack_id = event.detail.elt.getAttribute('data-rack-id');
         const rack_name = event.detail.elt.getAttribute('data-rack-name');
         const rack_face = event.detail.elt.getAttribute('data-rack-face');
+        const device_list_url = event.detail.elt.getAttribute('data-device-list-url');
 
         const errorContainer = document.createElement('div');
         errorContainer.setAttribute('style', 'white-space: wrap; text-align: center;');
@@ -105,7 +146,7 @@ document.addEventListener('htmx:responseError', (event) => {
         errorContainer.appendChild(errorMessage);
 
         const alternateLink = document.createElement('a');
-        alternateLink.href = `/dcim/devices/?rack=${rack_id}`;
+        alternateLink.href = device_list_url;
         alternateLink.textContent = 'View the devices in this rack as a list instead.';
         errorContainer.appendChild(alternateLink);
 
