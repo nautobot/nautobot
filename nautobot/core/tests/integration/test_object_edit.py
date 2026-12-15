@@ -3,7 +3,6 @@
 from playwright.sync_api import expect
 import pytest
 
-from nautobot.core.tests.integration.pages.embedded_modal import EmbeddedModal
 from nautobot.dcim.tests.integration.pages.device_create_page import DeviceCreatePage
 from nautobot.playwright.helpers import unique_name
 
@@ -15,7 +14,7 @@ def open_device_form(auth_page, base_url):
     """Open an empty Device create form and return its embedded-action modal."""
     form = DeviceCreatePage(auth_page, base_url)
     form.navigate()
-    return EmbeddedModal(form)
+    return form.embedded_modal()
 
 
 def find_one(api, endpoint, **filters):

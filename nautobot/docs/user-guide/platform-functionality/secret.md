@@ -44,6 +44,9 @@ In some cases you may have a collection of closely related secrets values that a
 !!! note
     To access custom fields of an object within a template, use the `cf` attribute. For example, `{{ obj.cf.color }}` will return the value (if any) for the custom field with a key of `color` on `obj`.
 
+!!! warning
+    Object permissions are not enforced when Secret parameters are rendered. A template can traverse relations from `obj` (for example `obj.tenant.devices.all()`) to objects that the Secret's author has no permission to view. Grant permission to create or change Secrets only to trusted users. See [User-Authored Jinja2 Templates](../administration/guides/permissions.md#user-authored-jinja2-templates) and [Secrets and Security](#secrets-and-security) for details.
+
 ## Secrets and Security
 
 Secrets are of course closely linked to security, and as such they pose a number of unique concerns that are worth discussing.

@@ -1580,7 +1580,7 @@ class SecretsViewSet(NautobotModelViewSet):
             message = "Passed"
         except SecretError as e:
             result = False
-            message = str(e)
+            message = e.message
         response = {"result": result, "message": message}
         return Response(response)
 

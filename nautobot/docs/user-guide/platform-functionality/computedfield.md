@@ -49,6 +49,9 @@ Computed field templates can utilize the context of the object the field is bein
 !!! note
     To access custom fields of an object within a template, use the `cf` attribute. For example, `{{ obj.cf.color }}` will return the value (if any) for the custom field with a key of `color` on `obj`.
 
+!!! warning
+    Object permissions are not enforced when a computed field is rendered. A template that traverses relations (for example `obj.tenant.devices.all()`) can show data about objects that neither the field's author nor the user viewing the result has permission to view, in the UI, REST API, GraphQL and exports alike. Grant permission to create or change computed fields only to trusted users. See [User-Authored Jinja2 Templates](../administration/guides/permissions.md#user-authored-jinja2-templates) for details.
+
 ## Computed Field Template Filters
 
 Computed field templates can also utilize built-in Jinja2 filters or custom ones that have been registered via an App. These filters can be used by providing the name of the filter function. As an example:
