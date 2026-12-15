@@ -109,3 +109,6 @@ Both functions return a GraphQL `ExecutionResult` object, with attributes includ
 
 +/- 3.0.0
     The GraphQL object returned by these functions no longer has a `to_dict()` method, but instead has native `data` and `errors` Python attributes.
+
++/- 3.3.1
+    Both functions now validate the query before running it, as the GraphiQL UI and the GraphQL REST API do, including against the configured [query limits](../../../../user-guide/platform-functionality/graphql.md#query-limits). A query that fails validation is not run: the returned object has a `data` of `None`, and the validation errors in `errors`. Previously, these functions ran a query without validating it, so an invalid query could return partial data. A query that cannot be parsed at all still raises `GraphQLError`.

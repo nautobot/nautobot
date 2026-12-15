@@ -246,6 +246,45 @@ Result
 !!! important
     Computed Fields with the prefixed `cpf_` are only available in GraphQL **after** the computed field is created **and** the web service is restarted.
 
+## Query Limits
+
++++ 3.3.1
+
+A single GraphQL query can request a very large amount of data, so Nautobot checks every query against two limits before running it. An administrator can configure both:
+
+- [`GRAPHQL_MAX_DEPTH`](../administration/configuration/settings.md#graphql_max_depth) (default `10`) limits how deeply fields may be nested. Depth counts the levels of nested fields below the top-level field, including fields reached through fragments. For example, this query has a depth of 3:
+
+    ```graphql
+    query {
+      devices {             # top-level field
+        interfaces {        # depth 1
+          ip_addresses {    # depth 2
+            address         # depth 3
+          }
+        }
+      }
+    }
+    ```
+
+- [`GRAPHQL_MAX_ALIASES`](../administration/configuration/settings.md#graphql_max_aliases) (default `50`) limits how many aliased fields (such as `first: devices { name }`) a query may contain. Each alias can repeat an expensive field, so aliases inside a fragment are counted every time the fragment is used.
+
+Setting either limit to `0` disables it. The depth limit does not include the fields of GraphQL's built-in introspection queries, which GraphiQL uses to load the schema. Instead, an introspection query is rejected if it nests the `fields`, `interfaces`, `possibleTypes`, or `inputFields` lists of a type three or more levels deep, as each such level multiplies the size of the response. This limit is fixed, and the introspection query that GraphiQL uses stays well within it.
+
+The limits apply to queries sent to GraphiQL and to the `api/graphql/` REST API endpoint, to saved queries run through the REST API, and to queries that Jobs and Apps run with `execute_query()` or `execute_saved_query()`. A query that exceeds a limit is not run, and the response contains only an error:
+
+```json
+{
+  "errors": [
+    {
+      "message": "Query has a depth of 12, exceeding the maximum of 10.",
+      "locations": [{"line": 1, "column": 1}]
+    }
+  ]
+}
+```
+
+To stay within the limits, request only the nested data you need, or split one large query into several smaller ones.
+
 ## Saved Queries
 
 Queries can now be stored inside of Nautobot, allowing the user to easily rerun previously defined queries.
@@ -255,6 +294,9 @@ Inside of **Extensibility -> Data Management -> GraphQL Queries**, there are vie
 Saved queries can be executed from the detailed query view or via a REST API request. The queries can also be populated from the detailed query view into GraphiQL by using the "Open in GraphiQL" button. Additionally, in the GraphiQL UI, there is now a menu item, "Queries", which can be used to populate GraphiQL with any previously saved query.
 
 To execute a stored query via the REST API, a POST request can be sent to `/api/extras/graphql-queries/[uuid]/run/`. Any GraphQL variables required by the query can be passed in as JSON data within the request body.
+
++++ 3.3.1
+    A saved query that exceeds the configured [query limits](#query-limits) can no longer be created or edited. Saved queries that already exceed the limits are kept, but return an error when run. When a [Git repository](../feature-guides/git-data-source.md) sync finds a query file that exceeds a limit, it logs an error, and either does not create the saved query or keeps the previous version of it. To find saved queries that exceed the limits, run [`nautobot-server audit_graphql_queries`](../administration/tools/nautobot-server.md#audit_graphql_queries).
 
 ## Permissions Enforcement
 

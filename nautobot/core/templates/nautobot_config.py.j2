@@ -629,6 +629,12 @@ INSTALLATION_METRICS_ENABLED = is_truthy(os.getenv("NAUTOBOT_INSTALLATION_METRIC
 # if "NAUTOBOT_REST_API_MAX_DEPTH" in os.environ and os.environ["NAUTOBOT_REST_API_MAX_DEPTH"] != "":
 #     REST_API_MAX_DEPTH = int(os.environ["NAUTOBOT_REST_API_MAX_DEPTH"])
 
+# Maximum nesting depth and number of aliased fields permitted in a GraphQL query. 0 means no limit.
+# if "NAUTOBOT_GRAPHQL_MAX_DEPTH" in os.environ and os.environ["NAUTOBOT_GRAPHQL_MAX_DEPTH"] != "":
+#     GRAPHQL_MAX_DEPTH = int(os.environ["NAUTOBOT_GRAPHQL_MAX_DEPTH"])
+# if "NAUTOBOT_GRAPHQL_MAX_ALIASES" in os.environ and os.environ["NAUTOBOT_GRAPHQL_MAX_ALIASES"] != "":
+#     GRAPHQL_MAX_ALIASES = int(os.environ["NAUTOBOT_GRAPHQL_MAX_ALIASES"])
+
 # Job log entry sanitization and similar
 #
 # SANITIZER_PATTERNS = [

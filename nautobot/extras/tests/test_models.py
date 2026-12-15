@@ -84,6 +84,7 @@ from nautobot.extras.models import (
     FileAttachment,
     FileProxy,
     GitRepository,
+    GraphQLQuery,
     Job as JobModel,
     JobConsoleEntry,
     JobLogEntry,
@@ -2316,6 +2317,37 @@ class GitRepositoryTest(ModelTestCases.BaseModelTestCase):
         finally:
             shutil.rmtree(specified_path, ignore_errors=True)
             shutil.rmtree(self.tempdir.name, ignore_errors=True)
+
+
+@override_settings(GRAPHQL_MAX_DEPTH=2, GRAPHQL_MAX_ALIASES=2)
+class GraphQLQueryTest(ModelTestCases.BaseModelTestCase):
+    """Tests for the GraphQLQuery model class."""
+
+    model = GraphQLQuery
+
+    @classmethod
+    def setUpTestData(cls):
+        GraphQLQuery.objects.create(name="Locations", query="{ locations { name } }")
+
+    def test_clean_rejects_query_exceeding_limits(self):
+        depth_message = "Query has a depth of 3, exceeding the maximum of 2."
+        for query, message in (
+            ("{ locations { parent { parent { name } } } }", depth_message),
+            ("{ locations { ...F } } fragment F on LocationType { parent { parent { name } } }", depth_message),
+            (
+                "{ a: locations { name } b: locations { name } c: locations { name } }",
+                "Query has 3 aliased fields, exceeding the maximum of 2.",
+            ),
+        ):
+            with self.subTest(query=query):
+                with self.assertRaises(ValidationError) as cm:
+                    GraphQLQuery(name="Too expensive", query=query).validated_save()
+                self.assertEqual(cm.exception.message_dict["query"], [message])
+
+    def test_clean_accepts_query_within_limits(self):
+        GraphQLQuery(
+            name="Within limits", query="{ a: locations { parent { name } } b: locations { name } }"
+        ).validated_save()
 
 
 @tag("example_app")

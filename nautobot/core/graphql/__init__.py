@@ -1,9 +1,10 @@
+from django.apps import apps
 from graphene.types import BigInt
 from graphene_django.settings import graphene_settings
-from graphql import execute, parse
+from graphql import execute, ExecutionResult, parse, validate
 
+from nautobot.core.graphql.validation import get_validation_rules
 from nautobot.core.utils.requests import mock_wsgi_request
-from nautobot.extras.models import GraphQLQuery
 
 
 def execute_query(query, variables=None, request=None, user=None):
@@ -16,7 +17,12 @@ def execute_query(query, variables=None, request=None, user=None):
         user (django.contrib.auth.models.User, optional): Used to authenticate.
 
     Returns:
-        (GraphQLDocument): Result for query
+        (ExecutionResult): Result for query. If the query fails validation, as when it exceeds the configured
+            `GRAPHQL_MAX_DEPTH` or `GRAPHQL_MAX_ALIASES`, it is not executed, and the result has `data` of `None`
+            and the validation errors in `errors`.
+
+    Raises:
+        GraphQLError: If the query cannot be parsed.
     """
     if not request and not user:
         raise ValueError("Either request or username should be provided")
@@ -24,10 +30,12 @@ def execute_query(query, variables=None, request=None, user=None):
         request = mock_wsgi_request(user=user, REQUEST_METHOD="POST", PATH_INFO="/graphql/")
     schema = graphene_settings.SCHEMA.graphql_schema
     document = parse(query)
+    validation_errors = validate(schema, document, get_validation_rules())
+    if validation_errors:
+        return ExecutionResult(data=None, errors=validation_errors)
     if variables:
         return execute(schema=schema, document=document, context_value=request, variable_values=variables)
-    else:
-        return execute(schema=schema, document=document, context_value=request)
+    return execute(schema=schema, document=document, context_value=request)
 
 
 def execute_saved_query(saved_query_name, **kwargs):
@@ -44,7 +52,7 @@ def execute_saved_query(saved_query_name, **kwargs):
     Returns:
         (GraphQLDocument): Result for query
     """
-    query = GraphQLQuery.objects.get(name=saved_query_name)
+    query = apps.get_model("extras", "GraphQLQuery").objects.get(name=saved_query_name)
     return execute_query(query=query.query, **kwargs)
 
 

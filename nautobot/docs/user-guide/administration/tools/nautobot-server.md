@@ -76,6 +76,9 @@ If your filter data is valid, you should see a success message at the end of the
 
 After upgrading your Nautobot instance from v1.x to v2.x, breaking changes made to model filter fields will, in some cases, invalidate existing `GraphQLQuery` instances' query data. `nautobot-server audit_graphql_queries` is a helper command to assist you in cleaning up `GraphQLQuery` query data by spotting invalid query filters and outputting them to the command line interface.
 
++/- 3.3.1
+    This command also reports saved queries that exceed the configured [GraphQL query limits](../../platform-functionality/graphql.md#query-limits), [`GRAPHQL_MAX_DEPTH`](../configuration/settings.md#graphql_max_depth) and [`GRAPHQL_MAX_ALIASES`](../configuration/settings.md#graphql_max_aliases), as such queries return an error when run.
+
 ```no-highlight
 nautobot-server audit_graphql_queries
 ```
