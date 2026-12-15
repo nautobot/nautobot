@@ -721,6 +721,7 @@ class GetBulkQuerysetFromViewScopingTestCase(TestCase):
 
         class FakeScopingView:
             queryset = ExampleModel.objects.all()
+            action = None  # set by get_bulk_queryset_from_view() before scoping
 
             def alter_queryset(self, request):
                 scoped_with["view_action"] = self.action
