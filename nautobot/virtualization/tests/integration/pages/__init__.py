@@ -1,1 +1,1 @@
-"""Page objects for the Virtualization Playwright tests. Selectors live here, never in test files."""
+"""Page objects for the Virtualization views. Selectors live here, never in test files."""

@@ -39,8 +39,10 @@ def created_marked_software_version(create_object, status_for):
 def created_marked_device(
     create_object, status_for, created_location, created_role, created_manufacturer, created_marked_software_version
 ):
-    """A device that uses created_marked_software_version, in a device type whose model is HTML."""
-    device_type = create_object("dcim/device-types/", model=DEVICE_TYPE_MARKER, manufacturer=created_manufacturer["id"])
+    """A device that uses created_marked_software_version, in a device type whose model contains HTML."""
+    device_type = create_object(
+        "dcim/device-types/", model=f"{unique_name()} {DEVICE_TYPE_MARKER}", manufacturer=created_manufacturer["id"]
+    )
     return create_object(
         "dcim/devices/",
         name=unique_name(),
