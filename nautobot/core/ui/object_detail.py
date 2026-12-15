@@ -2485,7 +2485,9 @@ class _ObjectComputedFieldsPanel(GroupedKeyValueTablePanel):
         obj = get_obj_from_context(context)
         if not hasattr(obj, "get_computed_fields_grouping"):
             return False
-        self.computed_fields_data = obj.get_computed_fields_grouping(advanced_ui=self.advanced_ui)
+        self.computed_fields_data = obj.get_computed_fields_grouping(
+            advanced_ui=self.advanced_ui, user=getattr(context.get("request"), "user", None)
+        )
         return bool(self.computed_fields_data) and super().should_render(context)
 
     def get_data(self, context: Context):

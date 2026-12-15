@@ -13,7 +13,7 @@ from django.core.exceptions import FieldDoesNotExist
 from django.db import connection
 from django.db.models import IntegerField, Value
 from django.template.loader import get_template
-from django.test import RequestFactory, SimpleTestCase, tag, TestCase
+from django.test import override_settings, RequestFactory, SimpleTestCase, tag, TestCase
 from django.test.utils import CaptureQueriesContext
 import django_tables2 as tables
 from django_tables2.utils import Accessor
@@ -24,7 +24,7 @@ from nautobot.circuits.tables import CircuitTable
 from nautobot.core.models.querysets import count_related
 from nautobot.core.tables import BaseTable, ButtonsColumn, ComputedFieldColumn, LinkedCountColumn, ToggleColumn
 from nautobot.core.templatetags import helpers
-from nautobot.core.testing import AssertNoRepeatedQueries
+from nautobot.core.testing import AssertNoRepeatedQueries, TestCase as NautobotTestCase
 from nautobot.dcim.api.serializers import DeviceSerializer, ManufacturerSerializer
 from nautobot.dcim.models import (
     Device,
@@ -46,7 +46,12 @@ from nautobot.dcim.tables import (
     ManufacturerTable,
     RackGroupTable,
 )
-from nautobot.extras.choices import ComputedFieldTypeChoices, CustomFieldTypeChoices, RelationshipTypeChoices
+from nautobot.extras.choices import (
+    ComputedFieldTypeChoices,
+    CustomFieldTypeChoices,
+    RelationshipTypeChoices,
+    TemplateContextSourceChoices,
+)
 from nautobot.extras.models import (
     ApprovalWorkflowStage,
     ComputedField,
@@ -683,6 +688,40 @@ class ComputedFieldColumnRenderTestCase(TestCase):
         column = ComputedFieldColumn(self.markdown_field)
         record = Location(name="Bold")
         self.assertEqual(column.render(record=record), helpers.render_markdown("**Bold**"))
+
+
+@override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+class ComputedFieldColumnUserTestCase(NautobotTestCase):
+    def test_render_table_renders_serialized_computed_field_for_requesting_user(self):
+        location = Location.objects.first()
+        computed_field = ComputedField.objects.create(
+            content_type=ContentType.objects.get_for_model(Location),
+            key="status_name",
+            label="Status Name",
+            template="{{ obj.status.name }}",
+            context_source=TemplateContextSourceChoices.SERIALIZED,
+            context_depth=1,
+        )
+
+        class StatusNameTable(tables.Table):
+            status_name = ComputedFieldColumn(computed_field)
+
+        expected_cell = f"<td>{location.status.name}</td>"
+        for permission, expect_value in ((None, False), ("extras.view_status", True)):
+            with self.subTest(permission=permission):
+                if permission:
+                    self.add_permissions(permission)
+                request = RequestFactory().get("/dcim/locations/")
+                # A new instance, as the permission backend caches each user's permissions on the instance.
+                request.user = get_user_model().objects.get(pk=self.user.pk)
+                table = StatusNameTable(Location.objects.filter(pk=location.pk))
+
+                rendered = get_template("responsive_table.html").render({"table": table}, request)
+
+                if expect_value:
+                    self.assertInHTML(expected_cell, rendered)
+                else:
+                    self.assertInHTML("<td></td>", rendered)
 
 
 def _all_subclasses(cls):

@@ -45,6 +45,7 @@ from nautobot.extras.choices import (
     JobResultStatusChoices,
     ObjectChangeActionChoices,
     ScheduledJobStateChoices,
+    TemplateContextSourceChoices,
 )
 from nautobot.extras.conditions.forms import messages_for_fields_not_offered
 from nautobot.extras.datasources import get_datasource_content_choices
@@ -246,6 +247,7 @@ class ComputedFieldSerializer(ValidatedModelSerializer, NotesSerializerMixin):
         queryset=ContentType.objects.filter(FeatureQuery("custom_fields").get_query()).order_by("app_label", "model"),
     )
     output_type = ChoiceField(choices=ComputedFieldTypeChoices, required=False)
+    context_source = ChoiceField(choices=TemplateContextSourceChoices, required=False)
 
     class Meta:
         model = ComputedField

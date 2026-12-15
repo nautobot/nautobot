@@ -17,15 +17,25 @@ def has_computed_fields(context, obj):
 
 
 @register.simple_tag(takes_context=True)
+def computed_fields_grouping(context, obj, advanced_ui=None):
+    """
+    Return `obj.get_computed_fields_grouping()`, rendered for the requesting user, or `{}` if `obj` has none.
+    """
+    if not hasattr(obj, "get_computed_fields_grouping"):
+        return {}
+    return obj.get_computed_fields_grouping(advanced_ui=advanced_ui, user=getattr(context.get("request"), "user", None))
+
+
+@register.simple_tag(takes_context=True)
 def computed_fields(context, obj, advanced_ui=None):
     """
-    Render all applicable links for the given object.
-    This can also check whether the advanced_ui attribute is True or False for UI display purposes.
-    """
-    fields = obj.get_computed_fields(label_as_key=True, advanced_ui=advanced_ui)
-    if not computed_fields:
-        return ""
+    Render a table row for each computed field of the given object, with the value rendered for the requesting user.
 
+    If `advanced_ui` is True or False, render only the computed fields whose `advanced_ui` attribute has that value.
+    """
+    fields = obj.get_computed_fields(
+        label_as_key=True, advanced_ui=advanced_ui, user=getattr(context.get("request"), "user", None)
+    )
     return format_html_join(
         "\n",
         '<tr><td><span title="{}">{}</span></td><td>{}</td></tr>',

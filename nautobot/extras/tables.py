@@ -27,7 +27,7 @@ from nautobot.core.tables import (
 from nautobot.core.templatetags.helpers import HTML_NONE, render_boolean, render_json, render_markdown
 from nautobot.tenancy.tables import TenantColumn
 
-from .choices import JobResultStatusChoices
+from .choices import JobResultStatusChoices, TemplateContextSourceChoices
 from .models import (
     ApprovalWorkflow,
     ApprovalWorkflowDefinition,
@@ -618,9 +618,41 @@ class RelatedApprovalWorkflowStageResponseTable(ApprovalWorkflowStageResponseTab
         )
 
 
+def render_template_context_source(context_source):
+    """
+    Render a Bootstrap-style label for a `TemplateContextSourceChoices` value, with a warning for the insecure source.
+
+    Args:
+        context_source (str): The context source (e.g., "insecure", "serialized").
+
+    Returns:
+        str: Safe HTML string for a styled label.
+    """
+    label = TemplateContextSourceChoices.as_dict().get(context_source, f"{context_source} (unrecognized)")
+    if context_source == TemplateContextSourceChoices.INSECURE:
+        return format_html(
+            '<span class="badge bg-warning" title="{}"><span aria-hidden="true" class="mdi mdi-alert me-4"></span>{}'
+            "</span>",
+            "This template receives model instances and is rendered without applying object permissions, so it can "
+            "show data that the user is not permitted to view. Switch to the serialized context source.",
+            label,
+        )
+    return format_html('<span class="badge bg-success">{}</span>', label)
+
+
+class TemplateContextSourceColumn(tables.Column):
+    """Display a `context_source` value with `render_template_context_source()`."""
+
+    def render(self, *, record, bound_column):  # pylint: disable=arguments-differ  # tables2 varies its kwargs
+        # The `value` that django-tables2 passes for a field with choices is the display label, not the stored value.
+        return render_template_context_source(getattr(record, bound_column.name))
+
+
 class ComputedFieldTable(BaseTable):
     pk = ToggleColumn()
     label = tables.Column(linkify=True)
+    context_source = TemplateContextSourceColumn()
+    actions = ButtonsColumn(ComputedField)
 
     class Meta(BaseTable.Meta):
         model = ComputedField
@@ -631,6 +663,9 @@ class ComputedFieldTable(BaseTable):
             "content_type",
             "description",
             "weight",
+            "context_source",
+            "context_depth",
+            "actions",
         )
         default_columns = (
             "pk",
@@ -638,6 +673,8 @@ class ComputedFieldTable(BaseTable):
             "key",
             "content_type",
             "description",
+            "context_source",
+            "actions",
         )
 
 

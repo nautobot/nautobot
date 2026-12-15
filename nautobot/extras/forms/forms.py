@@ -60,6 +60,7 @@ from nautobot.extras.choices import (
     ObjectChangeEventContextChoices,
     RelationshipTypeChoices,
     ScheduledJobStateChoices,
+    TemplateContextSourceChoices,
     WebhookHttpMethodChoices,
 )
 from nautobot.extras.conditions.forms import reject_fields_not_offered
@@ -516,6 +517,13 @@ class ComputedFieldBulkEditForm(BootstrapMixin, NoteModelBulkEditFormMixin):
         label="Output Type",
         help_text="How to display this field, markdown renders the content as Markdown",
     )
+    context_source = forms.ChoiceField(
+        required=False,
+        choices=add_blank_choice(TemplateContextSourceChoices.CHOICES),
+        widget=StaticSelect2(),
+        label="Context source",
+    )
+    context_depth = forms.IntegerField(required=False, min_value=0, label="Context depth")
 
     content_type = forms.ModelChoiceField(
         queryset=ContentType.objects.filter(FeatureQuery("custom_fields").get_query()).order_by("app_label", "model"),
@@ -555,6 +563,15 @@ class ComputedFieldForm(BootstrapMixin, forms.ModelForm):
             "Use <code>obj</code> to refer to the object to which this computed field is attached."
         ),
     )
+    context_source = forms.ChoiceField(
+        choices=TemplateContextSourceChoices.CHOICES,
+        widget=StaticSelect2(),
+        label="Context source",
+        help_text=(
+            "How the template receives <code>obj</code>: as the data that the REST API returns for it (serialized), "
+            "or as the model instance itself (insecure, deprecated)."
+        ),
+    )
 
     class Meta:
         model = ComputedField
@@ -565,6 +582,8 @@ class ComputedFieldForm(BootstrapMixin, forms.ModelForm):
             "key",
             "description",
             "template",
+            "context_source",
+            "context_depth",
             "output_type",
             "fallback_value",
             "weight",
@@ -576,6 +595,11 @@ class ComputedFieldForm(BootstrapMixin, forms.ModelForm):
 
         if self.instance and self.instance.present_in_database:
             self.fields["key"].widget.attrs["readonly"] = True
+        elif "context_source" not in (kwargs.get("initial") or {}):
+            # A new record starts with the serialized source rather than the model default, which stays insecure so
+            # that records created through the REST API keep their earlier behavior. The create view passes a new
+            # instance, whose values `ModelForm` uses in place of each field's own `initial`, so set it here.
+            self.initial["context_source"] = TemplateContextSourceChoices.SERIALIZED
 
 
 class ComputedFieldFilterForm(BootstrapMixin, forms.Form):
@@ -585,6 +609,12 @@ class ComputedFieldFilterForm(BootstrapMixin, forms.Form):
         queryset=ContentType.objects.filter(FeatureQuery("custom_fields").get_query()).order_by("app_label", "model"),
         required=False,
         label="Content Type",
+    )
+    context_source = forms.MultipleChoiceField(
+        choices=TemplateContextSourceChoices.CHOICES,
+        required=False,
+        widget=StaticSelect2Multiple(),
+        label="Context source",
     )
 
 

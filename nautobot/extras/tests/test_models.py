@@ -19,6 +19,7 @@ from django.db.models import ProtectedError
 from django.db.models.deletion import Collector
 from django.db.utils import IntegrityError
 from django.test import override_settings, tag
+from django.urls import reverse
 from django.utils.timezone import get_default_timezone, now
 from django_celery_beat.tzcrontab import TzAwareCrontab
 from git import GitCommandError
@@ -55,6 +56,7 @@ from nautobot.extras.choices import (
     ScheduledJobStateChoices,
     SecretsGroupAccessTypeChoices,
     SecretsGroupSecretTypeChoices,
+    TemplateContextSourceChoices,
 )
 from nautobot.extras.constants import (
     JOB_LOG_MAX_ABSOLUTE_URL_LENGTH,
@@ -887,6 +889,89 @@ class ComputedFieldTest(ModelTestCases.BaseModelTestCase):
         created_fields[1].refresh_from_db()
         self.assertEqual(created_fields[0].template, "{{ obj.name }}")  # Original template
         self.assertEqual(created_fields[1].template, "{{ obj.id }}")  # Original template
+
+
+@override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+class ComputedFieldContextSourceTest(TestCase):
+    """Tests for the `context_source` and `context_depth` of a `ComputedField`."""
+
+    def setUp(self):
+        super().setUp()
+        self.location = Location.objects.first()
+        self.location_ct = ContentType.objects.get_for_model(Location)
+
+    def test_clean_validates_context_depth(self):
+        requires_serialized = "A context depth greater than 0 requires the serialized context source."
+        too_deep = "The context depth may not be greater than 1."
+        for context_source, context_depth, errors in (
+            (TemplateContextSourceChoices.INSECURE, 1, [requires_serialized]),
+            (TemplateContextSourceChoices.SERIALIZED, 2, [too_deep]),
+            (TemplateContextSourceChoices.INSECURE, 2, [requires_serialized, too_deep]),
+            (TemplateContextSourceChoices.SERIALIZED, 1, []),
+        ):
+            with self.subTest(context_source=context_source, context_depth=context_depth):
+                computed_field = ComputedField(
+                    content_type=self.location_ct,
+                    label="Depth Test",
+                    template="{{ obj.name }}",
+                    context_source=context_source,
+                    context_depth=context_depth,
+                )
+                if not errors:
+                    computed_field.clean()
+                else:
+                    with self.assertRaises(ValidationError) as context:
+                        computed_field.clean()
+                    self.assertEqual(context.exception.message_dict, {"context_depth": errors})
+
+    def test_render_passes_object_as_context_source_selects(self):
+        computed_field = ComputedField.objects.create(
+            content_type=self.location_ct, label="Is Mapping", template="{{ obj is mapping }}|{{ obj.name }}"
+        )
+        self.assertEqual(computed_field.render({"obj": self.location}), f"False|{self.location.name}")
+
+        computed_field.context_source = TemplateContextSourceChoices.SERIALIZED
+        computed_field.validated_save()
+        self.assertEqual(computed_field.render({"obj": self.location}), f"True|{self.location.name}")
+
+    def test_serialized_render_applies_user_permissions_to_related_objects(self):
+        computed_field = ComputedField.objects.create(
+            content_type=self.location_ct,
+            label="Status Name",
+            template="{{ obj.status.name }}",
+            context_source=TemplateContextSourceChoices.SERIALIZED,
+            context_depth=1,
+        )
+        with self.subTest("no user"):
+            self.assertEqual(computed_field.render({"obj": self.location}), "")
+        with self.subTest("user without permission to view the status"):
+            self.assertEqual(computed_field.render({"obj": self.location}, user=self.user), "")
+        with self.subTest("user with permission to view the status"):
+            self.add_permissions("extras.view_status")
+            # A new instance, as the permission backend caches each user's permissions on the instance.
+            user = get_user_model().objects.get(pk=self.user.pk)
+            self.assertEqual(computed_field.render({"obj": self.location}, user=user), self.location.status.name)
+
+    def test_rest_api_renders_computed_fields_for_requesting_user(self):
+        ComputedField.objects.create(
+            content_type=self.location_ct,
+            key="status_name",
+            label="Status Name",
+            template="{{ obj.status.name }}",
+            context_source=TemplateContextSourceChoices.SERIALIZED,
+            context_depth=1,
+        )
+        self.add_permissions("dcim.view_location")
+        url = reverse("dcim-api:location-detail", kwargs={"pk": self.location.pk}) + "?include=computed_fields"
+
+        response = self.client.get(url)
+        self.assertHttpStatus(response, 200)
+        self.assertEqual(response.json()["computed_fields"]["status_name"], "")
+
+        self.add_permissions("extras.view_status")
+        response = self.client.get(url)
+        self.assertHttpStatus(response, 200)
+        self.assertEqual(response.json()["computed_fields"]["status_name"], self.location.status.name)
 
 
 class ConfigContextTest(ModelTestCases.BaseModelTestCase):

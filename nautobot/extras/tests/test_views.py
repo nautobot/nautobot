@@ -65,6 +65,7 @@ from nautobot.extras.choices import (
     ScheduledJobStateChoices,
     SecretsGroupAccessTypeChoices,
     SecretsGroupSecretTypeChoices,
+    TemplateContextSourceChoices,
     WebhookHttpMethodChoices,
 )
 from nautobot.extras.constants import HTTP_CONTENT_TYPE_JSON, JOB_OVERRIDABLE_FIELDS
@@ -1949,6 +1950,8 @@ class ComputedFieldTestCase(
             "key": "computed_field_four",
             "label": "Computed Field Four",
             "template": "{{ obj.name }} is the best Location!",
+            "context_source": TemplateContextSourceChoices.SERIALIZED,
+            "context_depth": 1,
             "fallback_value": ":skull_emoji:",
             "weight": 100,
         }
@@ -1960,6 +1963,8 @@ class ComputedFieldTestCase(
             "fallback_value": "Fallback from bulk edit",
             "weight": 50,
             "advanced_ui": True,
+            "context_source": TemplateContextSourceChoices.SERIALIZED,
+            "context_depth": 1,
         }
 
         cls.slug_test_object = "Computed Field Five"

@@ -1,12 +1,20 @@
 from django.apps import apps
+from django.contrib.contenttypes.models import ContentType
 from django.test import RequestFactory
 from django.urls import reverse
 from django.utils.html import escape
 from jsonschema import Draft7Validator
 
 from nautobot.core.testing import TestCase
-from nautobot.extras.models import ConfigContext, ConfigContextSchema, GitRepository, Job, JobResult
-from nautobot.extras.tables import ConfigContextSchemaValidationStateColumn, JobResultTable, JobTable
+from nautobot.dcim.models import Location
+from nautobot.extras.choices import TemplateContextSourceChoices
+from nautobot.extras.models import ComputedField, ConfigContext, ConfigContextSchema, GitRepository, Job, JobResult
+from nautobot.extras.tables import (
+    ComputedFieldTable,
+    ConfigContextSchemaValidationStateColumn,
+    JobResultTable,
+    JobTable,
+)
 
 
 class ConfigContextSchemaValidationStateColumnTestCase(TestCase):
@@ -142,3 +150,24 @@ class JobResultTableTestCase(TestCase):
         cell = next(iter(table.rows)).get_cell("queue_name")
 
         self.assertEqual(cell, table.default)
+
+
+class ComputedFieldTableTestCase(TestCase):
+    def test_context_source_column_renders_badge_for_stored_value(self):
+        location_ct = ContentType.objects.get_for_model(Location)
+        for context_source, css_class, label in (
+            (TemplateContextSourceChoices.INSECURE, "bg-warning", "Insecure (deprecated)"),
+            (TemplateContextSourceChoices.SERIALIZED, "bg-success", "Serialized"),
+        ):
+            with self.subTest(context_source=context_source):
+                computed_field = ComputedField.objects.create(
+                    content_type=location_ct,
+                    label=f"Badge {context_source}",
+                    template="{{ obj.name }}",
+                    context_source=context_source,
+                )
+                table = ComputedFieldTable(ComputedField.objects.filter(pk=computed_field.pk))
+                cell = next(iter(table.rows)).get_cell("context_source")
+                self.assertIn(css_class, cell)
+                self.assertIn(label, cell)
+                self.assertNotIn("unrecognized", cell)

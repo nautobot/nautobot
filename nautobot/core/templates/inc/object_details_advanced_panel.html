@@ -1,3 +1,4 @@
+{% load computed_fields %}
 {% load helpers %}
 
 {% if object.pk %}
@@ -109,6 +110,7 @@
             </table>
         </div>
     </div>
-    {% include 'inc/custom_fields/panel.html' with custom_fields=object.get_custom_field_groupings_advanced computed_fields=object.get_computed_fields_grouping_advanced computed_fields_advanced_ui=True %}
+    {% computed_fields_grouping object advanced_ui=True as computed_fields_advanced %}
+    {% include 'inc/custom_fields/panel.html' with custom_fields=object.get_custom_field_groupings_advanced computed_fields=computed_fields_advanced computed_fields_advanced_ui=True %}
     {% include 'inc/relationships/panel_override.html' with relationships_fields_override=object.get_relationships_data_advanced_fields %}
 {% endif %}

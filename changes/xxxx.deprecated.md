@@ -1,0 +1,1 @@
+Deprecated the "insecure" context source of Computed Fields, in which the template receives the model instance itself. Existing Computed Fields, and those created through the REST API without a `context_source`, continue to use it.
