@@ -11,12 +11,12 @@ model:
 
 import re
 from urllib.parse import parse_qsl, urlencode, urlsplit
-import warnings
 
 from playwright.sync_api import expect
 
 from nautobot.playwright.base_page import BasePage
 from nautobot.playwright.bulk_edit_page import BulkEditPage
+from nautobot.playwright.helpers import method_deprecated_in_favor_of
 
 
 class ListPage(BasePage):
@@ -281,26 +281,20 @@ class ListPage(BasePage):
     # Deprecated: the bulk edit form has its own page object, BulkEditPage
     # -------------------------------------------------------------------------
 
-    def _bulk_edit_page(self, name):
-        """Warn that ListPage.*name* is deprecated, and return a BulkEditPage for the same browser page."""
-        warnings.warn(
-            f"ListPage.{name} is deprecated. Use BulkEditPage.{name} from nautobot.playwright.bulk_edit_page.",
-            DeprecationWarning,
-            stacklevel=3,
-        )
-        return BulkEditPage(self.page, self.base_url)
-
+    @method_deprecated_in_favor_of(BulkEditPage.expect_bulk_edit_count)
     def expect_bulk_edit_count(self, count):
         """Deprecated. Call `BulkEditPage.expect_bulk_edit_count` instead."""
-        self._bulk_edit_page("expect_bulk_edit_count").expect_bulk_edit_count(count)
+        BulkEditPage(self.page, self.base_url).expect_bulk_edit_count(count)
 
+    @method_deprecated_in_favor_of(BulkEditPage.get_bulk_edit_pks)
     def get_bulk_edit_pks(self) -> list:
         """Deprecated. Call `BulkEditPage.get_bulk_edit_pks` instead."""
-        return self._bulk_edit_page("get_bulk_edit_pks").get_bulk_edit_pks()
+        return BulkEditPage(self.page, self.base_url).get_bulk_edit_pks()
 
+    @method_deprecated_in_favor_of(BulkEditPage.apply_bulk_edit)
     def apply_bulk_edit(self) -> str:
         """Deprecated. Call `BulkEditPage.apply_bulk_edit` instead."""
-        return self._bulk_edit_page("apply_bulk_edit").apply_bulk_edit()
+        return BulkEditPage(self.page, self.base_url).apply_bulk_edit()
 
     # -------------------------------------------------------------------------
     # Overview rows
