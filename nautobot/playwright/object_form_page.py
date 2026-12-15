@@ -1,6 +1,6 @@
 """Shared page object for object add and edit forms.
 
-Subclasses set ADD_PATH, and EDIT_PATH when a test opens the edit form by URL:
+Subclasses set ADD_PATH. A subclass also sets EDIT_PATH if a test opens the edit form by URL with navigate_to_edit():
 
     class DeviceCreatePage(ObjectFormPage):
         ADD_PATH = "/dcim/devices/add/"
