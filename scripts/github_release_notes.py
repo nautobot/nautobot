@@ -59,7 +59,7 @@ CODE_OR_INLINE_LINK_RE = re.compile(
 REFERENCE_LINK_RE = re.compile(r"^[ \t]*\[[^\]]+\]:[ \t]*(?P<target>\S+)")
 URL_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 DATA_TABLE_RE = re.compile(r"^(?P<indent>[ \t]*)\{data-table[ \t]+[^}]+\}[ \t]*$", re.MULTILINE)
-COMMENT_LINE_RE = re.compile(r"^[ \t]*<!--.*-->[ \t]*$")
+COMMENT_LINE_RE = re.compile(r"^[ \t]*<!--[\s\S]*?-->[ \t]*$", re.MULTILINE)
 SUMMARY_CODE_RE = re.compile(r"`([^`]+)`")
 
 
