@@ -2,7 +2,7 @@ import csv
 from io import BytesIO, StringIO
 import json
 import os
-from unittest import skip
+from unittest import mock, skip
 import uuid
 
 from constance import config
@@ -492,6 +492,16 @@ class NautobotCSVParserTest(TestCase):
                 parser_context={"serializer_class": ipam_serializers.VLANSerializer},
             )
         self.assertEqual(str(cm.exception), "Row 1: Column 3: missing/empty header for this column")
+
+    def test_parse_malformed_data(self):
+        """Undecodable input raises a generic ParseError rather than echoing the underlying exception."""
+        with self.assertRaises(ParseError) as cm:
+            NautobotCSVParser().parse(
+                BytesIO(b"vid,name\n22,\xff\xfe\n"),
+                parser_context={"serializer_class": ipam_serializers.VLANSerializer},
+            )
+        self.assertEqual(str(cm.exception), "Unable to parse the data!")
+        self.assertIsInstance(cm.exception.__cause__, UnicodeDecodeError)
 
 
 class NautobotCSVRendererTest(TestCase):
@@ -1596,7 +1606,21 @@ class RenderJinjaViewTest(testing.APITestCase):
             **self.header,
         )
         self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
-        self.assertEqual(response.data["detail"], "Failed to render Jinja template: SECRET_KEY")
+        self.assertEqual(response.data["detail"], "Failed to render Jinja template.")
+
+    def test_render_jinja_template_failure_outside_jinja(self):
+        """An exception raised by code the template calls into is reported generically, whatever its arguments."""
+        for exception in (RuntimeError(), RuntimeError("internal detail"), OSError(2, "No such file")):
+            with self.subTest(exception=repr(exception)):
+                with mock.patch("nautobot.core.api.views.render_jinja2", side_effect=exception):
+                    response = self.client.post(
+                        reverse("core-api:render_jinja_template"),
+                        {"template_code": "{{ foo }}", "context": {}},
+                        format="json",
+                        **self.header,
+                    )
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertEqual(response.data["detail"], "Failed to render Jinja template.")
 
     def test_render_jinja_template_failures(self):
         """

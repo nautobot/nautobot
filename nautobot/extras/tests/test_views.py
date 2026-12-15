@@ -36,6 +36,7 @@ from nautobot.core.testing import (
 )
 from nautobot.core.testing.utils import extract_page_title, get_deletable_objects, post_data
 from nautobot.core.ui.object_detail import _JobModalButton
+from nautobot.core.utils.data import render_jinja2
 from nautobot.core.utils.permissions import get_permission_for_model
 from nautobot.dcim.choices import InterfaceDuplexChoices, InterfaceModeChoices, InterfaceTypeChoices
 from nautobot.dcim.models import (
@@ -2283,6 +2284,32 @@ class ContactTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         self.assertEqual(contact_association.role.pk, self.form_data["role"])
         self.assertEqual(contact_association.status.pk, self.form_data["status"])
 
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_create_new_contact_add_another(self):
+        """With `_addanother`, creating and assigning a contact redirects back to the form, keeping the query string
+        that identifies the object to assign the next contact to."""
+        self.add_permissions("extras.add_contact", "extras.add_contactassociation")
+        circuit = Circuit.objects.first()
+        circuit_type = ContentType.objects.get_for_model(Circuit)
+        url = (
+            f"{reverse('extras:object_contact_add')}"
+            f"?associated_object_type={circuit_type.pk}&associated_object_id={circuit.pk}"
+        )
+        data = {
+            **self.form_data,
+            "associated_object_type": circuit_type.pk,
+            "associated_object_id": circuit.pk,
+            "role": Role.objects.get_for_model(ContactAssociation).first().pk,
+            "status": Status.objects.get_for_model(ContactAssociation).first().pk,
+            "_addanother": "",
+        }
+        response = self.client.post(url, data=post_data(data))
+        self.assertHttpStatus(response, 302)
+        self.assertEqual(response.url, url)
+        self.assertTrue(
+            ContactAssociation.objects.filter(contact__name="new contact", associated_object_id=circuit.pk).exists()
+        )
+
 
 class ContactAssociationTestCase(
     ViewTestCases.BulkDeleteObjectsViewTestCase,
@@ -3115,6 +3142,39 @@ class CustomLinkRenderingTestCase(TestCase):
         content = extract_page_body(response.content.decode(response.charset))
         self.assertIn('href="/dcim/locations/"', content, content)
         self.assertNotIn("disallowed scheme", content, content)
+
+    def test_custom_link_render_error_has_tooltip(self):
+        """A custom link that fails to render shows its error in a tooltip on a wrapper around the disabled button."""
+        content_type = ContentType.objects.get_for_model(Location)
+        location_type = LocationType.objects.get(name="Campus")
+        status = Status.objects.get_for_model(Location).first()
+        location = Location.objects.create(name="Test Location", location_type=location_type, status=status)
+        with self.assertRaises(Exception) as cm:
+            render_jinja2("{{ obj | bar }}", {"obj": location})
+        error = escape(str(cm.exception))
+
+        icon = '<span aria-hidden="true" class="mdi mdi-alert me-4"></span>Broken'
+        for group_name, wrapper_class, link_class, link_body in [
+            ("", "d-inline-block", "btn btn-secondary disabled", icon),
+            ("Links", "d-block", "disabled dropdown-item", f'<span class="text-secondary">{icon}</span>'),
+        ]:
+            with self.subTest(group_name=group_name):
+                CustomLink.objects.all().delete()
+                CustomLink.objects.create(
+                    content_type=content_type,
+                    name="Broken",
+                    text="{{ obj | bar }}",
+                    target_url="/dcim/locations/",
+                    group_name=group_name,
+                    new_window=False,
+                )
+                response = self.client.get(location.get_absolute_url(), follow=True)
+                self.assertBodyContains(
+                    response,
+                    f'<span class="{wrapper_class}" tabindex="0" data-bs-toggle="tooltip" data-bs-title="{error}">'
+                    f'<a aria-disabled="true" class="{link_class}">{link_body}</a></span>',
+                    html=True,
+                )
 
 
 class DynamicGroupTestCase(
@@ -7054,6 +7114,46 @@ class JobTestCase(
         self.assertEqual(errors, ["role: Select a valid choice. That choice is not one of the available choices."])
         self.assertEqual(JobResult.objects.filter(job_model=job_model).count(), job_result_count)
 
+    def test_run_object_vars_embedded_search_only_outside_modal(self):
+        """Object variables get an embedded-search button, never an embedded-create one, and neither in a Job modal."""
+        job_model = Job.objects.get_for_class_path("object_vars.TestObjectVars")
+        job_model.enabled = True
+        job_model.validated_save()
+        # Embedded create would otherwise render, since the user is allowed to create the related objects.
+        self.add_permissions("extras.run_job", "extras.add_role")
+        run_url = reverse("extras:job_run", kwargs={"pk": job_model.pk})
+        search_button = f'hx-get="{reverse("search_content_type", kwargs={"content_type": "extras.role"})}'
+        create_button = f'hx-get="{reverse("extras:role_add")}'
+        htmx_modal_headers = {"HX-Request": "true", "HX-Trigger": "job-form-modal"}
+
+        # Each submission lacks the required `role`, so the view re-renders the form rather than running the Job.
+        cases = (
+            ("job form page", lambda: self.client.get(run_url), True),
+            ("job form page with errors", lambda: self.client.post(run_url, self.data_run_immediately), True),
+            (
+                "job modal",
+                lambda: self.client.post(run_url, {"render_job_form": True}, headers=htmx_modal_headers),
+                False,
+            ),
+            (
+                "job modal with errors",
+                lambda: self.client.post(
+                    run_url, {**self.data_run_immediately, "job_form_modal": True}, headers=htmx_modal_headers
+                ),
+                False,
+            ),
+        )
+        for label, get_response, expect_search in cases:
+            with self.subTest(label):
+                response = get_response()
+                self.assertHttpStatus(response, 200)
+                content = response.content.decode(response.charset)
+                self.assertEqual(content.count(search_button), 2 if expect_search else 0)
+                self.assertNotIn(create_button, content)
+                if expect_search:
+                    # The modal that the search button opens.
+                    self.assertIn('id="embedded_action_modal"', content)
+
     @mock.patch("nautobot.extras.views.get_worker_count", return_value=1)
     @mock.patch("nautobot.extras.models.mixins.ApprovableModelMixin.begin_approval_workflow")
     def test_immediate_job_run_with_args_no_trigger_approval(self, mock_begin_approval_workflow, _):
@@ -7677,6 +7777,30 @@ class JobButtonRenderingTestCase(TestCase):
         content = extract_page_body(response.content.decode(response.charset))
         self.assertNotIn("<script>alert", content, content)
         self.assertIn("&lt;script&gt;alert", content, content)
+
+    def test_job_button_render_error_has_tooltip(self):
+        """A job button that fails to render shows its error in a tooltip on a wrapper around the disabled button."""
+        self.job_button_1.text = "{{ obj | bar }}"
+        self.job_button_1.validated_save()
+        with self.assertRaises(Exception) as cm:
+            render_jinja2(self.job_button_1.text, {"obj": self.location_type})
+        error = escape(str(cm.exception))
+
+        for group_name, wrapper_class, button_class in [
+            ("", "d-inline-block", "btn btn-secondary disabled"),
+            ("Jobs", "d-block", "btn btn-link dropdown-item disabled"),
+        ]:
+            with self.subTest(group_name=group_name):
+                self.job_button_1.group_name = group_name
+                self.job_button_1.validated_save()
+                response = self.client.get(self.location_type.get_absolute_url(), follow=True)
+                self.assertBodyContains(
+                    response,
+                    f'<span class="{wrapper_class}" tabindex="0" data-bs-toggle="tooltip" data-bs-title="{error}">'
+                    f'<a aria-disabled="true" class="{button_class}">'
+                    f'<span class="mdi mdi-alert"></span> {self.job_button_1.name}</a></span>',
+                    html=True,
+                )
 
     def test_view_object_with_unsafe_name(self):
         """Ensure that JobButton names can't be used as a vector for XSS."""

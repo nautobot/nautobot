@@ -1,0 +1,1 @@
+Fixed `ListPage.navigate()` and the Edit Selected selector for a list page whose `LIST_PATH` includes a query string.

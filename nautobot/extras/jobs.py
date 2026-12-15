@@ -40,8 +40,14 @@ from nautobot.core.forms import (
     JSONField,
     restrict_form_fields,
 )
+from nautobot.core.forms.fields import DynamicModelChoiceMixin
 from nautobot.core.forms.widgets import ClearableFileInput
-from nautobot.core.models.querysets import get_related_paths, restrict_queryset, restrict_related_lookups
+from nautobot.core.models.querysets import (
+    get_related_paths,
+    LookupNotPermitted,
+    restrict_queryset,
+    restrict_related_lookups,
+)
 from nautobot.core.utils.cache import construct_cache_key
 from nautobot.core.utils.config import get_settings_or_config
 from nautobot.core.utils.logging import sanitize
@@ -488,17 +494,21 @@ class BaseJob:
         return file_vars
 
     @classmethod
-    def as_form_class(cls):
+    def as_form_class(cls, as_job_modal=False):
         """
         Dynamically generate a Django form class corresponding to the variables in this Job.
 
         In most cases you should use `.as_form()` instead of calling this method directly.
         """
         fields = {name: var.as_field() for name, var in cls._get_vars().items()}
+        for field in fields.values():
+            if isinstance(field, DynamicModelChoiceMixin):
+                field.embedded_search = not as_job_modal
+                field.embedded_create = False
         return type("JobForm", (JobForm,), fields)
 
     @classmethod
-    def as_form(cls, data=None, files=None, initial=None, approval_view=False):
+    def as_form(cls, data=None, files=None, initial=None, approval_view=False, as_job_modal=False):
         """
         Return a Django form with job-specific fields only (Job Data section).
 
@@ -507,7 +517,7 @@ class BaseJob:
 
         To limit object variables to objects that a user may view, pass the form to `restrict_form_fields()`.
         """
-        form = cls.as_form_class()(data, files, initial=initial)
+        form = cls.as_form_class(as_job_modal=as_job_modal)(data, files, initial=initial)
 
         try:
             job_model = JobModel.objects.get(module_name=cls.__module__, job_class_name=cls.__name__)
@@ -747,8 +757,8 @@ class BaseJob:
                             if request is None:
                                 request = mock_wsgi_request(user=user)
                             queryset = restrict_related_lookups(queryset, value, request)
-                    except ValueError as e:
-                        raise ValidationError({field_name: str(e)}) from e
+                    except LookupNotPermitted as e:
+                        raise ValidationError({field_name: e.args[0]}) from e
                 try:
                     if isinstance(value, dict):
                         return_data[field_name] = queryset.get(**value)
