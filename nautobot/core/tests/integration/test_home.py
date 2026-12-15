@@ -2,7 +2,7 @@
 
 import pytest
 
-from nautobot.playwright.helpers import log_in
+from nautobot.playwright.helpers import log_in, unique_name
 from nautobot.playwright.home_page import HomePage
 
 # The panels and items under test, keyed by the names that the home page displays (as
@@ -44,8 +44,27 @@ class HomeTestCase:
                 home.expect_item(panel_name, item_name, href=item["path"])
 
     @pytest.mark.behavioral
-    def test_homepage_render_counters(self, auth_page, base_url, api_count):
+    def test_homepage_render_counters(self, auth_page, base_url, api_count, create_object, status_for):
         """Each item's counter equals the REST API count for the admin, who can view every object."""
+        # The CI data has no power panels or power feeds. Without these, the Power counts would compare 0 with 0.
+        unique = unique_name()
+        location_type = create_object(
+            "dcim/location-types/", name=f"{unique}-location-type", content_types=["dcim.powerpanel"]
+        )
+        location = create_object(
+            "dcim/locations/",
+            name=f"{unique}-location",
+            location_type=location_type["id"],
+            status=status_for("dcim.location")["id"],
+        )
+        power_panel = create_object("dcim/power-panels/", name=f"{unique}-power-panel", location=location["id"])
+        create_object(
+            "dcim/power-feeds/",
+            name=f"{unique}-power-feed",
+            power_panel=power_panel["id"],
+            status=status_for("dcim.powerfeed")["id"],
+        )
+
         home = HomePage(auth_page, base_url)
         home.navigate()
         home.expect_loaded()
