@@ -90,9 +90,9 @@ def _limit_violations(depth, aliases, max_depth, max_aliases):
     A limit of 0 or less disables that check.
     """
     messages = []
-    if max_depth > 0 and depth > max_depth:
+    if 0 < max_depth < depth:
         messages.append(f"Query has a depth of {depth}, exceeding the maximum of {max_depth}.")
-    if max_aliases > 0 and aliases > max_aliases:
+    if 0 < max_aliases < aliases:
         messages.append(f"Query has {aliases} aliased fields, exceeding the maximum of {max_aliases}.")
     return messages
 
