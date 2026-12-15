@@ -12,8 +12,8 @@ class SoftwareImageSummaryFormPage(ObjectFormPage):
     # The form script fills the summary and adds these links in the same API callback.
     # A visible link means the summary text is complete.
     _IMAGE_LINK = "#software_version_image_list a"
-    # The test data puts this class on a `<b>` element inside each name.
-    # The element exists only if the summary inserted a name as HTML.
+    # Each name in the test data contains a `<b>` element with this class.
+    # The summary contains that element only if it inserted a name as HTML instead of as text.
     _NAME_MARKUP = f"{_SUMMARY} .ncsat-marker"
 
     def expect_software_image_summary_to_show_as_text(self, *names):
