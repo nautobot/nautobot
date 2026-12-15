@@ -176,7 +176,7 @@ class ExtractOverviewTestCase(unittest.TestCase):
 
 class GenerateTestCase(unittest.TestCase):
     def setUp(self):
-        self.tempdir = tempfile.TemporaryDirectory()
+        self.tempdir = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
         self.addCleanup(self.tempdir.cleanup)
         self.docs_dir = Path(self.tempdir.name)
         (self.docs_dir / "release-notes").mkdir()
@@ -232,7 +232,7 @@ class GenerateTestCase(unittest.TestCase):
 
 class MainTestCase(unittest.TestCase):
     def setUp(self):
-        self.tempdir = tempfile.TemporaryDirectory()
+        self.tempdir = tempfile.TemporaryDirectory()  # pylint: disable=consider-using-with
         self.addCleanup(self.tempdir.cleanup)
         self.root = Path(self.tempdir.name)
         self.pyproject = self.root / "pyproject.toml"
