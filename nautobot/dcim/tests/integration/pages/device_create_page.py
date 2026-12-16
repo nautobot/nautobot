@@ -1,9 +1,10 @@
 """Page object for the Device add and edit forms."""
 
-from nautobot.dcim.tests.integration.pages.software_image_summary_form_page import SoftwareImageSummaryFormPage
+from nautobot.dcim.tests.integration.pages.software_image_summary_mixin import SoftwareImageSummaryMixin
+from nautobot.playwright.object_form_page import ObjectFormPage
 
 
-class DeviceCreatePage(SoftwareImageSummaryFormPage):
+class DeviceCreatePage(SoftwareImageSummaryMixin, ObjectFormPage):
     """The Device add and edit forms."""
 
     ADD_PATH = "/dcim/devices/add/"

@@ -9,8 +9,8 @@ from nautobot.dcim.tests.integration.pages.inventory_item_form_page import Inven
 from nautobot.playwright.helpers import unique_name
 from nautobot.virtualization.tests.integration.pages.virtual_machine_form_page import VirtualMachineFormPage
 
-DEVICE_TYPE_MARKER = '<b class="ncsat-marker">device type</b>'
-SOFTWARE_VERSION_MARKER = '<b class="ncsat-marker">software version</b>'
+DEVICE_TYPE_MARKER = '<b class="injected-html">device type</b>'
+SOFTWARE_VERSION_MARKER = '<b class="injected-html">software version</b>'
 
 
 @pytest.fixture
