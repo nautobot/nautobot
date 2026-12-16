@@ -2988,6 +2988,15 @@ class TestVLANGroup(ModelTestCases.BaseModelTestCase):
             group.validated_save()
         self.assertIn(f'VLAN groups may not associate to locations of type "{location_type.name}"', str(cm.exception))
 
+    def test_invalid_range(self):
+        """An invalid range is a ValidationError on "range", not an unhandled TypeError/ValueError."""
+        for value in ("5-", "-5", "abc", "1,,2"):
+            with self.subTest(value=value):
+                group = VLANGroup(name="Group 1", range=value)
+                with self.assertRaises(ValidationError) as cm:
+                    group.full_clean()
+                self.assertIn("range", cm.exception.message_dict)
+
     def test_get_next_available_vid(self):
         vlangroup = VLANGroup.objects.create(name="VLAN Group 1", range="1-6")
         status = Status.objects.get_for_model(VLAN).first()

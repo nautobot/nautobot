@@ -2203,6 +2203,16 @@ class VLANGroupTest(APIViewTestCases.APIViewTestCase):
         ]
         return [vg.pk for vg in vlangroups]
 
+    def test_update_invalid_range(self):
+        """An invalid range is a 400 Bad Request with an error on "range", not a 500 Server Error."""
+        self.add_permissions("ipam.change_vlangroup")
+        url = self._get_detail_url(self.vlan_group)
+        for value in ("5-", "-5", "abc", "1,,2"):
+            with self.subTest(value=value):
+                response = self.client.patch(url, {"range": value}, format="json", **self.header)
+                self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+                self.assertIn("range", response.data)
+
     def test_list_available_vlans(self):
         """
         Test retrieval of all available VLAN IDs within a VLANGroup.
