@@ -374,7 +374,8 @@ class BuildDocumentRecordsTests(SimpleTestCase):
             [{"device_type": None}],
         )
 
-    # A relation to a model whose natural key has only nested lookups, such as `ipam.VRFPrefixAssignment`.
+    # This record has a null relation to a model whose natural key has only nested lookups, such as
+    # `ipam.VRFPrefixAssignment`.
     NESTED_ONLY_NULL = {
         "assignment__vrf__namespace__name": CSV_NO_OBJECT,
         "assignment__vrf__rd": CSV_NO_OBJECT,
@@ -383,17 +384,17 @@ class BuildDocumentRecordsTests(SimpleTestCase):
     }
 
     def test_core_prune__relation_with_only_nested_lookups_null(self):
-        """A null relation with no lookup of its own collapses at the head, so the document imports again."""
+        """A null relation with no lookup of its own becomes `None` at its top-level key, so the document imports."""
         self.assertEqual(build_document_records([self.NESTED_ONLY_NULL]), [{"assignment": None}])
 
     def test_core_prune__relation_with_only_nested_lookups_selected(self):
-        """Selecting the relation exports its whole natural key, so a null relation collapses at the head."""
+        """With the relation selected, the export writes its whole natural key, so a null relation becomes `None`."""
         self.assertEqual(
             build_document_records([self.NESTED_ONLY_NULL], field_order=["assignment"]), [{"assignment": None}]
         )
 
     def test_core_prune__relation_with_only_nested_lookups_present(self):
-        """A relation that exists keeps its dict, and only its null relations collapse."""
+        """A relation that exists stays a dict, and only the null relations inside it become `None`."""
         self.assertEqual(
             build_document_records(
                 [

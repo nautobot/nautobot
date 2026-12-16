@@ -138,10 +138,10 @@ def _null_reference_prefixes(flat_record, field_order=None):
     about `location` itself. When the relation itself is null, its own natural-key lookup
     (`location__name`) is a sentinel too, which is what marks the head as null.
 
-    A relation whose natural key has only nested lookups has no lookup of its own to be a sentinel. For
-    example, the natural key of a related model may be `device__name` and `autonomous_system__asn`. When
-    the export wrote that relation's whole natural key and every value under it is a sentinel, the
-    relation itself is null. The CSV import reads the same values as a null relation
+    A relation whose natural key has only nested lookups has no lookup of its own that can be a sentinel.
+    For example, the natural key of the related model may be `device__name` and `autonomous_system__asn`.
+    When the export wrote the whole natural key of that relation and every value under the relation is a
+    sentinel, the relation itself is null. The CSV import reads the same values as a null relation
     (`NautobotCSVParser._collapse_null_relations`).
 
     Read from the pre-nesting record because `nest_flat_dict` maps `CSV_NO_OBJECT` ("no related object
@@ -163,12 +163,12 @@ def _null_reference_prefixes(flat_record, field_order=None):
 
 
 def _natural_key_is_exported(path, field_order):
-    """Whether the export wrote the whole natural key of the relation at `path`.
+    """Return whether the export wrote the whole natural key of the relation at `path`.
 
-    With no selection it writes every relation's natural key. With a selection it writes the natural key
-    of each relation the selection names, including the relations nested inside that natural key. A
-    selection that names only a path inside a relation (`location__parent__name`) does not write the
-    natural key of `location`.
+    With no field selection, the export writes the natural key of every relation. With a selection, the
+    export writes the natural key of each relation that the selection lists, including the relations nested
+    inside that natural key. An export whose selection lists only a path inside a relation
+    (`location__parent__name`) does not write the natural key of `location`.
     """
     if not field_order:
         return True
