@@ -129,7 +129,7 @@ def nest_flat_dict(data, null_sentinels=()):
     return result_dict
 
 
-def _null_reference_prefixes(flat_record):
+def _null_reference_prefixes(flat_record, field_order=None):
     """The relation paths that a `CSV_NO_OBJECT` in `flat_record` reports as null.
 
     The annotation that emits the sentinel tests `<relation>__isnull` on the lookup's *parent* relation
@@ -138,11 +138,41 @@ def _null_reference_prefixes(flat_record):
     about `location` itself. When the relation itself is null, its own natural-key lookup
     (`location__name`) is a sentinel too, which is what marks the head as null.
 
+    A relation whose natural key has only nested lookups has no lookup of its own to be a sentinel. For
+    example, the natural key of a related model may be `device__name` and `autonomous_system__asn`. When
+    the export wrote that relation's whole natural key and every value under it is a sentinel, the
+    relation itself is null. The CSV import reads the same values as a null relation
+    (`NautobotCSVParser._collapse_null_relations`).
+
     Read from the pre-nesting record because `nest_flat_dict` maps `CSV_NO_OBJECT` ("no related object
     at this hop") and `CSV_NULL_TYPE` ("the object exists; this one field of it is null") both to None,
     erasing the distinction this relies on.
     """
-    return {key.rsplit("__", 1)[0] for key, value in flat_record.items() if "__" in key and value == CSV_NO_OBJECT}
+    sentinel_keys = [key for key, value in flat_record.items() if "__" in key and value == CSV_NO_OBJECT]
+    null_prefixes = {key.rsplit("__", 1)[0] for key in sentinel_keys}
+    for key in sentinel_keys:
+        segments = key.split("__")
+        for depth in range(1, len(segments) - 1):
+            prefix = "__".join(segments[:depth])
+            if prefix in null_prefixes or not _natural_key_is_exported(prefix, field_order):
+                continue
+            values = [value for name, value in flat_record.items() if name.startswith(f"{prefix}__")]
+            if all(value == CSV_NO_OBJECT for value in values):
+                null_prefixes.add(prefix)
+    return null_prefixes
+
+
+def _natural_key_is_exported(path, field_order):
+    """Whether the export wrote the whole natural key of the relation at `path`.
+
+    With no selection it writes every relation's natural key. With a selection it writes the natural key
+    of each relation the selection names, including the relations nested inside that natural key. A
+    selection that names only a path inside a relation (`location__parent__name`) does not write the
+    natural key of `location`.
+    """
+    if not field_order:
+        return True
+    return any(path == entry or path.startswith(f"{entry}__") for entry in field_order)
 
 
 def _prune_missing_references(null_prefixes, prefix, value):
@@ -222,7 +252,7 @@ def build_document_records(serializer_data, field_order=None):
             if "__" in key:
                 flattened_heads.add(head)
             reshaped[key] = value
-        null_prefixes = _null_reference_prefixes(reshaped)
+        null_prefixes = _null_reference_prefixes(reshaped, field_order)
         # Ordered before nesting so that the order reaches inside a relation too: `nest_flat_dict()`
         # builds each level in the order it meets the keys, so `location__name` before `location__id`
         # here is `name` before `id` within `location` there.

@@ -324,7 +324,7 @@ class BuildDocumentRecordsTests(SimpleTestCase):
         which today drops the relation's own natural-key lookups.
         """
         self.assertEqual(
-            build_document_records([{"location__parent__name": CSV_NO_OBJECT}]),
+            build_document_records([{"location__parent__name": CSV_NO_OBJECT}], field_order=["location__parent__name"]),
             [{"location": {"parent": None}}],
         )
 
@@ -372,6 +372,40 @@ class BuildDocumentRecordsTests(SimpleTestCase):
                 [{"device_type__model": CSV_NO_OBJECT, "device_type__manufacturer__name": CSV_NO_OBJECT}]
             ),
             [{"device_type": None}],
+        )
+
+    # A relation to a model whose natural key has only nested lookups, such as `ipam.VRFPrefixAssignment`.
+    NESTED_ONLY_NULL = {
+        "assignment__vrf__namespace__name": CSV_NO_OBJECT,
+        "assignment__vrf__rd": CSV_NO_OBJECT,
+        "assignment__prefix__namespace__name": CSV_NO_OBJECT,
+        "assignment__prefix__network": CSV_NO_OBJECT,
+    }
+
+    def test_core_prune__relation_with_only_nested_lookups_null(self):
+        """A null relation with no lookup of its own collapses at the head, so the document imports again."""
+        self.assertEqual(build_document_records([self.NESTED_ONLY_NULL]), [{"assignment": None}])
+
+    def test_core_prune__relation_with_only_nested_lookups_selected(self):
+        """Selecting the relation exports its whole natural key, so a null relation collapses at the head."""
+        self.assertEqual(
+            build_document_records([self.NESTED_ONLY_NULL], field_order=["assignment"]), [{"assignment": None}]
+        )
+
+    def test_core_prune__relation_with_only_nested_lookups_present(self):
+        """A relation that exists keeps its dict, and only its null relations collapse."""
+        self.assertEqual(
+            build_document_records(
+                [
+                    {
+                        "assignment__vrf__namespace__name": "Global",
+                        "assignment__vrf__rd": "65000:1",
+                        "assignment__prefix__namespace__name": CSV_NO_OBJECT,
+                        "assignment__prefix__network": CSV_NO_OBJECT,
+                    }
+                ]
+            ),
+            [{"assignment": {"vrf": {"namespace": {"name": "Global"}, "rd": "65000:1"}, "prefix": None}}],
         )
 
     # -- custom fields have two spellings, chosen by the selection ---------------
