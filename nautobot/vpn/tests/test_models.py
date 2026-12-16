@@ -391,6 +391,43 @@ class VPNOverlayModelTestCase(VPNTerminationFixtureMixin, TestCase):
         )
         vpn.full_clean()
 
+    def test_vpn_id_numeric_is_derived_on_save(self):
+        """vpn_id_numeric holds the number when vpn_id is written with the digits 0-9 only, otherwise None."""
+        for vpn_id, expected in (
+            ("100", 100),
+            ("0100", 100),
+            ("", None),
+            ("abc", None),
+            ("+100", None),
+            ("65000:100", None),
+            ("9223372036854775807", 9223372036854775807),  # the largest value the column can hold
+            ("9223372036854775808", None),  # too large for the column
+        ):
+            with self.subTest(vpn_id=vpn_id):
+                vpn = models.VPN.objects.create(name=f"Numeric {vpn_id!r}", status=self.status, vpn_id=vpn_id)
+                vpn.refresh_from_db()
+                self.assertEqual(vpn.vpn_id_numeric, expected)
+
+    def test_vpn_id_numeric_follows_vpn_id_changes(self):
+        vpn = models.VPN.objects.create(name="Numeric Follows Test", status=self.status, vpn_id="100")
+        vpn.vpn_id = "abc"
+        vpn.save()
+        vpn.refresh_from_db()
+        self.assertIsNone(vpn.vpn_id_numeric)
+
+        vpn.vpn_id = "200"
+        vpn.save(update_fields=["vpn_id"])
+        vpn.refresh_from_db()
+        self.assertEqual(vpn.vpn_id_numeric, 200)
+
+    def test_vpn_id_numeric_orders_numerically(self):
+        """Ordering by vpn_id puts "10" before "9"; ordering by vpn_id_numeric does not."""
+        for vpn_id in ("10", "9", "100"):
+            models.VPN.objects.create(name=f"Ordering {vpn_id}", status=self.status, vpn_id=vpn_id)
+        vpns = models.VPN.objects.filter(name__startswith="Ordering ")
+        self.assertEqual(list(vpns.order_by("vpn_id").values_list("vpn_id", flat=True)), ["10", "100", "9"])
+        self.assertEqual(list(vpns.order_by("vpn_id_numeric").values_list("vpn_id", flat=True)), ["9", "10", "100"])
+
     def test_tenant_relationship(self):
         tenant = self._ensure_tenant()
         vpn = models.VPN.objects.create(
