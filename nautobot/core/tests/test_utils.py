@@ -4,6 +4,7 @@ import os
 import re
 import sys
 import tempfile
+import tracemalloc
 from unittest import mock
 import uuid
 import warnings
@@ -27,7 +28,7 @@ from nautobot.circuits import models as circuits_models
 from nautobot.core import exceptions, forms, settings_funcs
 from nautobot.core.api import utils as api_utils
 from nautobot.core.celery.encoders import NautobotKombuJSONEncoder
-from nautobot.core.forms.utils import compress_range
+from nautobot.core.forms.utils import compress_range, format_numeric_range, parse_numeric_range_to_intervals
 from nautobot.core.models import fields as core_fields, utils as models_utils, validators
 from nautobot.core.testing import TestCase
 from nautobot.core.utils import data as data_utils, deprecation, filtering, lookup, querysets, requests
@@ -995,6 +996,93 @@ class CompressRangeTest(TestCase):
                 (600, 600),
             ],
         )
+
+
+class NumericRangeIntervalsTest(TestCase):
+    """Tests for parse_numeric_range_to_intervals() and format_numeric_range()."""
+
+    def test_parse_valid(self):
+        for value, expected in (
+            ("5", [(5, 5)]),
+            ("0", [(0, 0)]),
+            ("5-5", [(5, 5)]),
+            ("1-5", [(1, 5)]),
+            ("1-3,5", [(1, 3), (5, 5)]),
+            ("5,1-3", [(1, 3), (5, 5)]),  # sorted
+            ("5,5,5", [(5, 5)]),  # duplicates
+            ("1-5,3-8", [(1, 8)]),  # overlapping items are merged
+            ("1-5,2-3", [(1, 5)]),  # an item inside another is merged
+            ("1-3,4-6", [(1, 6)]),  # touching items are merged
+            ("5,1-3,2-6,7", [(1, 7)]),
+            (" 10 - 20 , 5 ", [(5, 5), (10, 20)]),  # whitespace around numbers
+            ("007", [(7, 7)]),  # leading zeros
+            ("10000-19999,30000-30999", [(10000, 19999), (30000, 30999)]),
+            ("1-16777214", [(1, 16777214)]),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(parse_numeric_range_to_intervals(value), expected)
+
+    def test_parse_invalid(self):
+        for value in (
+            "",
+            "   ",
+            ",",
+            "1,,2",
+            "1,",
+            ",1",
+            "5-",
+            "-5",
+            "-",
+            "1-2-3",
+            "1--2",
+            "+5",
+            "abc",
+            "0x10",
+            "1.5",
+            "1 2",
+            "٣",  # ARABIC-INDIC DIGIT THREE: a Unicode digit, but not 0-9
+            "20-10",  # reversed
+            "20-10,5",
+        ):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    parse_numeric_range_to_intervals(value)
+
+    def test_parse_non_string(self):
+        for value in (None, 5, [1, 2]):
+            with self.subTest(value=value):
+                with self.assertRaises(TypeError):
+                    parse_numeric_range_to_intervals(value)
+
+    def test_parse_large_range_is_not_expanded(self):
+        """Expanding 1-16777214 into a list would take gigabytes; parsing must stay small."""
+        tracemalloc.start()
+        try:
+            intervals = parse_numeric_range_to_intervals("1-16777214")
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertEqual(intervals, [(1, 16777214)])
+        self.assertLess(peak, 1024 * 1024)
+
+    def test_format(self):
+        for intervals, expected in (
+            ([], ""),
+            ([(5, 5)], "5"),
+            ([(1, 3), (5, 5)], "1-3,5"),
+            ([(1, 16777214)], "1-16777214"),
+        ):
+            with self.subTest(intervals=intervals):
+                self.assertEqual(format_numeric_range(intervals), expected)
+
+    def test_round_trip(self):
+        for value, expected in (
+            ("1-3,5", "1-3,5"),
+            ("5,1-3,2-6,7", "1-7"),
+            (" 10 - 20 , 5 ", "5,10-20"),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(format_numeric_range(parse_numeric_range_to_intervals(value)), expected)
 
 
 class SlugifyFunctionsTest(TestCase):
