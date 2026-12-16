@@ -354,6 +354,34 @@ class VPNOverlayModelTestCase(VPNTerminationFixtureMixin, TestCase):
             vpn.full_clean()
         self.assertIn("vpn_id", context.exception.message_dict)
 
+    def test_vpn_id_vxlan_requires_plain_digits(self):
+        """int() accepts all of these as 100 or 1000, but a VNI must be written with the digits 0-9 only."""
+        for vpn_id in (
+            "+100",
+            "1_000",
+            "\u0661\u0660\u0660",  # 100 in Arabic-Indic digits
+            "\uff11\uff10\uff10",  # 100 in fullwidth digits
+        ):
+            with self.subTest(vpn_id=vpn_id):
+                vpn = models.VPN(
+                    name=f"Non-plain VNI {vpn_id}",
+                    service_type=choices.VPNServiceTypeChoices.TYPE_VXLAN,
+                    status=self.status,
+                    vpn_id=vpn_id,
+                )
+                with self.assertRaises(ValidationError) as context:
+                    vpn.full_clean()
+                self.assertIn("vpn_id", context.exception.message_dict)
+
+    def test_vpn_id_vxlan_leading_zeros_allowed(self):
+        vpn = models.VPN(
+            name="Leading Zeros VNI Test",
+            service_type=choices.VPNServiceTypeChoices.TYPE_VXLAN,
+            status=self.status,
+            vpn_id="0100",
+        )
+        vpn.full_clean()
+
     def test_vpn_id_non_vxlan_type_allows_large_value(self):
         vpn = models.VPN(
             name="Large VPLS ID Test",
