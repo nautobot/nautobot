@@ -6,6 +6,7 @@ test files, so a markup change is a one-file fix; test bodies read as user inten
 """
 
 import re
+import warnings
 
 from playwright.sync_api import expect, Page
 
@@ -17,11 +18,9 @@ class BasePage:
     # hx-indicator target) while a fragment request is in flight; it is the only
     # in-page loading indicator core renders.
     _LOADING_INDICATOR = ".htmx-request"
-    # A list view renders its table empty and loads the rows in a second request. The `hx-trigger="load"` attribute
-    # on the wrapper starts that request. The page has no event or attribute that marks the end of the request, so
-    # `_TABLE_LOADED` reads the state that htmx stores on the wrapper element. htmx 2 sets `loaded` to true just
-    # before it sends the request, and sets `xhr` back to null when the request ends, whether it succeeds or fails.
-    # On a page without the wrapper, `_TABLE_LOADED` returns true, so `wait_for_load()` does not wait.
+    # A list view loads its rows in a second htmx request, started by `hx-trigger="load"` on the wrapper. No event
+    # marks the end of that request, so `_TABLE_LOADED` reads htmx's internal state on the wrapper: `loaded` is set
+    # before the request and `xhr` is cleared when it ends. A page without the wrapper counts as loaded.
     _TABLE_WRAPPER = "#object_table_wrapper"
     _TABLE_LOADED = """(selector) => {
         const wrapper = document.querySelector(selector);
@@ -120,6 +119,11 @@ class BasePage:
 
     def _click_and_wait_for_navigation(self, selector, timeout=15_000):
         """Deprecated alias of `click_and_wait_for_navigation`, kept for page objects that still call it."""
+        warnings.warn(
+            "BasePage._click_and_wait_for_navigation is deprecated. Use click_and_wait_for_navigation instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
         self.click_and_wait_for_navigation(selector, timeout=timeout)
 
     # -------------------------------------------------------------------------
