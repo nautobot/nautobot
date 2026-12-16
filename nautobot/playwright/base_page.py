@@ -124,6 +124,10 @@ class BasePage:
         """Assert (auto-retrying) that the open dropdown has exactly *count* options containing *text*."""
         expect(self.page.locator(self._OPEN_DROPDOWN_OPTIONS).filter(has_text=text)).to_have_count(count)
 
+    def expect_dropdown_options(self, names):
+        """Assert (auto-retrying) that the open dropdown lists exactly *names*, in order."""
+        expect(self.page.locator(self._OPEN_DROPDOWN_OPTIONS)).to_have_text(names)
+
     def expect_no_filter_options(self):
         """Assert (auto-retrying) that the open dropdown shows "No results found"."""
         expect(self.page.locator(self._OPEN_DROPDOWN_MESSAGE)).to_have_text("No results found")

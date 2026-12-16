@@ -21,6 +21,9 @@ class ObjectFormPage(BasePage):
     _HEADING = "#page-title"
     # A text field renders as an input or, for longer text such as JSON, a textarea.
     _TEXT_FIELD = "input[name='{field_name}'], textarea[name='{field_name}']"
+    # A related field is a hidden <select>. Select2 shows the selected option's text in the container next to it.
+    _RELATED_FIELD = "select[name='{field_name}']"
+    _RELATED_FIELD_SELECTION = "select[name='{field_name}'] + span.select2-container .select2-selection__rendered"
     # The add form has a Create button and the edit form has an Update button.
     _SUBMIT_BUTTON = "button[name='_create'], button[name='_update']"
     # render_field.html wraps each field in a container that gets the has-error class when the field is invalid,
@@ -49,6 +52,14 @@ class ObjectFormPage(BasePage):
     def fill_input(self, field_name, value):
         """Type *value* into the text input or textarea named *field_name*."""
         self.page.locator(self._TEXT_FIELD.format(field_name=field_name)).fill(value)
+
+    def expect_related(self, field_name, record):
+        """Assert (auto-retrying) that the field *field_name* selects the API *record* and shows its `display` text."""
+        expect(self.page.locator(self._RELATED_FIELD.format(field_name=field_name))).to_have_value(record["id"])
+        # The rendered selection also contains the clear button's "×", so check that it contains the text.
+        expect(self.page.locator(self._RELATED_FIELD_SELECTION.format(field_name=field_name))).to_contain_text(
+            record["display"]
+        )
 
     def pick_related(self, field_name, record, search=None):
         """Pick the API *record* in the Select2 field *field_name* by its `display` text.

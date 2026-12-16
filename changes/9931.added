@@ -1,0 +1,2 @@
+Added `expect_dropdown_options` to `nautobot.playwright.base_page.BasePage`.
+Added `expect_related` to `nautobot.playwright.object_form_page.ObjectFormPage`.
