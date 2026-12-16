@@ -2997,6 +2997,13 @@ class TestVLANGroup(ModelTestCases.BaseModelTestCase):
                     group.full_clean()
                 self.assertIn("range", cm.exception.message_dict)
 
+    def test_reversed_range_is_rejected(self):
+        """A reversed item is an error; "20-10,5" used to be saved as just "5"."""
+        group = VLANGroup(name="Group 1", range="20-10,5")
+        with self.assertRaises(ValidationError) as cm:
+            group.full_clean()
+        self.assertIn("did you mean '10-20'?", cm.exception.message_dict["range"][0])
+
     def test_get_next_available_vid(self):
         vlangroup = VLANGroup.objects.create(name="VLAN Group 1", range="1-6")
         status = Status.objects.get_for_model(VLAN).first()

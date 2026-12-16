@@ -88,7 +88,7 @@ def parse_numeric_range_to_intervals(input_string: str) -> list[tuple[int, int]]
         start = int(match.group(1))
         end = int(match.group(2)) if match.group(2) is not None else start
         if start > end:
-            raise ValueError(f"Invalid range item {item.strip()!r}: start is greater than end.")
+            raise ValueError(f"Range item {item.strip()!r} is reversed; did you mean '{end}-{start}'?")
         intervals.append((start, end))
 
     intervals.sort()

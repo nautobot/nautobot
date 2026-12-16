@@ -1102,6 +1102,16 @@ class PositiveRangeNumberTextFieldTest(TestCase):
                     self.field.clean(value, None)
                 self.assertEqual(cm.exception.code, "invalid")
 
+    def test_invalid_message_explains_the_problem(self):
+        for value, expected in (
+            ("20-10,5", "Range item '20-10' is reversed; did you mean '10-20'?"),
+            ("5%", "Invalid range item '5%'."),  # a "%" in user input must not break message formatting
+        ):
+            with self.subTest(value=value):
+                with self.assertRaises(ValidationError) as cm:
+                    self.field.clean(value, None)
+                self.assertIn(expected, cm.exception.messages[0])
+
     def test_clean_out_of_range(self):
         for value in ("0-5", "50-101", "1-16777214"):
             with self.subTest(value=value):

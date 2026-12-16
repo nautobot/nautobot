@@ -428,7 +428,7 @@ class TagsField(TaggableManager):
 
 class PositiveRangeNumberTextField(models.TextField):
     default_error_messages = {
-        "invalid": "Invalid value. Specify a value using non-negative integers in a range format (i.e. '10-20').",
+        "invalid": "Invalid value. Specify a value using non-negative integers in a range format (i.e. '10-20'). %(reason)s",
     }
 
     description = "A text based representation of positive number range."
@@ -457,7 +457,9 @@ class PositiveRangeNumberTextField(models.TextField):
             raise exceptions.ValidationError(
                 self.error_messages["invalid"],
                 code="invalid",
-                params={"value": value},
+                # Pass the reason as a parameter, not inside the message itself: Django %-formats the message,
+                # so a "%" typed by the user would break it.
+                params={"value": value, "reason": str(err)},
             ) from err
 
         return format_numeric_range(intervals)
