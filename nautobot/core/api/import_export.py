@@ -138,11 +138,9 @@ def _null_reference_prefixes(flat_record, field_order=None):
     about `location` itself. When the relation itself is null, its own natural-key lookup
     (`location__name`) is a sentinel too, which is what marks the head as null.
 
-    A relation whose natural key has only nested lookups has no lookup of its own that can be a sentinel.
-    For example, the natural key of the related model may be `device__name` and `autonomous_system__asn`.
-    When the export wrote the whole natural key of that relation and every value under the relation is a
-    sentinel, the relation itself is null. The CSV import reads the same values as a null relation
-    (`NautobotCSVParser._collapse_null_relations`).
+    A relation whose natural key has only nested lookups, such as `device__name` and
+    `autonomous_system__asn`, has no sentinel of its own. It is null when the export wrote its whole
+    natural key and every value under it is a sentinel, as in `NautobotCSVParser._collapse_null_relations`.
 
     Read from the pre-nesting record because `nest_flat_dict` maps `CSV_NO_OBJECT` ("no related object
     at this hop") and `CSV_NULL_TYPE` ("the object exists; this one field of it is null") both to None,
@@ -165,10 +163,7 @@ def _null_reference_prefixes(flat_record, field_order=None):
 def _natural_key_is_exported(path, field_order):
     """Return whether the export wrote the whole natural key of the relation at `path`.
 
-    With no field selection, the export writes the natural key of every relation. With a selection, the
-    export writes the natural key of each relation that the selection lists, including the relations nested
-    inside that natural key. An export whose selection lists only a path inside a relation
-    (`location__parent__name`) does not write the natural key of `location`.
+    A selection of only `location__parent__name` does not write the natural key of `location`.
     """
     if not field_order:
         return True
