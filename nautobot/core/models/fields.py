@@ -438,6 +438,15 @@ class PositiveRangeNumberTextField(models.TextField):
         self.min_boundary = min_boundary
         self.max_boundary = max_boundary
 
+    def deconstruct(self):
+        """Include the boundaries so that migrations (and historical models) keep them."""
+        name, path, args, kwargs = super().deconstruct()
+        if self.min_boundary != 0:
+            kwargs["min_boundary"] = self.min_boundary
+        if self.max_boundary is not None:
+            kwargs["max_boundary"] = self.max_boundary
+        return name, path, args, kwargs
+
     def to_python(self, value):
         if value is None:
             return None

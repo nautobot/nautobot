@@ -1139,6 +1139,24 @@ class PositiveRangeNumberTextFieldTest(TestCase):
         self.assertEqual(value, "1-16777214")
         self.assertLess(peak, 1024 * 1024)
 
+    def test_deconstruct(self):
+        """Migrations rebuild the field from deconstruct(), so the boundaries must survive the round trip."""
+        for kwargs, expected in (
+            ({}, {}),  # defaults are left out, as Django does for its own fields
+            ({"min_boundary": 1, "max_boundary": 4094}, {"min_boundary": 1, "max_boundary": 4094}),
+            ({"min_boundary": 0, "max_boundary": 0}, {"max_boundary": 0}),
+        ):
+            with self.subTest(kwargs=kwargs):
+                field = core_fields.PositiveRangeNumberTextField(**kwargs)
+                _, _, args, deconstructed = field.deconstruct()
+                self.assertEqual(
+                    {key: deconstructed[key] for key in ("min_boundary", "max_boundary") if key in deconstructed},
+                    expected,
+                )
+                rebuilt = core_fields.PositiveRangeNumberTextField(*args, **deconstructed)
+                self.assertEqual(rebuilt.min_boundary, field.min_boundary)
+                self.assertEqual(rebuilt.max_boundary, field.max_boundary)
+
 
 class SlugifyFunctionsTest(TestCase):
     """Test custom slugify functions."""
