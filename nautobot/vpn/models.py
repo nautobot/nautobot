@@ -283,6 +283,16 @@ class VPN(PrimaryModel):  # pylint: disable=too-many-ancestors
     name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, unique=True)
     description = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
     vpn_id = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True, verbose_name="Identifier")
+    # Kept in sync with vpn_id by save(), for numeric filtering and ordering. Anything that bypasses save()
+    # (QuerySet.update(), bulk_create(), bulk_update(), raw SQL) leaves it stale.
+    vpn_id_numeric = models.PositiveBigIntegerField(
+        null=True,
+        blank=True,
+        editable=False,
+        db_index=True,
+        verbose_name="Numeric identifier",
+        help_text="Set automatically when the identifier is written with the digits 0-9 only.",
+    )
     vpn_profile = models.ForeignKey(
         to="vpn.VPNProfile",
         on_delete=models.PROTECT,
@@ -369,6 +379,18 @@ class VPN(PrimaryModel):  # pylint: disable=too-many-ancestors
                         )
                     }
                 )
+
+    def save(self, *args, **kwargs):
+        vpn_id_numeric = numeric_vpn_id(self.vpn_id)
+        if vpn_id_numeric is not None and vpn_id_numeric > models.BigIntegerField.MAX_BIGINT:
+            # Non-VXLAN identifiers can be longer than the column allows; leave those out of numeric lookups.
+            vpn_id_numeric = None
+        self.vpn_id_numeric = vpn_id_numeric
+        # With update_fields, Django saves only the fields listed, so save vpn_id_numeric along with vpn_id.
+        update_fields = kwargs.get("update_fields")
+        if update_fields is not None and "vpn_id" in update_fields:
+            kwargs["update_fields"] = {*update_fields, "vpn_id_numeric"}
+        super().save(*args, **kwargs)
 
 
 @extras_features(
