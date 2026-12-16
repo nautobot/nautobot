@@ -1085,6 +1085,61 @@ class NumericRangeIntervalsTest(TestCase):
                 self.assertEqual(format_numeric_range(parse_numeric_range_to_intervals(value)), expected)
 
 
+class PositiveRangeNumberTextFieldTest(TestCase):
+    """Tests for the PositiveRangeNumberTextField model field."""
+
+    def setUp(self):
+        super().setUp()
+        self.field = core_fields.PositiveRangeNumberTextField(min_boundary=1, max_boundary=100)
+
+    def test_clean_normalizes(self):
+        self.assertEqual(self.field.clean(" 20 - 30 , 5,6 ", None), "5-6,20-30")
+
+    def test_clean_invalid(self):
+        for value in ("", "5-", "-5", "abc", "1,,2"):
+            with self.subTest(value=value):
+                with self.assertRaises(ValidationError) as cm:
+                    self.field.clean(value, None)
+                self.assertEqual(cm.exception.code, "invalid")
+
+    def test_clean_out_of_range(self):
+        for value in ("0-5", "50-101", "1-16777214"):
+            with self.subTest(value=value):
+                with self.assertRaises(ValidationError) as cm:
+                    self.field.clean(value, None)
+                self.assertEqual(cm.exception.code, "outofrange")
+
+    def test_out_of_range_message(self):
+        """A max_boundary of 0 is a real limit, not "unlimited"."""
+        for min_boundary, max_boundary, value, expected in (
+            (5, None, "1-3", "between 5-unlimited"),
+            (0, 0, "1", "between 0-0"),
+        ):
+            with self.subTest(max_boundary=max_boundary):
+                field = core_fields.PositiveRangeNumberTextField(min_boundary=min_boundary, max_boundary=max_boundary)
+                with self.assertRaises(ValidationError) as cm:
+                    field.clean(value, None)
+                self.assertIn(expected, cm.exception.messages[0])
+
+    def test_no_state_shared_between_values(self):
+        """One field object serves every model instance, so validating one value must not depend on another."""
+        first = self.field.to_python("1-5")
+        self.field.to_python("500")  # meanwhile, another instance parses an out-of-range value
+        self.field.validate(first, None)  # "1-5" is in range and must not raise
+
+    def test_large_range_is_not_expanded(self):
+        """Expanding 1-16777214 into a list would take gigabytes; cleaning it must stay small."""
+        field = core_fields.PositiveRangeNumberTextField(min_boundary=1, max_boundary=16777214)
+        tracemalloc.start()
+        try:
+            value = field.clean("1-16777214", None)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertEqual(value, "1-16777214")
+        self.assertLess(peak, 1024 * 1024)
+
+
 class SlugifyFunctionsTest(TestCase):
     """Test custom slugify functions."""
 
