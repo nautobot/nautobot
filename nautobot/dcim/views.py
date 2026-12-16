@@ -2980,6 +2980,17 @@ class DeviceUIViewSet(NautobotUIViewSet):
             if key == "software_version":
                 instance = get_obj_from_context(context, self.context_object_key)
                 return render_software_version_and_image_files(instance, value, context)
+            if key in ("primary_ip4", "primary_ip6"):
+                instance = get_obj_from_context(context, self.context_object_key)
+                interfaces = (
+                    list(instance.all_interfaces.filter(ip_addresses=value).distinct()) if value is not None else []
+                )
+                list_url = (
+                    reverse("dcim:interface_list") + f"?device={instance.pk}&ip_addresses={value.pk}"
+                    if value is not None
+                    else None
+                )
+                return render_ip_with_nat(value, interfaces=interfaces, interfaces_list_url=list_url)
 
             return super().render_value(key, value, context)
 
@@ -3368,10 +3379,6 @@ class DeviceUIViewSet(NautobotUIViewSet):
                     "software_version",
                 ],
                 key_transforms={"controller_managed_device_group__controller": "Managed By Controller"},
-                value_transforms={
-                    "primary_ip4": [render_ip_with_nat],
-                    "primary_ip6": [render_ip_with_nat],
-                },
                 hide_if_unset=["controller_managed_device_group__controller"],
             ),
             DevicePowerUtilizationPanel(
@@ -7061,9 +7068,27 @@ class VirtualDeviceContextUIViewSet(NautobotUIViewSet):
             ]
         }
     )
+
+    class VirtualDeviceContextFieldsPanel(object_detail.ObjectFieldsPanel):
+        """ObjectFieldsPanel with context-aware rendering of `primary_ip4`/`primary_ip6`."""
+
+        def render_value(self, key, value, context):
+            if key in ("primary_ip4", "primary_ip6"):
+                instance = get_obj_from_context(context, self.context_object_key)
+                interfaces = (
+                    list(instance.interfaces.filter(ip_addresses=value).distinct()) if value is not None else []
+                )
+                list_url = (
+                    reverse("dcim:interface_list") + f"?virtual_device_contexts={instance.pk}&ip_addresses={value.pk}"
+                    if value is not None
+                    else None
+                )
+                return render_ip_with_nat(value, interfaces=interfaces, interfaces_list_url=list_url)
+            return super().render_value(key, value, context)
+
     object_detail_content = object_detail.ObjectDetailContent(
         panels=(
-            object_detail.ObjectFieldsPanel(
+            VirtualDeviceContextFieldsPanel(
                 section=SectionChoices.LEFT_HALF,
                 weight=100,
                 fields="__all__",

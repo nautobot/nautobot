@@ -1,0 +1,1 @@
+Added display of the associated interface (e.g. `10.32.128.11/27 (branch) on Loopback1`) for the `primary_ip4` and `primary_ip6` fields on the Device, VirtualDeviceContext, and VirtualMachine detail views, including handling for primary IPs assigned to multiple interfaces or to no interface.
