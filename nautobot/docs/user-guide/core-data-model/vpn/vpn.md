@@ -49,5 +49,5 @@ The `extra_attributes` field is a free-form JSON field for storing scalar servic
 
 The following validation rules apply to VPNs:
 
-- VXLAN-based service types (`vxlan`, `vxlan-evpn`) require the VPN identifier to be a numeric VNI (VXLAN Network Identifier) in the range 1 to 16,777,214.
+- VXLAN-based service types (`vxlan`, `vxlan-evpn`) require the VPN identifier to be a numeric VNI (VXLAN Network Identifier) in the range 1 to 16,777,214, written with the digits 0-9 only (for example `100`, not `+100` or `1_000`).
 - Point-to-point service types (`vpws`, `evpn-vpws`, `epl`, `evpl`) limit [VPN Terminations](vpntermination.md) to a maximum of two per VPN.

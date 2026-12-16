@@ -257,6 +257,18 @@ class VPNProfilePhase2PolicyAssignment(BaseModel):
         return f"{self.vpn_profile}: {self.vpn_phase2_policy}"
 
 
+def numeric_vpn_id(vpn_id):
+    """Return the integer value of a VPN identifier written with the digits 0-9 only, otherwise None.
+
+    `int()` alone is too lenient here: it also accepts `"+100"`, `"1_000"`, surrounding whitespace and
+    non-ASCII digits such as Arabic-Indic or fullwidth digits, none of which are a valid way to write an
+    identifier such as a VNI.
+    """
+    if isinstance(vpn_id, str) and vpn_id.isascii() and vpn_id.isdigit():
+        return int(vpn_id)
+    return None
+
+
 @extras_features(
     "custom_links",
     "custom_validators",
@@ -340,12 +352,13 @@ class VPN(PrimaryModel):  # pylint: disable=too-many-ancestors
             if not self.vpn_id:
                 raise ValidationError({"vpn_id": "Identifier is required for VXLAN-based VPN services."})
 
-            try:
-                vni = int(self.vpn_id)
-            except (TypeError, ValueError) as exc:
+            vni = numeric_vpn_id(self.vpn_id)
+            if vni is None:
                 raise ValidationError(
-                    {"vpn_id": "Identifier must be a numeric VNI for VXLAN-based VPN services."}
-                ) from exc
+                    {
+                        "vpn_id": "Identifier must be a numeric VNI using only the digits 0-9 for VXLAN-based VPN services."
+                    }
+                )
 
             if not (choices.VPNServiceTypeChoices.VXLAN_VNI_MIN <= vni <= choices.VPNServiceTypeChoices.VXLAN_VNI_MAX):
                 raise ValidationError(
