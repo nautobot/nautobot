@@ -2205,8 +2205,10 @@ properties:
     details: |-
       This bounds regular expressions that Nautobot did not author, such as a custom field's
       `validation_regex` or a data validation rule, when they are evaluated against data submitted by a
-      user. Some regular expressions take exponentially longer to evaluate as the value being tested
-      grows, so without a bound a single request can consume a worker indefinitely.
+      user. It also bounds each call of the `regex_findall`, `regex_match`, `regex_search`, `regex_split`
+      and `regex_sub` filters in a user-authored Jinja2 template. Some regular expressions take
+      exponentially longer to evaluate as the value being tested grows, so without a bound a single
+      request can consume a worker indefinitely.
 
       When the limit is exceeded the value is rejected with a validation error and the expression is
       logged at `ERROR` level. Raise this only if a legitimate expression is being cut short; a large

@@ -91,3 +91,45 @@ def regex_match(pattern, value, *, timeout=None):
     See `regex_search()` for the arguments, return value and exceptions.
     """
     return _bounded(compile_regex(pattern).match, pattern, value, timeout)
+
+
+def regex_findall(pattern, value, *, timeout=None):
+    """As `re.findall()`, but abort the attempt after `timeout` seconds.
+
+    See `regex_search()` for the arguments and exceptions.
+
+    Returns:
+        (list): The non-overlapping matches, as `re.findall()` returns them.
+    """
+    return _bounded(compile_regex(pattern).findall, pattern, value, timeout)
+
+
+def regex_split(pattern, value, maxsplit=0, *, timeout=None):
+    """As `re.split()`, but abort the attempt after `timeout` seconds.
+
+    See `regex_search()` for the other arguments and the exceptions.
+
+    Args:
+        maxsplit (int): The most splits to make; 0 means no limit.
+
+    Returns:
+        (list[str]): The parts of `value`.
+    """
+    compiled = compile_regex(pattern)
+    return _bounded(lambda v, timeout: compiled.split(v, maxsplit, timeout=timeout), pattern, value, timeout)
+
+
+def regex_sub(pattern, repl, value, count=0, *, timeout=None):
+    """As `re.sub()`, but abort the attempt after `timeout` seconds.
+
+    See `regex_search()` for the other arguments and the exceptions.
+
+    Args:
+        repl (str): The replacement for each match.
+        count (int): The most replacements to make; 0 means no limit.
+
+    Returns:
+        (str): `value` with the replacements made.
+    """
+    compiled = compile_regex(pattern)
+    return _bounded(lambda v, timeout: compiled.sub(repl, v, count, timeout=timeout), pattern, value, timeout)

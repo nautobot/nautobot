@@ -46,6 +46,7 @@ from nautobot.core.models.sensitive_fields import (
     non_sensitive_field_names,
     SENSITIVE_FIELD_ALIAS_PREFIX,
 )
+from nautobot.core.utils.regex import regex_findall, regex_match, regex_search, regex_split, regex_sub
 
 # Types that templates must not introspect. Attribute access is denied both on these objects and on any
 # value resolving to them.
@@ -454,3 +455,52 @@ class NautobotSandboxedEnvironment(SandboxedEnvironment):
         if hasattr(obj, "__self__") and isinstance(obj.__self__, DANGEROUS_TYPES):
             return False
         return True
+
+
+def _match_result(match):
+    """Return a match the way netutils' `regex_match` and `regex_search` filters do.
+
+    That is, the list of its groups if the pattern has any, otherwise the matched text, or `None` for no match.
+    """
+    if not match:
+        return None
+    if match.groups():
+        return list(match.groups())
+    return str(match.group())
+
+
+def jinja_regex_findall(pattern, string):
+    """The `regex_findall` Jinja filter: netutils' filter of that name, with matching bounded by `REGEX_TIMEOUT`."""
+    return regex_findall(pattern, string)
+
+
+def jinja_regex_match(pattern, string):
+    """The `regex_match` Jinja filter: netutils' filter of that name, with matching bounded by `REGEX_TIMEOUT`."""
+    return _match_result(regex_match(pattern, string))
+
+
+def jinja_regex_search(pattern, string):
+    """The `regex_search` Jinja filter: netutils' filter of that name, with matching bounded by `REGEX_TIMEOUT`."""
+    return _match_result(regex_search(pattern, string))
+
+
+def jinja_regex_split(pattern, string, maxsplit=0):
+    """The `regex_split` Jinja filter: netutils' filter of that name, with matching bounded by `REGEX_TIMEOUT`."""
+    return regex_split(pattern, string, maxsplit)
+
+
+def jinja_regex_sub(pattern, repl, string, count=0):
+    """The `regex_sub` Jinja filter: netutils' filter of that name, with matching bounded by `REGEX_TIMEOUT`."""
+    return regex_sub(pattern, repl, string, count)
+
+
+# netutils implements these filters with the standard `re` module, which cannot bound backtracking, so a pattern
+# chosen by a template author could occupy a worker indefinitely (ReDoS). These replacements take the same arguments
+# and return the same values, but match with the `regex` module under the `REGEX_TIMEOUT` setting.
+BOUNDED_REGEX_FILTERS = {
+    "regex_findall": jinja_regex_findall,
+    "regex_match": jinja_regex_match,
+    "regex_search": jinja_regex_search,
+    "regex_split": jinja_regex_split,
+    "regex_sub": jinja_regex_sub,
+}

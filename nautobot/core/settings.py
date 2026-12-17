@@ -837,6 +837,21 @@ TEMPLATES = [
                 "nautobot.core.context_processors.sso_auth",
             ],
             "environment": "nautobot.core.templating.NautobotSandboxedEnvironment",
+            # django_jinja's default extensions, apart from `CacheExtension`, `DebugExtension` and `CsrfExtension`. This
+            # engine renders user-authored templates. `{% cache %}` stores rendered output in the shared cache under a
+            # key that the template chooses, so that one user's view can be shown to another, and one template can read
+            # or pre-seed another's output. `{% debug %}` dumps the template context. `{% csrf_token %}` has no use here,
+            # because no user-authored template is given a CSRF token. Listed explicitly so that an extension added to
+            # the defaults in a later django_jinja release is not enabled without review.
+            "extensions": [
+                "jinja2.ext.do",
+                "jinja2.ext.loopcontrols",
+                "jinja2.ext.i18n",
+                "django_jinja.builtins.extensions.TimezoneExtension",
+                "django_jinja.builtins.extensions.UrlsExtension",
+                "django_jinja.builtins.extensions.StaticFilesExtension",
+                "django_jinja.builtins.extensions.DjangoFiltersExtension",
+            ],
         },
     },
 ]

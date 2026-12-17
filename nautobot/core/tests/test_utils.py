@@ -47,8 +47,11 @@ from nautobot.core.utils.module_loading import (
 )
 from nautobot.core.utils.regex import (
     InvalidRegexError,
+    regex_findall,
     regex_match,
     regex_search,
+    regex_split,
+    regex_sub,
     RegexTimeoutError,
 )
 from nautobot.data_validation import models as data_validation_models
@@ -1820,6 +1823,16 @@ class RegexUtilsTestCase(TestCase):
     def test_regex_match_is_also_bounded(self):
         with self.assertRaises(RegexTimeoutError):
             regex_match(REDOS_PATTERN, REDOS_SUBJECT, timeout=0.1)
+
+    def test_regex_findall_split_and_sub_are_also_bounded(self):
+        for name, call in (
+            ("findall", lambda: regex_findall(REDOS_PATTERN, REDOS_SUBJECT, timeout=0.1)),
+            ("split", lambda: regex_split(REDOS_PATTERN, REDOS_SUBJECT, timeout=0.1)),
+            ("sub", lambda: regex_sub(REDOS_PATTERN, "", REDOS_SUBJECT, timeout=0.1)),
+        ):
+            with self.subTest(name):
+                with self.assertRaises(RegexTimeoutError):
+                    call()
 
     @override_settings(REGEX_TIMEOUT=0.05)
     def test_configured_timeout_applies_when_not_passed_explicitly(self):
