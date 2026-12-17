@@ -148,16 +148,14 @@ def _null_reference_prefixes(flat_record, field_order=None):
     """
     sentinel_keys = [key for key, value in flat_record.items() if "__" in key and value == CSV_NO_OBJECT]
     null_prefixes = {key.rsplit("__", 1)[0] for key in sentinel_keys}
-    for key in sentinel_keys:
-        segments = key.split("__")
-        for depth in range(1, len(segments) - 1):
-            prefix = "__".join(segments[:depth])
-            if prefix in null_prefixes or not _natural_key_is_exported(prefix, field_order):
-                continue
-            values = [value for name, value in flat_record.items() if name.startswith(f"{prefix}__")]
-            if all(value == CSV_NO_OBJECT for value in values):
-                null_prefixes.add(prefix)
-    return null_prefixes
+    # The relations above each sentinel's parent, such as `routing_instance` for `routing_instance__device__name`
+    ancestors = {"__".join(key.split("__")[:depth]) for key in sentinel_keys for depth in range(1, key.count("__"))}
+    return null_prefixes | {
+        prefix
+        for prefix in ancestors - null_prefixes
+        if _natural_key_is_exported(prefix, field_order)
+        and all(value == CSV_NO_OBJECT for name, value in flat_record.items() if name.startswith(f"{prefix}__"))
+    }
 
 
 def _natural_key_is_exported(path, field_order):
