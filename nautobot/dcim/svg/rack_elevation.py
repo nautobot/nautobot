@@ -70,13 +70,17 @@ class RackElevationSVG:
         new_filter.feColorMatrix(type_="hueRotate", values="180", in_="inverted")
         drawing.defs.add(new_filter)
 
-    @staticmethod
-    def _setup_drawing(width, height):
-        drawing = svgwrite.Drawing(size=(width, height))
+    def _setup_drawing(self, width, height, face="front"):
+        drawing = svgwrite.Drawing(
+            size=(width, height),
+            **{"class": f"rack-elevation-{self.rack.id}-{face} rack_elevation invert-in-dark-mode"},
+        )
 
         # add the stylesheet
         with open(f"{settings.STATICFILES_DIRS[0]}/css/rack_elevation.css") as css_file:
-            drawing.defs.add(drawing.style(css_file.read()))
+            css_text = css_file.read()
+            css_text = css_text.replace("svg.rack-elevation", f"svg.rack-elevation-{self.rack.id}-{face}")
+            drawing.defs.add(drawing.style(css_text))
 
         # add gradients
         RackElevationSVG._add_gradient(drawing, "reserved", "#c7c7ff")
@@ -217,6 +221,7 @@ class RackElevationSVG:
         drawing = self._setup_drawing(
             unit_width + legend_width + RACK_ELEVATION_BORDER_WIDTH * 2,
             unit_height * self.rack.u_height + RACK_ELEVATION_BORDER_WIDTH * 2,
+            face=face,
         )
         reserved_units = self.rack.get_reserved_units()
 
