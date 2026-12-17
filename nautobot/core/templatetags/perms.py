@@ -13,9 +13,9 @@ def _check_permission(user, instance, action):
 
 
 @register.filter()
-def viewable_by(queryset, user):
-    """Return the objects in `queryset` (a queryset or related manager) that `user` may view."""
-    return restrict_queryset(queryset.all(), user, "view")
+def viewable_by(queryset_or_manager, user):
+    """Return the objects in `queryset_or_manager` (a queryset or related manager) that `user` may view."""
+    return restrict_queryset(queryset_or_manager.all(), user, "view")
 
 
 @register.filter()
