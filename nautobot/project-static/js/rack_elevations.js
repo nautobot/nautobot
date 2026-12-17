@@ -133,9 +133,9 @@ document.addEventListener('htmx:afterSwap', (event) => {
 
 document.addEventListener('htmx:responseError', (event) => {
     if (event.detail?.elt?.classList.contains('rack_elevation')) {
-        const rack_name = event.detail.elt.getAttribute('data-rack-name');
-        const rack_face = event.detail.elt.getAttribute('data-rack-face');
-        const device_list_url = event.detail.elt.getAttribute('data-device-list-url');
+        const rack_name = event.detail.elt.getAttribute('data-nb-rack-name');
+        const rack_face = event.detail.elt.getAttribute('data-nb-rack-face');
+        const device_list_url = event.detail.elt.getAttribute('data-nb-device-list-url');
 
         const errorContainer = document.createElement('div');
         errorContainer.setAttribute('style', 'white-space: wrap; text-align: center;');

@@ -1,19 +1,18 @@
 {% load helpers %}
-<div class="d-flex align-items-center justify-content-center"
+<div class="nb-rack-elevation"
      role="group"
-     style="margin-left: -30px"
      aria-label="{{ face|capfirst }} elevation of rack {{ object }}"
 >
     <div class="rack_elevation"
-         data-rack-face="{{ face }}"
-         data-rack-name="{{ object.name }}"
-         data-device-list-url="{% url 'dcim:device_list' %}?rack={{ object.id }}"
+         data-nb-rack-face="{{ face }}"
+         data-nb-rack-name="{{ object.name }}"
+         data-nb-device-list-url="{% url 'dcim:device_list' %}?rack={{ object.id }}"
          hx-get="{% url 'dcim:rack_elevation' pk=object.pk %}?face={{ face }}"
          hx-trigger="intersect"
          hx-swap="outerHTML"
     >
-        <div class="d-flex align-items-center justify-content-center bg-secondary bg-opacity-10 border border-secondary-subtle"
-             style="margin-left: 30px; width: {{ 'RACK_ELEVATION_DEFAULT_UNIT_WIDTH'|settings_or_config|add:4 }}px; height: {{ 'RACK_ELEVATION_DEFAULT_UNIT_HEIGHT'|settings_or_config|multiply:object.u_height|add:4 }}px"
+        <div class="nb-rack-elevation-placeholder"
+             style="width: {{ 'RACK_ELEVATION_DEFAULT_UNIT_WIDTH'|settings_or_config|add:4 }}px; height: {{ 'RACK_ELEVATION_DEFAULT_UNIT_HEIGHT'|settings_or_config|multiply:object.u_height|add:4 }}px"
         >
             <div class="spinner-border">
                 <span class="visually-hidden">Loading...</span>
