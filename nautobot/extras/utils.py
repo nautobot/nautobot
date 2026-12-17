@@ -37,6 +37,7 @@ from nautobot.core.utils.cache import construct_cache_key
 from nautobot.core.utils.config import get_settings_or_config
 from nautobot.core.utils.data import is_uuid
 from nautobot.core.utils.lookup import get_filterset_for_model, get_model_for_view_name
+from nautobot.core.utils.permissions import get_permission_for_model
 from nautobot.core.utils.requests import is_single_choice_field
 from nautobot.extras.choices import (
     ApprovalWorkflowStateChoices,
@@ -1297,6 +1298,48 @@ def get_saved_view_filter_params(pk):
     if saved_view is None:
         return {}
     return saved_view.config.get("filter_params", {})
+
+
+def user_can_replace_global_default_saved_view(user, view_name, saved_view=None):
+    """
+    Return whether `user` may change the current global default Saved View for the list view `view_name`.
+
+    Making `saved_view` the global default clears `is_global_default` on the current global default, so the user also
+    needs permission to change the current global default. Pass `saved_view` when it already exists, so that it is not
+    checked against itself.
+    """
+    # `nautobot.extras.models` imports this module, so the model is looked up from the app registry at call time.
+    saved_view_model = apps.get_model("extras", "SavedView")
+    current_defaults = saved_view_model.objects.filter(view=view_name, is_global_default=True)
+    if saved_view is not None:
+        current_defaults = current_defaults.exclude(pk=saved_view.pk)
+    changeable = saved_view_model.objects.restrict(user, "change")
+    return not current_defaults.exclude(pk__in=changeable.values("pk")).exists()
+
+
+def user_can_change_object_under_review(user, approval_workflow):
+    """
+    Return whether `user` has `change` permission on the object that `approval_workflow` reviews.
+
+    Approving or denying a stage requires this permission on the object itself, within any permission constraints.
+    A workflow whose object no longer exists cannot be approved or denied.
+    """
+    object_under_review = approval_workflow.object_under_review
+    if object_under_review is None:
+        return False
+    return user.has_perm(get_permission_for_model(object_under_review, "change"), object_under_review)
+
+
+def get_object_under_review_permission_error(approval_workflow):
+    """
+    Return the error for a user who may not approve or deny a stage of `approval_workflow`, because they lack `change`
+    permission on the object under review.
+
+    The message names the permission and the object type, but not the object, which the user may not be able to view.
+    """
+    content_type = approval_workflow.object_under_review_content_type
+    permission = f"{content_type.app_label}.change_{content_type.model}"
+    return f"You do not have the {permission} permission on the {content_type.name} under review."
 
 
 def get_pending_approval_workflow_stages(user, queryset):

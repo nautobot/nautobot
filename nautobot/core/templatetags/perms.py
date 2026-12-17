@@ -1,5 +1,7 @@
 from django import template
 
+from nautobot.core.models.querysets import restrict_queryset
+
 register = template.Library()
 
 
@@ -8,6 +10,12 @@ def _check_permission(user, instance, action):
         perm=f"{instance._meta.app_label}.{action}_{instance._meta.model_name}",
         obj=instance,
     )
+
+
+@register.filter()
+def viewable_by(queryset, user):
+    """Return the objects in `queryset` (a queryset or related manager) that `user` may view."""
+    return restrict_queryset(queryset.all(), user, "view")
 
 
 @register.filter()

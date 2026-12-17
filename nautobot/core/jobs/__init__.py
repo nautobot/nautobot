@@ -1008,6 +1008,14 @@ class ImportObjects(Job):
             # savepoint is already rolled back, so remaining rows still process.
             self.logger.error("Row %d: %s", row, exc, extra={"object": instance} if instance else {})
             raise _RowFailed from exc
+        except drf_exceptions.ValidationError as exc:
+            # A serializer's `create()` or `update()` may reject a row that passed `is_valid()`, for example on a
+            # permission check that needs the saved object. Report it the same way as `is_valid()` errors.
+            errors = exc.detail if isinstance(exc.detail, dict) else {"non_field_errors": exc.detail}
+            for field, errs in errors.items():
+                for err in errs if isinstance(errs, list) else [errs]:
+                    self.logger.error("Row %d: `%s`: `%s`", row, field, err)
+            raise _RowFailed from exc
         if denied:
             self.logger.error(
                 'Row %d: User "%s" does not have permission to %s an object with these attributes',
