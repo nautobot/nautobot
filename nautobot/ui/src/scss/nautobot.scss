@@ -140,6 +140,7 @@ $spacers: (
   16: $spacer * 1,
   20: $spacer * 1.25,
   24: $spacer * 1.5,
+  30: $spacer * 1.875,
 );
 
 /* Body */
@@ -2997,6 +2998,29 @@ ul.nb-tree-hierarchy {
   .nb-trace-end {
     margin-top: 3rem; /* 48px */
     text-align: center;
+  }
+}
+
+/* Rack elevations */
+.nb-rack-elevation-container {
+  margin-left: map.get($spacers, 30);  /* 30px */
+  text-align: center;
+
+  .nb-rack-elevation {
+    margin-left: -#{map.get($spacers, 30)};
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    .nb-rack-elevation-placeholder {
+      display: flex;
+      margin-left: map.get($spacers, 30);
+      align-items: center;
+      justify-content: center;
+      background-color: var(--#{$prefix}secondary-bg);
+      border: $border-width solid var(--#{$prefix}border-color);
+      border-radius: $border-radius;
+    }
   }
 }
 

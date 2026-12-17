@@ -35,25 +35,21 @@
     {% if page %}
         <div style="white-space: nowrap; overflow-x: scroll;">
             {% for rack in page %}
-                <div style="display: inline-block; margin-right: 12px; width: 254px">
-                    <div style="margin-left: 30px">
-                        <div class="text-center">
-                            <strong>{{ rack|hyperlinked_object }}</strong>
-                            {% if rack.role %}
-                                <br /><small class="badge" style="color: {{ rack.role.color|fgcolor }}; background-color: #{{ rack.role.color }}">{{ rack.role }}</small>
-                            {% endif %}
-                            {% if rack.facility_id %}
-                                <br /><small class="text-secondary">{{ rack.facility_id }}</small>
-                            {% endif %}
-                        </div>
+                <div class="d-inline-block me-12">
+                    <div class="nb-rack-elevation-container">
+                        <strong>{{ rack|hyperlinked_object }}</strong>
+                        {% if rack.role %}
+                            <br /><small class="badge" style="color: {{ rack.role.color|fgcolor }}; background-color: #{{ rack.role.color }}">{{ rack.role }}</small>
+                        {% endif %}
+                        {% if rack.facility_id %}
+                            <br /><small class="text-secondary">{{ rack.facility_id }}</small>
+                        {% endif %}
                         {% include 'dcim/inc/rack_elevation.html' with object=rack face=rack_face %}
                         <div class="clearfix"></div>
-                        <div class="text-center">
-                            <strong>{{ rack|hyperlinked_object }}</strong>
-                            {% if rack.facility_id %}
-                                <small class="text-secondary">({{ rack.facility_id }})</small>
-                            {% endif %}
-                        </div>
+                        <strong>{{ rack|hyperlinked_object }}</strong>
+                        {% if rack.facility_id %}
+                            <small class="text-secondary">({{ rack.facility_id }})</small>
+                        {% endif %}
                     </div>
                 </div>
             {% endfor %}
