@@ -6,6 +6,7 @@ from unittest import expectedFailure, mock
 import uuid
 from zoneinfo import ZoneInfo
 
+from constance.models import Constance
 from django import forms as django_forms
 from django.apps import apps
 from django.conf import settings
@@ -635,6 +636,21 @@ class ComputedFieldTest(ModelTestCases.BaseModelTestCase):
             with self.subTest(template=template):
                 gadget_field.template = template
                 self.assertEqual(gadget_field.render(context={"obj": self.location1}), fallback)
+
+    def test_clean_invalid_serialized_type(self):
+        cpf = ComputedField(
+            label="Test",
+            key="test",
+            template="{{obj}}",
+            content_type=ContentType.objects.create(app_label="nosuchapp", model="nosuchmodel"),
+            context_source=TemplateContextSourceChoices.SERIALIZED,
+        )
+        with self.assertRaisesRegex(ValidationError, "Could not resolve the model"):
+            cpf.clean()
+
+        cpf.content_type = ContentType.objects.get_for_model(Constance)
+        with self.assertRaisesRegex(ValidationError, "No REST API serializer found"):
+            cpf.clean()
 
     def test_check_if_key_is_graphql_safe(self):
         """

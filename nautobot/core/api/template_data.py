@@ -8,6 +8,7 @@ a fixed set of value types (see `ALLOWED_VALUE_TYPES`); a template cannot reach 
 from collections.abc import Mapping
 import datetime
 import decimal
+import logging
 import uuid
 
 from django.contrib.auth.models import AnonymousUser
@@ -16,9 +17,12 @@ import netaddr
 from rest_framework import serializers
 from rest_framework.relations import HyperlinkedIdentityField, HyperlinkedRelatedField, ManyRelatedField
 
+from nautobot.core.api.exceptions import SerializerNotFound
 from nautobot.core.api.utils import get_serializer_for_model
 from nautobot.core.utils.requests import mock_wsgi_request
 from nautobot.ipam.api.fields import IPAddressFieldSerializer, IPFieldSerializer
+
+logger = logging.getLogger(__name__)
 
 # Serializer fields whose string representation is converted back to a Python value with the field's own
 # `to_internal_value()`, so that template filters that expect those values (such as `date`) keep working.
@@ -81,13 +85,15 @@ def get_template_safe_serialized_data(instance_or_queryset, *, user=None, depth=
 
     Returns:
         (dict, list): The object's data, or a list of each object's data in the queryset's order.
-
-    Raises:
-        SerializerNotFound: If the model has no REST API serializer.
+            May be empty if no serializer representation could be found.
     """
     many = isinstance(instance_or_queryset, QuerySet)
     model = instance_or_queryset.model if many else type(instance_or_queryset)
-    serializer_class = get_serializer_for_model(model)
+    try:
+        serializer_class = get_serializer_for_model(model)
+    except SerializerNotFound:
+        logger.exception("Asked to provide serialized data for %s, which has no known serializer", model.__name__)
+        return [] if many else {}
     # A new request, not the current one, so that query parameters such as `?include=computed_fields` cannot change
     # the fields. Rendering a computed field must never serialize computed fields, as that would render it again.
     request = mock_wsgi_request(user=user if user is not None else AnonymousUser())

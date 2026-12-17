@@ -44,7 +44,12 @@ from nautobot.core.utils.filtering import build_filter_dict_from_filterset
 from nautobot.core.utils.lookup import get_filterset_for_model
 from nautobot.core.utils.otel import traced_span
 from nautobot.core.utils.regex import regex_search
-from nautobot.extras.choices import ComputedFieldTypeChoices, CustomFieldFilterLogicChoices, CustomFieldTypeChoices
+from nautobot.extras.choices import (
+    ComputedFieldTypeChoices,
+    CustomFieldFilterLogicChoices,
+    CustomFieldTypeChoices,
+    TemplateContextSourceChoices,
+)
 from nautobot.extras.models import ChangeLoggedModel
 from nautobot.extras.models.mixins import (
     ContactMixin,
@@ -243,6 +248,23 @@ class ComputedField(
 
     def clean(self):
         super().clean()
+
+        # Inline to avoid circular import: nautobot.core.api imports nautobot.extras.api imports nautobot.extras.models
+        from nautobot.core.api.exceptions import SerializerNotFound
+        from nautobot.core.api.utils import get_serializer_for_model
+
+        if self.context_source == TemplateContextSourceChoices.SERIALIZED:
+            model_class = self.content_type.model_class()
+            if model_class is None:
+                raise ValidationError(
+                    {"context_source": "Could not resolve the model to serialize it. Is an app missing?"}
+                )
+            try:
+                get_serializer_for_model(model_class)
+            except SerializerNotFound as err:
+                raise ValidationError(
+                    {"context_source": "No REST API serializer found for this content-type, cannot serialize it."}
+                ) from err
 
         self.validate_template()
 

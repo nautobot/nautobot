@@ -3,6 +3,7 @@ from decimal import Decimal
 from unittest import mock
 import uuid
 
+from django.contrib.sessions.models import Session
 from django.test import override_settings
 from django.utils.safestring import mark_safe
 import netaddr
@@ -124,3 +125,7 @@ class GetTemplateSafeSerializedDataTestCase(TestCase):
                     data = get_template_safe_serialized_data(self.ip_address, user=self.user)
                 self.assertIs(type(data["display"]), str)
                 self.assertEqual(data["display"], expected)
+
+    def test_serializer_not_found_returns_empty_data(self):
+        self.assertEqual({}, get_template_safe_serialized_data(Session.objects.first(), user=self.user))
+        self.assertEqual([], get_template_safe_serialized_data(Session.objects.all(), user=self.user))
