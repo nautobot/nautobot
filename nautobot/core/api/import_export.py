@@ -11,6 +11,7 @@ format is not (yet) negotiable over HTTP, so it is plain functions rather than a
 """
 
 from dataclasses import dataclass
+import functools
 
 from django.core.exceptions import FieldDoesNotExist
 from rest_framework import serializers
@@ -129,7 +130,7 @@ def nest_flat_dict(data, null_sentinels=()):
     return result_dict
 
 
-def _null_reference_prefixes(flat_record, field_order=None):
+def _null_reference_prefixes(flat_record, natural_key_at=None):
     """The relation paths that a `CSV_NO_OBJECT` in `flat_record` reports as null.
 
     The annotation that emits the sentinel tests `<relation>__isnull` on the lookup's *parent* relation
@@ -139,8 +140,10 @@ def _null_reference_prefixes(flat_record, field_order=None):
     (`location__name`) is a sentinel too, which is what marks the head as null.
 
     A relation whose natural key has only nested lookups, such as `device__name` and
-    `autonomous_system__asn`, has no sentinel of its own. It is null when the export wrote its whole
+    `autonomous_system__asn`, has no sentinel of its own. It is null when `flat_record` has its whole
     natural key and every value under it is a sentinel, as in `NautobotCSVParser._collapse_null_relations`.
+    `natural_key_at(path)` returns the natural-key lookups of the related model at `path`. Without it, such a
+    relation is not marked.
 
     Read from the pre-nesting record because `nest_flat_dict` maps `CSV_NO_OBJECT` ("no related object
     at this hop") and `CSV_NULL_TYPE` ("the object exists; this one field of it is null") both to None,
@@ -148,24 +151,26 @@ def _null_reference_prefixes(flat_record, field_order=None):
     """
     sentinel_keys = [key for key, value in flat_record.items() if "__" in key and value == CSV_NO_OBJECT]
     null_prefixes = {key.rsplit("__", 1)[0] for key in sentinel_keys}
+    if natural_key_at is None:
+        return null_prefixes
     # The relations above each sentinel's parent, such as `routing_instance` for `routing_instance__device__name`
     ancestors = {"__".join(key.split("__")[:depth]) for key in sentinel_keys for depth in range(1, key.count("__"))}
     return null_prefixes | {
         prefix
         for prefix in ancestors - null_prefixes
-        if _natural_key_is_exported(prefix, field_order)
-        and all(value == CSV_NO_OBJECT for name, value in flat_record.items() if name.startswith(f"{prefix}__"))
+        # The natural key is looked up second, because only an empty relation needs it
+        if all(value == CSV_NO_OBJECT for name, value in flat_record.items() if name.startswith(f"{prefix}__"))
+        and _has_natural_key(flat_record, natural_key_at(prefix), prefix)
     }
 
 
-def _natural_key_is_exported(path, field_order):
-    """Return whether the export wrote the whole natural key of the relation at `path`.
+def _has_natural_key(flat_record, lookups, path):
+    """Return whether `flat_record` has every one of `lookups` under `path`.
 
-    A selection of only `location__parent__name` does not write the natural key of `location`.
+    An export that selects only `location__parent__name` does not have `location__name`, so the location's
+    natural key is incomplete.
     """
-    if not field_order:
-        return True
-    return any(path == entry or path.startswith(f"{entry}__") for entry in field_order)
+    return bool(lookups) and all(f"{path}__{lookup}" in flat_record for lookup in lookups)
 
 
 def _prune_missing_references(null_prefixes, prefix, value):
@@ -210,7 +215,7 @@ def selection_position(key, field_order):
     return (positions[0], own, key)
 
 
-def build_document_records(serializer_data, field_order=None):
+def build_document_records(serializer_data, field_order=None, model=None):
     """Reshape flat serializer records into the nested representation used by JSON/YAML exports.
 
     Flattened natural-key lookups (`location__name`) nest under their parent key; enum dicts collapse to
@@ -223,10 +228,17 @@ def build_document_records(serializer_data, field_order=None):
     Args:
         serializer_data (list): Flat records, as produced by a serializer in natural-key export mode.
         field_order (list, optional): The export field selection, if one is in effect.
+        model (Model, optional): The exported model. Without it, an empty relation whose natural key has only
+            nested lookups is written as a dict of nulls.
 
     Returns:
         list: The nested record dicts.
     """
+    natural_key_at = None
+    if model is not None:
+        # Once per relation path for all the records: a tree model's natural key reads its depth from the cache
+        natural_key_at = functools.cache(lambda path: natural_key_lookups_for(_related_model_at(model, path)))
+
     selected_custom_fields = None
     if field_order and "custom_fields" not in field_order:
         selected_custom_fields = [entry for entry in field_order if entry.startswith("cf_")]
@@ -245,7 +257,7 @@ def build_document_records(serializer_data, field_order=None):
             if "__" in key:
                 flattened_heads.add(head)
             reshaped[key] = value
-        null_prefixes = _null_reference_prefixes(reshaped, field_order)
+        null_prefixes = _null_reference_prefixes(reshaped, natural_key_at)
         # Ordered before nesting so that the order reaches inside a relation too: `nest_flat_dict()`
         # builds each level in the order it meets the keys, so `location__name` before `location__id`
         # here is `name` before `id` within `location` there.
@@ -368,6 +380,20 @@ def natural_key_lookups_for(model):
         return None
 
 
+def _related_model_at(model, path):
+    """Return the model that `path` leads to from `model` through single-object relations, else None."""
+    related_model = model
+    for segment in path.split("__"):
+        if related_model is None:
+            return None
+        try:
+            field = related_model._meta.get_field(segment)
+        except FieldDoesNotExist:
+            return None
+        related_model = field.related_model if not (field.many_to_many or field.one_to_many) else None
+    return related_model
+
+
 def expand_relation_paths(model, paths):
     """Expand each nested path that ends at a related object into that object's natural-key lookups.
 
@@ -383,19 +409,8 @@ def expand_relation_paths(model, paths):
     expanded = []
     for path in paths:
         replacement = [path]
-        if "__" in path:
-            related_model = model
-            for segment in path.split("__"):
-                try:
-                    field = related_model._meta.get_field(segment)
-                except FieldDoesNotExist:
-                    related_model = None
-                    break
-                related_model = field.related_model if not (field.many_to_many or field.one_to_many) else None
-                if related_model is None:
-                    break
-            if lookups := natural_key_lookups_for(related_model):
-                replacement = [f"{path}__{lookup}" for lookup in lookups]
+        if "__" in path and (lookups := natural_key_lookups_for(_related_model_at(model, path))):
+            replacement = [f"{path}__{lookup}" for lookup in lookups]
         expanded.extend(entry for entry in replacement if entry not in expanded)
     return expanded
 

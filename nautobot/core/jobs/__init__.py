@@ -650,7 +650,10 @@ class ExportObjectList(Job):
         Returns the file extension for `export_format`.
         """
         metadata = build_import_metadata(f"{content_type.app_label}.{content_type.model}", match_fields=match_fields)
-        chunks = (build_document_records(records, field_order=export_field_paths) for records in record_chunks)
+        model = content_type.model_class()
+        chunks = (
+            build_document_records(records, field_order=export_field_paths, model=model) for records in record_chunks
+        )
         if export_format == "json":
             # `json.dumps(document, indent=2)`, opened up after the metadata so the records can follow
             stream.write(json.dumps(metadata, indent=2).removesuffix("\n}"))

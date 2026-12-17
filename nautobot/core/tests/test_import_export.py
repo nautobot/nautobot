@@ -97,7 +97,9 @@ from nautobot.extras.api.serializers import ObjectChangeSerializer, StatusSerial
 from nautobot.extras.choices import CustomFieldTypeChoices, JobResultStatusChoices, LogLevelChoices
 from nautobot.extras.models import (
     ApprovalWorkflowDefinition,
+    ApprovalWorkflowStage,
     ApprovalWorkflowStageDefinition,
+    ApprovalWorkflowStageResponse,
     Contact,
     ContactAssociation,
     CustomField,
@@ -324,7 +326,7 @@ class BuildDocumentRecordsTests(SimpleTestCase):
         which today drops the relation's own natural-key lookups.
         """
         self.assertEqual(
-            build_document_records([{"location__parent__name": CSV_NO_OBJECT}], field_order=["location__parent__name"]),
+            build_document_records([{"location__parent__name": CSV_NO_OBJECT}]),
             [{"location": {"parent": None}}],
         )
 
@@ -374,39 +376,43 @@ class BuildDocumentRecordsTests(SimpleTestCase):
             [{"device_type": None}],
         )
 
-    # This record has a null relation to a model whose natural key has only nested lookups, such as
-    # `ipam.VRFPrefixAssignment`.
-    NESTED_ONLY_NULL = {
-        "assignment__vrf__namespace__name": CSV_NO_OBJECT,
-        "assignment__vrf__rd": CSV_NO_OBJECT,
-        "assignment__prefix__namespace__name": CSV_NO_OBJECT,
-        "assignment__prefix__network": CSV_NO_OBJECT,
-    }
+    # `ApprovalWorkflowStage` is the only core model whose natural key has only nested lookups and that another
+    # core model has a foreign key to.
+    def stage_record(self, values=None):
+        """Return a response record with the stage's whole natural key, `NoObject` except where `values` says."""
+        return {
+            f"approval_workflow_stage__{lookup}": (values or {}).get(lookup, CSV_NO_OBJECT)
+            for lookup in ApprovalWorkflowStage.csv_natural_key_field_lookups()
+        }
 
     def test_core_prune__relation_with_only_nested_lookups_null(self):
-        """A null relation with no lookup of its own becomes `None` at its top-level key, so the document imports."""
-        self.assertEqual(build_document_records([self.NESTED_ONLY_NULL]), [{"assignment": None}])
-
-    def test_core_prune__relation_with_only_nested_lookups_selected(self):
-        """With the relation selected, the export writes its whole natural key, so a null relation becomes `None`."""
+        """An empty relation with no lookup of its own becomes `None`, so the document imports."""
         self.assertEqual(
-            build_document_records([self.NESTED_ONLY_NULL], field_order=["assignment"]), [{"assignment": None}]
+            build_document_records([self.stage_record()], model=ApprovalWorkflowStageResponse),
+            [{"approval_workflow_stage": None}],
+        )
+
+    def test_core_prune__relation_with_only_nested_lookups_selected_by_lookup(self):
+        """A selection of the relation's natural-key lookups without its name, as the export dialog sends, gives `None`."""
+        record = self.stage_record()
+        self.assertEqual(
+            build_document_records([record], field_order=list(record), model=ApprovalWorkflowStageResponse),
+            [{"approval_workflow_stage": None}],
         )
 
     def test_core_prune__relation_with_only_nested_lookups_present(self):
-        """A relation that exists stays a dict, and only the null relations inside it become `None`."""
+        """A relation that exists stays a dict, and only the empty relations inside it become `None`."""
+        record = self.stage_record({"approval_workflow_stage_definition__name": "Review"})
+        stage = build_document_records([record], model=ApprovalWorkflowStageResponse)[0]["approval_workflow_stage"]
+        self.assertEqual(stage["approval_workflow_stage_definition"]["name"], "Review")
+        self.assertIsNone(stage["approval_workflow"])
+
+    def test_core_prune__relation_with_partial_natural_key_kept(self):
+        """A record without the relation's whole natural key, as a selection of one nested path gives, keeps it."""
+        record = {"approval_workflow_stage__approval_workflow_stage_definition__name": CSV_NO_OBJECT}
         self.assertEqual(
-            build_document_records(
-                [
-                    {
-                        "assignment__vrf__namespace__name": "Global",
-                        "assignment__vrf__rd": "65000:1",
-                        "assignment__prefix__namespace__name": CSV_NO_OBJECT,
-                        "assignment__prefix__network": CSV_NO_OBJECT,
-                    }
-                ]
-            ),
-            [{"assignment": {"vrf": {"namespace": {"name": "Global"}, "rd": "65000:1"}, "prefix": None}}],
+            build_document_records([record], model=ApprovalWorkflowStageResponse),
+            [{"approval_workflow_stage": {"approval_workflow_stage_definition": None}}],
         )
 
     # -- custom fields have two spellings, chosen by the selection ---------------

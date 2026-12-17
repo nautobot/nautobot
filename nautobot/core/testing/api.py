@@ -978,7 +978,8 @@ class APIViewTestCases:
                 for_import_export=True,
             )
             document = build_import_document(
-                f"{content_type.app_label}.{content_type.model}", build_document_records(export_serializer.data)
+                f"{content_type.app_label}.{content_type.model}",
+                build_document_records(export_serializer.data, model=self.model),
             )
             document_json = json.dumps(document, indent=2, default=str)
 
