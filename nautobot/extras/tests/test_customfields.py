@@ -1944,14 +1944,8 @@ class CustomFieldModelTest(TestCase):
         with self.assertLogs("nautobot.extras.models.customfields", level="WARNING") as cm:
             location.full_clean()
         self.assertIn("deleted_custom_field", location._custom_field_data)
-        self.assertTrue(
-            any(
-                "Unknown field key 'deleted_custom_field' in custom field data" in record.getMessage()
-                and record.levelno == logging.WARNING
-                for record in cm.records
-            ),
-            cm.output,
-        )
+        expected = f"Unknown field key 'deleted_custom_field' in custom field data for {location} ({location.pk})."
+        self.assertIn(f"WARNING:nautobot.extras.models.customfields:{expected}", cm.output)
 
         location.save()
         location.refresh_from_db()
@@ -1959,11 +1953,11 @@ class CustomFieldModelTest(TestCase):
         self.assertEqual(location.cf["foo"], "abc")
         self.assertEqual(location.cf["remaining_integer"], 42)
 
-        # Skipping the unknown key must not bypass validation of the remaining custom fields
-        self.assertIn("deleted_custom_field", location._custom_field_data)
-        location._custom_field_data["remaining_integer"] = "not an integer"
-        with self.assertRaisesRegex(ValidationError, "Invalid value for custom field 'remaining_integer'"):
-            location.full_clean()
+        # Put the unknown key first so clean() skips it before it reaches the invalid value
+        location._custom_field_data = {"deleted_custom_field": "leftover value", "remaining_integer": "not an integer"}
+        with self.assertLogs("nautobot.extras.models.customfields", level="WARNING"):
+            with self.assertRaisesRegex(ValidationError, "Invalid value for custom field 'remaining_integer'"):
+                location.full_clean()
 
     #
     # test computed field components
