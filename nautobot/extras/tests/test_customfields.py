@@ -1923,6 +1923,48 @@ class CustomFieldModelTest(TestCase):
         location.cf["baz"] = "def"
         location.clean()
 
+    def test_clean_with_deleted_custom_field_data(self):
+        """
+        Leftover data for a deleted custom field should be skipped with a warning, not a ValidationError,
+        while data for the remaining custom fields is still validated.
+        """
+        cf_integer = CustomField.objects.create(
+            key="remaining_integer", type=CustomFieldTypeChoices.TYPE_INTEGER, label="Remaining Integer"
+        )
+        cf_integer.content_types.set([ContentType.objects.get_for_model(Location)])
+
+        location = Location(name="Test Location", status=self.location_status, location_type=self.lt)
+        # Simulate leftover data from a custom field that was deleted before DeleteCustomFieldData cleaned it up
+        location._custom_field_data["deleted_custom_field"] = "leftover value"
+        location._custom_field_data["foo"] = "abc"
+        location._custom_field_data["remaining_integer"] = 42
+        self.assertFalse(CustomField.objects.filter(key="deleted_custom_field").exists())
+
+        # The unknown key is skipped with a warning naming it; valid remaining values pass validation
+        with self.assertLogs("nautobot.extras.models.customfields", level="WARNING") as cm:
+            location.full_clean()
+        self.assertIn("deleted_custom_field", location._custom_field_data)
+        self.assertTrue(
+            any(
+                "Unknown field key 'deleted_custom_field' in custom field data" in record.getMessage()
+                and record.levelno == logging.WARNING
+                for record in cm.records
+            ),
+            cm.output,
+        )
+
+        location.save()
+        location.refresh_from_db()
+        self.assertEqual(location._custom_field_data["deleted_custom_field"], "leftover value")
+        self.assertEqual(location.cf["foo"], "abc")
+        self.assertEqual(location.cf["remaining_integer"], 42)
+
+        # Skipping the unknown key must not bypass validation of the remaining custom fields
+        self.assertIn("deleted_custom_field", location._custom_field_data)
+        location._custom_field_data["remaining_integer"] = "not an integer"
+        with self.assertRaisesRegex(ValidationError, "Invalid value for custom field 'remaining_integer'"):
+            location.full_clean()
+
     #
     # test computed field components
     #
