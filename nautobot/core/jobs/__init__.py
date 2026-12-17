@@ -1014,7 +1014,9 @@ class ImportObjects(Job):
             errors = exc.detail if isinstance(exc.detail, dict) else {"non_field_errors": exc.detail}
             for field, errs in errors.items():
                 for err in errs if isinstance(errs, list) else [errs]:
-                    self.logger.error("Row %d: `%s`: `%s`", row, field, err)
+                    self.logger.error(
+                        "Row %d: `%s`: `%s`", row, field, err, extra={"object": instance} if instance else {}
+                    )
             raise _RowFailed from exc
         if denied:
             self.logger.error(

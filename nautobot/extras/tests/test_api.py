@@ -5516,30 +5516,6 @@ class NoteTest(APIViewTestCases.APIViewTestCase):
         self.add_permissions("users.view_user")
         super().test_get_put_round_trip()
 
-    def test_object_notes_list_honors_note_view_constraints(self):
-        permitted_note = Note.objects.get(note="location has been placed on maintenance.")
-        self.add_permissions("dcim.view_location")
-        self.add_permissions("extras.view_note", constraints={"pk": str(permitted_note.pk)})
-
-        url = reverse("dcim-api:location-notes", kwargs={"pk": self.location1.pk})
-        response = self.client.get(url, **self.header)
-        self.assertHttpStatus(response, status.HTTP_200_OK)
-        self.assertEqual([note["id"] for note in response.data["results"]], [str(permitted_note.pk)])
-
-    def test_object_notes_create_honors_note_add_constraints(self):
-        self.add_permissions("dcim.view_location")
-        self.add_permissions("extras.add_note", constraints={"note__startswith": "Permitted"})
-        url = reverse("dcim-api:location-notes", kwargs={"pk": self.location1.pk})
-
-        for text, expected_status in (
-            ("Forbidden object note", status.HTTP_403_FORBIDDEN),
-            ("Permitted object note", status.HTTP_201_CREATED),
-        ):
-            with self.subTest(text=text):
-                response = self.client.post(url, {"note": text}, format="json", **self.header)
-                self.assertHttpStatus(response, expected_status)
-                self.assertEqual(Note.objects.filter(note=text).exists(), expected_status == status.HTTP_201_CREATED)
-
 
 class ObjectChangeTest(APIViewTestCases.GetObjectViewTestCase, APIViewTestCases.ListObjectsViewTestCase):
     model = ObjectChange

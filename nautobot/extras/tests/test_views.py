@@ -3856,7 +3856,8 @@ class DynamicGroupTestCase(
         self.client.post(reverse("extras:dynamicgroup_bulk_assign"), data=data)
         self.assertQuerySetEqual(group.members, [permitted_location])
 
-    # TODO: negative tests for bulk assign - global and object-level permission violations, invalid data, etc.
+    # TODO: more negative tests for bulk assign - missing global permissions, `add` constraints on static group
+    # associations and dynamic groups, invalid data, etc.
 
 
 class ExportTemplateTestCase(
