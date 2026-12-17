@@ -19,7 +19,7 @@ from django.forms import (
     ModelMultipleChoiceField,
     MultipleHiddenInput,
 )
-from django.http.response import HttpResponseBadRequest, HttpResponseRedirect
+from django.http.response import HttpResponse, HttpResponseBadRequest, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template import Context
 from django.template.loader import render_to_string
@@ -27,6 +27,7 @@ from django.urls import reverse
 from django.utils.encoding import iri_to_uri
 from django.utils.html import format_html, format_html_join, mark_safe
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.generic import View
 from django_tables2 import RequestConfig
 from rest_framework.decorators import action
@@ -870,6 +871,27 @@ class RackGroupUIViewSet(NautobotUIViewSet):
 #
 
 
+class RackToggleButton(object_detail.Button):
+    def __init__(self, *, label, icon, extra_classes, **kwargs):
+        self.extra_classes = extra_classes
+        super().__init__(
+            label=label,
+            icon=icon,
+            color=ButtonColorChoices.GREY,
+            template_path="dcim/inc/rack_toggle.html",
+            attributes={"selected": "selected"},
+            **kwargs,
+        )
+
+    def get_extra_context(self, context: Context):
+        extra_context = super().get_extra_context(context)
+        attributes = extra_context.get("attributes", {}) or {}
+        attributes.setdefault("selected", "selected")
+        extra_context["attributes"] = attributes
+        extra_context["extra_classes"] = self.extra_classes
+        return extra_context
+
+
 class RackUIViewSet(NautobotUIViewSet):
     bulk_update_form_class = forms.RackBulkEditForm
     filterset_class = filters.RackFilterSet
@@ -985,26 +1007,6 @@ class RackUIViewSet(NautobotUIViewSet):
             extra_context["attributes"] = attributes
             return extra_context
 
-    class RackToggleButton(object_detail.Button):
-        def __init__(self, *, label, icon, extra_classes, **kwargs):
-            self.extra_classes = extra_classes
-            super().__init__(
-                label=label,
-                icon=icon,
-                color=ButtonColorChoices.GREY,
-                template_path="dcim/inc/rack_toggle.html",
-                attributes={"selected": "selected"},
-                **kwargs,
-            )
-
-        def get_extra_context(self, context: Context):
-            extra_context = super().get_extra_context(context)
-            attributes = extra_context.get("attributes", {}) or {}
-            attributes.setdefault("selected", "selected")
-            extra_context["attributes"] = attributes
-            extra_context["extra_classes"] = self.extra_classes
-            return extra_context
-
     object_detail_content = object_detail.ObjectDetailContent(
         panels=(
             RackObjectFieldsPanel(
@@ -1115,7 +1117,7 @@ class RackUIViewSet(NautobotUIViewSet):
             RackNavigationButton(direction="prev", weight=20),
             RackNavigationButton(direction="next", weight=30),
             RackToggleButton(
-                label="Show Device Full Name",
+                label="Show Device Full Names",
                 icon="mdi mdi-checkbox-marked-circle-outline",
                 extra_classes="toggle-fullname",
                 weight=40,
@@ -1156,6 +1158,29 @@ class RackUIViewSet(NautobotUIViewSet):
             context["next_rack"] = peer_racks.filter(name__gt=instance.name).order_by("name").first()
             context["prev_rack"] = peer_racks.filter(name__lt=instance.name).order_by("-name").first()
         return context
+
+    @action(
+        detail=True,
+        methods=["get"],
+        custom_view_base_action="view",
+    )
+    @xframe_options_sameorigin
+    def elevation(self, request, pk=None):
+        rack = get_object_or_404(self.get_queryset(), pk=pk)
+        serializer = serializers.RackElevationDetailFilterSerializer(data=request.GET)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        drawing = rack.get_elevation_svg(
+            face=data["face"],
+            user=request.user,
+            unit_width=data["unit_width"],
+            unit_height=data["unit_height"],
+            legend_width=data["legend_width"],
+            include_images=data["include_images"],
+            base_url=request.build_absolute_uri("/"),
+            display_fullname=data["display_fullname"],
+        )
+        return HttpResponse(drawing.tostring(), content_type="image/svg+xml")
 
 
 class RackElevationListView(generic.ObjectListView):
@@ -1256,6 +1281,20 @@ class RackReservationUIViewSet(NautobotUIViewSet):
                 section=SectionChoices.RIGHT_HALF,
                 weight=100,
                 template_path="dcim/rack_elevation.html",
+            ),
+        ),
+        extra_buttons=(
+            RackToggleButton(
+                label="Show Device Full Names",
+                icon="mdi mdi-checkbox-marked-circle-outline",
+                extra_classes="toggle-fullname",
+                weight=40,
+            ),
+            RackToggleButton(
+                label="Show Images",
+                icon="mdi mdi-checkbox-marked-circle-outline",
+                extra_classes="toggle-images",
+                weight=50,
             ),
         ),
     )
