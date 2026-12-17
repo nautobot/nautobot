@@ -1,15 +1,4 @@
-"""Page object for the Import Objects system job, opened from an object list view.
-
-A list view's Actions dropdown has an "Import from file" button. The button loads the
-ImportObjects job form into the generic modal over HTMX. The modal links to the full-page
-job form, which is the only place where the table of importable fields is rendered.
-The table is filled in by JavaScript each time the content type changes.
-
-    LocationsPage(auth_page, base_url).navigate()
-    import_page = ImportObjectsPage(auth_page, base_url)
-    import_page.open_full_form()
-    import_page.expect_field("shipping_address")
-"""
+"""Page object for the full-page Import Objects job form, opened from a list view's import modal."""
 
 from playwright.sync_api import expect
 
@@ -19,16 +8,9 @@ from nautobot.playwright.base_page import BasePage
 class ImportObjectsPage(BasePage):
     """The Import Objects modal on a list view, and the full-page form it links to."""
 
-    # A list view renders these two controls for a user who may add or change its objects.
-    _ACTIONS_DROPDOWN = "#actions-dropdown"
-    _IMPORT_BUTTON = "#import-button"
     # The link is in the modal, below the content type field.
     # Its query string includes the content type from the modal's form.
     _FULL_FORM_LINK = "#import-full-form-link"
-    # The content type field's Select2 widget. With allowClear, Select2 4.0 renders the clear "x"
-    # inside the selection, and clearing an option also opens the dropdown.
-    _CONTENT_TYPE_FIELD = "content_type"
-    _CONTENT_TYPE_CLEAR = "#select2-id_content_type-container .select2-selection__clear"
     # The script hides the table when no content type is selected, but leaves the old rows in the tbody.
     _FIELDS_TABLE = "#csv-fields-table"
     _FIELD_ROWS = "#csv-fields-tbody > tr"
@@ -42,36 +24,13 @@ class ImportObjectsPage(BasePage):
     # Opening the form
     # -------------------------------------------------------------------------
 
-    def _open_import_modal(self):
-        """Open the list view's Actions dropdown, click "Import from file", and wait for the modal's form to load."""
-        self.page.locator(self._ACTIONS_DROPDOWN).click()
-        self.open_modal(self._IMPORT_BUTTON, self._GENERIC_MODAL)
-        # The form inside the modal loads over HTMX after the click.
-        expect(self._full_form_link()).to_be_visible()
-
-    def _full_form_link(self):
-        """Locator for the modal's link to the full-page Import Objects form."""
-        return self.page.locator(self._GENERIC_MODAL).locator(self._FULL_FORM_LINK)
-
     def open_full_form(self):
-        """From a list view, open the import modal, follow its link to the full-page form, and wait for the field table."""
-        self._open_import_modal()
-        self._click_and_wait_for_navigation(f"{self._GENERIC_MODAL} {self._FULL_FORM_LINK}")
+        """Click the import modal's link to the full-page form, and wait for the field table."""
+        link = f"{self._GENERIC_MODAL} {self._FULL_FORM_LINK}"
+        # The form inside the modal loads over HTMX after the modal opens.
+        expect(self.page.locator(link)).to_be_visible()
+        self._click_and_wait_for_navigation(link)
         expect(self.page.locator(self._FIELDS_TABLE)).to_be_visible()
-
-    # -------------------------------------------------------------------------
-    # Content type
-    # -------------------------------------------------------------------------
-
-    def clear_content_type(self):
-        """Clear the content type field with its Select2 "x", then close the dropdown that Select2 opens on clear."""
-        self.page.locator(self._CONTENT_TYPE_CLEAR).click()
-        # Close the dropdown so that `select_content_type` can open it again with the shared Select2 helper.
-        self.close_select2_dropdown()
-
-    def select_content_type(self, search, label):
-        """Type *search* into the content type field and pick the option labelled *label*, e.g. "Circuits | circuit termination"."""
-        self.select2_filter_pick(self._CONTENT_TYPE_FIELD, search=search, pick_text=label)
 
     # -------------------------------------------------------------------------
     # Field table

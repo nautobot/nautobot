@@ -44,9 +44,11 @@ class BasePage:
     _HEADER = "#header"
     # The one modal every page includes; the favorite form is loaded into it over HTMX.
     _GENERIC_MODAL = "#nautobot-generic-modal"
-    # The open Select2 dropdown. Select2 adds the select2-container--open class to both the widget
-    # and its dropdown, so this selector also requires the select2-dropdown class to match only the dropdown.
+    # The open Select2 dropdown. Select2 adds the select2-container--open class to the widget and to the
+    # container around its dropdown. Only the second contains a .select2-dropdown element.
     _OPEN_DROPDOWN = ".select2-container--open .select2-dropdown"
+    # `initializeSelect2` sets allowClear, so Select2 renders this "x" in every field that has a value.
+    _SELECT2_CLEAR = "select[name='{field_name}'] + span.select2-container .select2-selection__clear"
     # Options and the "No results found" message in the open Select2 dropdown. The message
     # `li` also has the option class, so count options by their text.
     _OPEN_DROPDOWN_OPTIONS = ".select2-container--open .select2-results__option:not([role='group'])"
@@ -186,6 +188,12 @@ class BasePage:
         expect(self.page.locator(self._OPEN_DROPDOWN)).to_have_count(1)
         self.page.keyboard.press("Escape")
         expect(self.page.locator(self._OPEN_DROPDOWN)).to_have_count(0)
+
+    def clear_select2_field(self, field_name):
+        """Click the clear "x" of the Select2 field *field_name*, then close the dropdown that Select2 opens on clear."""
+        self.page.locator(self._SELECT2_CLEAR.format(field_name=field_name)).click()
+        # `select2_filter_search` clicks the widget, and a click on a widget whose dropdown is open closes it.
+        self.close_select2_dropdown()
 
     # -------------------------------------------------------------------------
     # Favorites

@@ -13,18 +13,22 @@ class ImportObjectsUITestCase:
     @pytest.mark.behavioral
     def test_import_objects_ui_population(self, auth_page, base_url):
         """The table shows Location fields, hides them when the content type is cleared, then shows another type's fields."""
-        LocationsPage(auth_page, base_url).navigate()
+        locations = LocationsPage(auth_page, base_url)
+        locations.navigate()
+        locations.open_import_modal()
         import_page = ImportObjectsPage(auth_page, base_url)
         import_page.open_full_form()
 
         import_page.expect_field("shipping_address")
         import_page.expect_field("facility", description="Local facility ID or description")
 
-        import_page.clear_content_type()
+        import_page.clear_select2_field("content_type")
         import_page.expect_no_field("shipping_address")
         import_page.expect_no_field("facility")
 
-        import_page.select_content_type("circuit termination", "Circuits | circuit termination")
+        import_page.select2_filter_pick(
+            "content_type", search="circuit termination", pick_text="Circuits | circuit termination"
+        )
         import_page.expect_field("upstream_speed", description="Upstream speed, if different from port speed")
         import_page.expect_no_field("shipping_address")
 
@@ -36,7 +40,9 @@ class ImportObjectsUITestCase:
         custom_field = created_html_select_custom_field["custom_field"]
         choice = created_html_select_custom_field["choice"]
         field_name = f"cf_{custom_field['key']}"
-        LocationsPage(auth_page, base_url).navigate()
+        locations = LocationsPage(auth_page, base_url)
+        locations.navigate()
+        locations.open_import_modal()
         import_page = ImportObjectsPage(auth_page, base_url)
         import_page.open_full_form()
 

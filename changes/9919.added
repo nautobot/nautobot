@@ -1,1 +1,3 @@
 Added a `close_select2_dropdown` method to the Playwright `BasePage`, which closes the open Select2 dropdown.
+Added a `clear_select2_field` method to the Playwright `BasePage`, which clears a Select2 field with its "x" and closes the dropdown that opens.
+Added an `open_import_modal` method to the Playwright `ListPage`, which opens the "Import from file" modal from the Actions dropdown.

@@ -24,6 +24,10 @@ class ListPage(BasePage):
 
     # Rendered by the add_button tag on every list view that has an add URL.
     _ADD_BUTTON = "#add-button"
+    # The list view renders the Actions dropdown and its "Import from file" button for a user who may add or
+    # change its objects. The button loads the import job form into the generic modal.
+    _ACTIONS_DROPDOWN = "#actions-dropdown"
+    _IMPORT_BUTTON = "#import-button"
     # The row selection checkbox; its value is the object's id.
     _PK_CHECKBOX = "input[name='pk']"
     # `generic/object_list.html` renders this around the table on every branch, with or without change
@@ -107,6 +111,11 @@ class ListPage(BasePage):
     def click_add(self):
         """Click Add and wait for the add form to load."""
         self._click_and_wait_for_navigation(self._ADD_BUTTON)
+
+    def open_import_modal(self):
+        """Open the Actions dropdown, click "Import from file", and wait until the import modal has opened."""
+        self.page.locator(self._ACTIONS_DROPDOWN).click()
+        self.open_modal(self._IMPORT_BUTTON, self._GENERIC_MODAL)
 
     def object_table_wrapper(self):
         """Return the locator of the wrapper around the object table. A page without it is not an object list."""
