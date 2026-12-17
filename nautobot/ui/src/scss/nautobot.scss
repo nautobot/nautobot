@@ -1948,6 +1948,18 @@ $nb-toast-variants: (
   }
 }
 
+/* Tooltips */
+/*
+ * Bootstrap adds each tooltip to `<body>`, which is a grid, before Popper positions it. Without an absolute position,
+ * the new tooltip is laid out for a moment as a grid item at the top of the page. On a page that is scrolled down, the
+ * browser's scroll anchoring then scrolls the page by the tooltip's height, so the content moves on every hover.
+ */
+.tooltip {
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  position: absolute;
+}
+
 /* Alerts */
 .alert:is(.alert-primary, .alert-info) a {
   text-decoration: underline;
