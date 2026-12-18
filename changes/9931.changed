@@ -1,0 +1,1 @@
+Moved `pick_related` from `ObjectFormPage` to `nautobot.playwright.base_page.BasePage`, so every page object has it, including `ObjectFormPage`.
