@@ -16,10 +16,13 @@ from django.db import connections, DEFAULT_DB_ALIAS
 from django.db.models.fields.reverse_related import ForeignObjectRel
 from django.test import override_settings, RequestFactory, TestCase
 from django.test.utils import CaptureQueriesContext
-from django.urls import reverse
+from django.urls import path, reverse
+from drf_spectacular.utils import extend_schema
+from drf_spectacular.views import SpectacularJSONAPIView
 from rest_framework import status
 from rest_framework.exceptions import ParseError
 from rest_framework.relations import ManyRelatedField
+from rest_framework.serializers import BaseSerializer
 from rest_framework.settings import api_settings
 from rest_framework.test import APIRequestFactory, force_authenticate
 import yaml
@@ -44,6 +47,7 @@ from nautobot.dcim import models as dcim_models
 from nautobot.dcim.api import serializers as dcim_serializers
 from nautobot.extras import choices, models as extras_models
 from nautobot.extras.api import serializers as extras_serializers
+from nautobot.extras.api.views import NoteViewSet
 from nautobot.ipam import filters as ipam_filters, models as ipam_models
 from nautobot.ipam.api import serializers as ipam_serializers, views as ipam_api_views
 from nautobot.tenancy import models as tenancy_models
@@ -1090,6 +1094,64 @@ class InvalidDepthParameterTest(testing.APITestCase):
         with override_settings(REST_API_MAX_DEPTH=10):
             response = self.client.get(f"{self.vlan_group_list_url}?depth=10", **self.header)
             self.assertHttpStatus(response, status.HTTP_200_OK)
+
+
+class SerializerDepthIsolationTest(testing.APITestCase):
+    """
+    Test that the `?depth` of a request stays with the serializer instance built for it.
+
+    The depth used to be stored only on the serializer class, where all instances share it. That changed the OpenAPI
+    schema: a serializer instance declared with `extend_schema` is created at import time and builds its fields later,
+    when the schema is first generated. It's built with the depth of the latest data request.
+    """
+
+    def test_depth_is_not_shared_between_instances(self):
+        """A serializer keeps the depth it was built for when another is built for a different depth."""
+        deep = extras_serializers.NoteSerializer(context={"depth": 1})
+        shallow = extras_serializers.NoteSerializer(context={"depth": 0})
+
+        self.assertIsInstance(deep.fields["user"], BaseSerializer)
+        self.assertNotIsInstance(shallow.fields["user"], BaseSerializer)
+
+    def test_declared_instance_is_not_affected_by_a_later_request(self):
+        """A serializer built without a request, as in a schema declaration, stays at depth 0."""
+        declared = extras_serializers.NoteSerializer(many=True)
+        # A later request to the same serializer with `?depth=1`.
+        extras_serializers.NoteSerializer(context={"depth": 1})
+
+        self.assertNotIsInstance(declared.child.fields["user"], BaseSerializer)
+
+    def test_note_schema_after_depth_request(self):
+        """A GET with ?depth=1 before the first schema request must leave Note.user brief (#9927)."""
+
+        def note_user_schema(*, request_notes_first):
+            # Use a fresh declaration like NotesViewSetMixin.notes for each run. Reusing the first
+            # declaration would reuse its cached fields and hide the bug.
+            @extend_schema(responses={200: extras_serializers.NoteSerializer(many=True)})
+            class DeclaredNoteViewSet(NoteViewSet):
+                pass
+
+            if request_notes_first:
+                response = self.client.get(reverse("extras-api:note-list"), {"depth": 1}, **self.header)
+                self.assertHttpStatus(response, status.HTTP_200_OK)
+
+            # Only include this declaration so another endpoint cannot register the Note component first.
+            patterns = [path("api/extras/notes/", DeclaredNoteViewSet.as_view({"get": "list"}))]
+            with mock.patch.object(SpectacularJSONAPIView, "patterns", patterns):
+                response = self.client.get(reverse("schema_json"), **self.header)
+            self.assertHttpStatus(response, status.HTTP_200_OK)
+            return response.json()["components"]["schemas"]["Note"]["properties"]["user"]
+
+        self.add_permissions("extras.view_note")
+        before = note_user_schema(request_notes_first=False)
+        self.assertEqual(set(before["properties"]), {"id", "object_type", "url"})
+        self.assertEqual(note_user_schema(request_notes_first=True), before)
+
+    def test_meta_reports_the_depth_of_the_latest_instance(self):
+        """The depth of the latest instance stays readable on the serializer's `Meta`, for code that reads it there."""
+        extras_serializers.NoteSerializer(context={"depth": 2})
+
+        self.assertEqual(extras_serializers.NoteSerializer.Meta.depth, 2)
 
 
 @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
