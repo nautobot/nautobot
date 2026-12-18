@@ -2,6 +2,29 @@ const ITEM_CHECKBOX_SELECTOR = 'input[type="checkbox"][name="pk"]';
 const TOGGLE_CHECKBOX_SELECTOR = 'input[type="checkbox"].toggle';
 const SELECT_ALL_BOX_SELECTOR = '#select_all_box';
 const SELECT_ALL_CHECKBOX_SELECTOR = '#select_all';
+const OBJECT_LIST_FORM_SELECTOR = '#object_list_form';
+
+/**
+ * Get row primary key checkboxes (`<input type="checkbox" name="pk">` elements) of currently selected rows.
+ * @returns {HTMLInputElement[]} Array of currently selected row primary key checkboxes.
+ */
+const getSelectedPkCheckboxes = () => [
+  ...(document
+    .querySelector(OBJECT_LIST_FORM_SELECTOR)
+    ?.querySelectorAll(`${ITEM_CHECKBOX_SELECTOR}:not(.visually-hidden):checked`) ?? []),
+];
+
+/**
+ * Get primary keys of currently selected rows, serialized as JSON.
+ * @returns {string} JSON-serialized array of currently selected row primary keys.
+ */
+export const getSelectedPks = () => JSON.stringify(getSelectedPkCheckboxes().map((checkbox) => checkbox.value));
+
+/**
+ * Check whether the `#select_all` checkbox is selected.
+ * @returns {boolean} `true` when the `#select_all` checkbox is selected, `false` otherwise.
+ */
+export const areAllSelected = () => document.querySelector(SELECT_ALL_CHECKBOX_SELECTOR)?.checked ?? false;
 
 /**
  * Set checkbox `checked` state while dispatching proper events. Do nothing if `checkbox.checked` state is already the
@@ -22,7 +45,7 @@ const setChecked = (checkbox, checked) => {
 };
 
 /**
- * Initialize custom logic handlers for `class="toggle ..."`, `name="pk"` and `id="select-all" checkboxes.
+ * Initialize custom logic handlers for `class="toggle ..."`, `name="pk"` and `#select_all` checkboxes.
  * @returns {void} Do not return any value, just initialize proper custom logic handlers for specific checkboxes.
  */
 export const initializeCheckboxes = () => {
@@ -138,7 +161,7 @@ export const initializeCheckboxes = () => {
     if (selectAll && selectAllBox) {
       // If the `selectAll` checkbox is checked, enable all form bulk action buttons.
       const isChecked = selectAll.checked;
-      selectAllBox.querySelectorAll('button').forEach((button) => {
+      selectAllBox.querySelectorAll('button:not([data-nb-keep-disabled])').forEach((button) => {
         button.disabled = !isChecked;
       });
     }
