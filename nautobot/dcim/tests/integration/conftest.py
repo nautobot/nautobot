@@ -27,7 +27,7 @@ def created_pdu(create_object, created_device):
 
 @pytest.fixture
 def created_cable_endpoints(create_object, status_for, created_location, created_device_type, created_role):
-    """Two devices, three interfaces on the first and one on the second, for the cable connect form.
+    """Create two devices for the cable connect form, the first with three interfaces and the second with one.
 
     The B-side Device dropdown lists only devices that have interfaces, so the second device needs an
     interface to appear in it.
