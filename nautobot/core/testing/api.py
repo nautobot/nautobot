@@ -1311,10 +1311,14 @@ class APIViewTestCases:
                 self.skipTest("Model has a notes field but it doesn't appear to be Notes")
 
             self.add_permissions(f"{self.model._meta.app_label}.view_{self.model._meta.model_name}")
-            self.add_permissions("extras.add_note")
+            self.add_permissions("extras.add_note", constraints={"note__startswith": "This is a note"})
 
             # Add note via REST API
             notes_url = instance.get_notes_url(api=True)
+            response = self.client.post(notes_url, {"note": "Forbidden note"}, format="json", **self.header)
+            self.assertHttpStatus(response, status.HTTP_403_FORBIDDEN)
+            self.assertFalse(extras_models.Note.objects.filter(note="Forbidden note").exists())
+
             response = self.client.post(
                 notes_url,
                 {"note": f"This is a note for {instance}"},
@@ -1332,10 +1336,15 @@ class APIViewTestCases:
             response = self.client.get(notes_url, format="json", **self.header)
             self.assertHttpStatus(response, status.HTTP_403_FORBIDDEN)
 
-            self.add_permissions("extras.view_note")
+            extras_models.Note.objects.create(
+                note="Hidden note",
+                assigned_object_type=ContentType.objects.get_for_model(instance),
+                assigned_object_id=instance.pk,
+            )
+            self.add_permissions("extras.view_note", constraints={"note__startswith": "This is a note"})
             response = self.client.get(notes_url, format="json", **self.header)
             self.assertHttpStatus(response, status.HTTP_200_OK)
-            self.assertEqual(f"This is a note for {instance}", response.data["results"][0]["note"])
+            self.assertEqual([note["note"] for note in response.data["results"]], [f"This is a note for {instance}"])
 
     class TreeModelAPIViewTestCaseMixin:
         """Test `?depth=2` query parameter for TreeModel"""

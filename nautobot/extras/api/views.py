@@ -1,5 +1,7 @@
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ObjectDoesNotExist
+from django.db import transaction
 from django.db.models import ProtectedError
 from django.forms import ValidationError as FormsValidationError
 from django.http import FileResponse, Http404
@@ -126,13 +128,18 @@ class NotesViewSetMixin:
             data["assigned_object_type"] = f"{content_type.app_label}.{content_type.model}"
             serializer = serializers.NoteSerializer(data=data, context={"request": request})
 
-            # Create the new Note.
+            # Create the new Note, rolling it back if it doesn't satisfy the user's add constraints.
             serializer.is_valid(raise_exception=True)
-            serializer.save(user=request.user)
+            try:
+                with transaction.atomic():
+                    note = serializer.save(user=request.user)
+                    Note.objects.restrict(request.user, "add").get(pk=note.pk)
+            except ObjectDoesNotExist as err:
+                raise PermissionDenied() from err
             return Response(serializer.data, status=status.HTTP_201_CREATED)
 
         else:
-            notes = self.paginate_queryset(obj.notes)
+            notes = self.paginate_queryset(obj.notes.restrict(request.user, "view"))
             serializer = serializers.NoteSerializer(notes, many=True, context={"request": request})
 
         return self.get_paginated_response(serializer.data)
@@ -418,7 +425,7 @@ class StaticGroupAssociationViewSet(NautobotModelViewSet):
             and "dynamic_group" in self.request.GET
             and self.action in ["list", "retrieve"]
         ):
-            self.queryset = StaticGroupAssociation.all_objects.all()
+            self.queryset = StaticGroupAssociation.all_objects.restrict(self.request.user, "view")
         return super().get_queryset()
 
 

@@ -1118,3 +1118,20 @@ def get_saved_view_filter_params(pk):
     if saved_view is None:
         return {}
     return saved_view.config.get("filter_params", {})
+
+
+def user_can_replace_global_default_saved_view(user, view_name, saved_view=None):
+    """
+    Return whether `user` may change the current global default Saved View for the list view `view_name`.
+
+    Making `saved_view` the global default clears `is_global_default` on the current global default, so the user also
+    needs permission to change the current global default. Pass `saved_view` when it already exists, so that it is not
+    checked against itself.
+    """
+    # `nautobot.extras.models` imports this module, so the model is looked up from the app registry at call time.
+    saved_view_model = apps.get_model("extras", "SavedView")
+    current_defaults = saved_view_model.objects.filter(view=view_name, is_global_default=True)
+    if saved_view is not None:
+        current_defaults = current_defaults.exclude(pk=saved_view.pk)
+    changeable = saved_view_model.objects.restrict(user, "change")
+    return not current_defaults.exclude(pk__in=changeable.values("pk")).exists()
