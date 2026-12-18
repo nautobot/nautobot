@@ -146,7 +146,9 @@ class CircuitTerminationUIViewSet(NautobotUIViewSet):
     def get_object(self):
         obj = super().get_object()
         if self.action in ["create", "update"] and "circuit" in self.kwargs:
-            obj.circuit = get_object_or_404(Circuit, pk=self.kwargs["circuit"])
+            obj.circuit = get_object_or_404(
+                Circuit.objects.restrict(self.request.user, "view"), pk=self.kwargs["circuit"]
+            )
         return obj
 
     def get_return_url(self, request, obj=None, default_return_url=None):

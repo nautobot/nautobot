@@ -467,6 +467,98 @@ class LocationTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         self.assertEqual(location.contact_phone, "")
         self.assertEqual(location.contact_email, "")
 
+    def test_migrate_location_data_to_contact_rejects_status_and_role_without_view_permission(self):
+        location = Location.objects.first()
+        contact = Contact.objects.create(name="Migrate Location Data Contact")
+        contact_association_ct = ContentType.objects.get_for_model(ContactAssociation)
+        permitted_status = self.contact_statuses.first()
+        permitted_role = self.contact_roles.first()
+        forbidden_status = Status.objects.create(name="Forbidden Contact Status")
+        forbidden_status.content_types.add(contact_association_ct)
+        forbidden_role = Role.objects.create(name="Forbidden Contact Role")
+        forbidden_role.content_types.add(contact_association_ct)
+        self.add_permissions("dcim.change_location", "extras.view_contact", "extras.add_contactassociation")
+        self.add_permissions("extras.view_status", constraints={"pk": str(permitted_status.pk)})
+        self.add_permissions("extras.view_role", constraints={"pk": str(permitted_role.pk)})
+        url = reverse("dcim:location_migrate_data_to_contact", kwargs={"pk": location.pk})
+        associations = ContactAssociation.objects.filter(associated_object_id=location.pk, contact=contact)
+        form_data = {"action": LocationDataToContactActionChoices.ASSOCIATE_EXISTING_CONTACT, "contact": contact.pk}
+
+        for status, role, expected_status in (
+            (forbidden_status, permitted_role, 200),
+            (permitted_status, forbidden_role, 200),
+            (permitted_status, permitted_role, 302),
+        ):
+            with self.subTest(status=status.name, role=role.name):
+                response = self.client.post(url, data=post_data({**form_data, "status": status.pk, "role": role.pk}))
+                self.assertHttpStatus(response, expected_status)
+                self.assertEqual(associations.exists(), expected_status == 302)
+
+    def test_migrate_location_data_to_new_contact_enforces_add_contact_constraints(self):
+        location = Location.objects.first()
+        self.add_permissions(
+            "dcim.change_location",
+            "extras.view_contact",
+            "extras.view_status",
+            "extras.view_role",
+            "extras.add_contactassociation",
+            "extras.view_contactassociation",
+        )
+        self.add_permissions("extras.add_contact", constraints={"name": "Permitted Migrated Contact"})
+        url = reverse("dcim:location_migrate_data_to_contact", kwargs={"pk": location.pk})
+        form_data = {
+            "action": LocationDataToContactActionChoices.CREATE_AND_ASSIGN_NEW_CONTACT,
+            "phone": "123123123",
+            "email": "migrated@example.com",
+            "status": self.contact_statuses.first().pk,
+            "role": self.contact_roles.first().pk,
+        }
+
+        for name, expected_status in (("Forbidden Migrated Contact", 200), ("Permitted Migrated Contact", 302)):
+            with self.subTest(name=name):
+                response = self.client.post(url, data=post_data({**form_data, "name": name}))
+                self.assertHttpStatus(response, expected_status)
+                self.assertEqual(Contact.objects.filter(name=name).exists(), expected_status == 302)
+
+    def test_migrate_location_data_to_contact_enforces_add_contactassociation_constraints(self):
+        location = Location.objects.first()
+        contact = Contact.objects.create(name="Constrained Association Contact")
+        permitted_role = self.contact_roles.first()
+        other_role = Role.objects.create(name="Unpermitted Contact Role")
+        other_role.content_types.add(ContentType.objects.get_for_model(ContactAssociation))
+        self.add_permissions(
+            "dcim.change_location",
+            "extras.view_contact",
+            "extras.view_status",
+            "extras.view_role",
+            "extras.view_contactassociation",
+        )
+        self.add_permissions("extras.add_contactassociation", constraints={"role": str(permitted_role.pk)})
+        url = reverse("dcim:location_migrate_data_to_contact", kwargs={"pk": location.pk})
+        associations = ContactAssociation.objects.filter(associated_object_id=location.pk, contact=contact)
+        form_data = {
+            "action": LocationDataToContactActionChoices.ASSOCIATE_EXISTING_CONTACT,
+            "contact": contact.pk,
+            "status": self.contact_statuses.first().pk,
+        }
+
+        for role, expected_status in ((other_role, 200), (permitted_role, 302)):
+            with self.subTest(role=role.name):
+                response = self.client.post(url, data=post_data({**form_data, "role": role.pk}))
+                self.assertHttpStatus(response, expected_status)
+                self.assertEqual(associations.filter(role=role).exists(), expected_status == 302)
+
+    def test_add_image_requires_view_permission_on_location(self):
+        permitted_location, forbidden_location = Location.objects.all()[:2]
+        # `ObjectEditView` requires the change permission whenever the URL has kwargs, as this add-image URL does.
+        self.add_permissions("extras.change_imageattachment")
+        self.add_permissions("dcim.view_location", constraints={"pk": str(permitted_location.pk)})
+
+        for location, expected_status in ((forbidden_location, 404), (permitted_location, 200)):
+            with self.subTest(location=location.name):
+                url = reverse("dcim:location_add_image", kwargs={"object_id": location.pk})
+                self.assertHttpStatus(self.client.get(url), expected_status)
+
 
 class RackGroupTestCase(ViewTestCases.OrganizationalObjectViewTestCase, ViewTestCases.BulkEditObjectsViewTestCase):
     model = RackGroup
@@ -517,6 +609,7 @@ class RackReservationTestCase(ViewTestCases.PrimaryObjectViewTestCase):
 
         rack_status = Status.objects.get_for_model(Rack).first()
         rack = Rack.objects.create(name="Rack 1", location=location, rack_group=rack_group, status=rack_status)
+        cls.rack = rack
 
         RackReservation.objects.create(rack=rack, user=user2, units=[1, 2, 3], description="Reservation 1")
         RackReservation.objects.create(rack=rack, user=user2, units=[4, 5, 6], description="Reservation 2")
@@ -542,6 +635,14 @@ class RackReservationTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         # `test_bulk_edit_objects_with_constrained_permission` edits.
         self.form_data = {**self.form_data, "user": self.user.pk}
         self.bulk_edit_data = {"user": self.user.pk, **self.bulk_edit_data}
+
+    def test_create_with_rack_query_parameter_requires_view_permission_on_rack(self):
+        self.add_permissions("dcim.add_rackreservation")
+        url = f"{self._get_url('add')}?rack={self.rack.pk}"
+
+        self.assertHttpStatus(self.client.get(url), 404)
+        self.add_permissions("dcim.view_rack")
+        self.assertHttpStatus(self.client.get(url), 200)
 
 
 class RackTestCase(ViewTestCases.PrimaryObjectViewTestCase):
@@ -4641,6 +4742,27 @@ class VirtualChassisTestCase(ViewTestCases.PrimaryObjectViewTestCase):
 
         vc.refresh_from_db()
         self.assertEqual(vc.master, member)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_add_member_requires_change_permission_on_device(self):
+        vc = VirtualChassis.objects.get(name="VC1")
+        permitted_device, forbidden_device = self.devices[9], self.devices[10]
+        self.add_permissions("dcim.change_virtualchassis", "dcim.view_virtualchassis", "dcim.view_device")
+        url = reverse("dcim:virtualchassis_add_member", kwargs={"pk": vc.pk})
+        self.assertNotContains(self.client.get(vc.get_absolute_url()), url)
+        self.assertHttpStatus(self.client.get(url), 403)
+
+        self.add_permissions("dcim.change_device", constraints={"pk": str(permitted_device.pk)})
+        self.assertContains(self.client.get(vc.get_absolute_url()), url)
+
+        for device, vc_position, expected_status in ((forbidden_device, 5, 200), (permitted_device, 4, 302)):
+            with self.subTest(device=device.name):
+                response = self.client.post(
+                    url, data={"device": device.pk, "vc_position": vc_position, "vc_priority": ""}
+                )
+                self.assertHttpStatus(response, expected_status)
+                device.refresh_from_db()
+                self.assertEqual(device.virtual_chassis == vc, expected_status == 302)
 
 
 class PowerPanelTestCase(ViewTestCases.PrimaryObjectViewTestCase):

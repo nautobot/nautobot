@@ -165,7 +165,7 @@ Several features grant a user access to objects they own without requiring any e
 
 | Feature | Access to your own | Access to others' |
 | ------- | ------------------ | ----------------- |
-| [API tokens](#api-tokens) | Always (list/create/edit/delete your own) | Never via UI or REST API, even for superusers (Django admin is the exception) |
+| [API tokens](#api-tokens) | Always (list/view your own); creating, editing or deleting your own requires `users.add_token` / `users.change_token` / `users.delete_token` | Never via UI or REST API, even for superusers (Django admin is the exception) |
 | [Saved views](#saved-views) | Always (view/create/edit your own), plus all _shared_ views | Requires `extras.view_savedview` / `extras.change_savedview` |
 | User profile / preferences | Always (profile, preferences, own password) | Never |
 
@@ -173,7 +173,8 @@ Several features grant a user access to objects they own without requiring any e
 
 Token access is hard-scoped to the requesting user rather than governed by object permissions:
 
-- Any authenticated user can list, view, create, edit, and delete **their own** tokens from their user profile. The token key is displayed in clear text on this page.
+- Any authenticated user can list and view **their own** tokens from their user profile, with no permission required. The token key is displayed in clear text on this page.
+- Creating, editing and deleting **their own** tokens requires `users.add_token`, `users.change_token` and `users.delete_token` respectively, in the UI as in the REST API. Constraints on these permissions are enforced; for example, an `add` and `change` constraint of `{"write_enabled": false}` limits a user to read-only tokens.
 - The REST API `/api/users/tokens/` endpoint requires the `users.view_token` permission, but the results are **always filtered to the requesting user's own tokens** — granting `users.view_token` (even without constraints) does _not_ expose other users' tokens.
 - Code that applies object permissions to tokens, such as Nautobot's system Jobs, likewise only ever returns the requesting user's own tokens.
 - Tokens can't be exported or imported with the "Export Object List" and "Import Objects" system Jobs, as that would write token keys to a file that other users may be able to download.

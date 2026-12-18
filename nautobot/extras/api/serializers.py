@@ -2,6 +2,7 @@ import logging
 
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
+from django.db import transaction
 from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 from rest_framework.validators import UniqueTogetherValidator
@@ -93,6 +94,7 @@ from nautobot.extras.utils import (
     FeatureQuery,
     RoleModelsQuery,
     TaggableClassesQuery,
+    user_can_replace_global_default_saved_view,
 )
 
 from .fields import MultipleChoiceJSONField
@@ -366,6 +368,44 @@ class SavedViewSerializer(ValidatedModelSerializer):
         if self.instance is None and user is not None and user.is_authenticated:
             ret["owner"] = user
         return ret
+
+    def create(self, validated_data):
+        user = getattr(self.context.get("request", None), "user", None)
+        with transaction.atomic():
+            instance = super().create(validated_data)
+            # A global default applies to every user, so the new Saved View must match the user's change permission
+            # constraints, which the API also requires of an update. The check needs the saved row, so it runs after
+            # the save. Raising here rolls back the new Saved View and the cleared flag on the previous global default.
+            if (
+                instance.is_global_default
+                and user is not None
+                and not user.has_perm("extras.change_savedview", instance)
+            ):
+                raise serializers.ValidationError(
+                    {
+                        "is_global_default": "This Saved View does not match your change permission constraints, so it "
+                        "cannot be the global default."
+                    }
+                )
+        return instance
+
+    def validate(self, attrs):
+        # Read the saved values before `super().validate()`, which copies `attrs` onto `self.instance`.
+        becomes_global_default = attrs.get("is_global_default", False) and not getattr(
+            self.instance, "is_global_default", False
+        )
+        view_name = attrs.get("view", getattr(self.instance, "view", None))
+        attrs = super().validate(attrs)
+        user = getattr(self.context.get("request", None), "user", None)
+        if user is not None and becomes_global_default:
+            if not user_can_replace_global_default_saved_view(user, view_name, self.instance):
+                raise serializers.ValidationError(
+                    {
+                        "is_global_default": "You do not have permission to change the current global default "
+                        "Saved View for this view."
+                    }
+                )
+        return attrs
 
     def validate_view(self, value):
         if self.instance is not None and value != self.instance.view:
