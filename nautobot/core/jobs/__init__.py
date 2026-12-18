@@ -522,7 +522,7 @@ class ExportObjectList(Job):
             stream = io.TextIOWrapper(output, encoding="utf-8", newline="")
             if is_document:
                 extension = self._render_document(
-                    stream, export_format, content_type, record_chunks, match_fields, export_field_paths
+                    stream, export_format, model, content_type, record_chunks, match_fields, export_field_paths
                 )
             else:
                 extension = self._render_csv(stream, content_type, record_chunks, match_fields, export_field_paths)
@@ -639,7 +639,9 @@ class ExportObjectList(Job):
         covered = set(getattr(through, "natural_key_field_lookups", ()))
         return [field_name for field_name in data_fields if field_name not in covered]
 
-    def _render_document(self, stream, export_format, content_type, record_chunks, match_fields, export_field_paths):
+    def _render_document(
+        self, stream, export_format, model, content_type, record_chunks, match_fields, export_field_paths
+    ):
         """Write the generic JSON/YAML export document to `stream`, one chunk of records at a time.
 
         The output is exactly what dumping the whole of `build_import_document()` at once would produce; it is
@@ -650,7 +652,6 @@ class ExportObjectList(Job):
         Returns the file extension for `export_format`.
         """
         metadata = build_import_metadata(f"{content_type.app_label}.{content_type.model}", match_fields=match_fields)
-        model = content_type.model_class()
         chunks = (
             build_document_records(records, field_order=export_field_paths, model=model) for records in record_chunks
         )

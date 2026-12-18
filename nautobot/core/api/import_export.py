@@ -153,15 +153,20 @@ def _null_reference_prefixes(flat_record, natural_key_at=None):
     null_prefixes = {key.rsplit("__", 1)[0] for key in sentinel_keys}
     if natural_key_at is None:
         return null_prefixes
-    # The relations above each sentinel's parent, such as `routing_instance` for `routing_instance__device__name`
-    ancestors = {"__".join(key.split("__")[:depth]) for key in sentinel_keys for depth in range(1, key.count("__"))}
-    return null_prefixes | {
-        prefix
-        for prefix in ancestors - null_prefixes
-        # The natural key is looked up second, because only an empty relation needs it
-        if all(value == CSV_NO_OBJECT for name, value in flat_record.items() if name.startswith(f"{prefix}__"))
-        and _has_natural_key(flat_record, natural_key_at(prefix), prefix)
-    }
+    # Collect the relations above each sentinel's parent, like `routing_instance` for `routing_instance__device__name`.
+    ancestors = set()
+    for key in sentinel_keys:
+        segments = key.split("__")
+        for depth in range(1, len(segments) - 1):
+            ancestors.add("__".join(segments[:depth]))
+    for prefix in ancestors - null_prefixes:
+        values = [value for name, value in flat_record.items() if name.startswith(f"{prefix}__")]
+        # Check the values first, so that the natural key is looked up only for an empty relation.
+        if all(value == CSV_NO_OBJECT for value in values) and _has_natural_key(
+            flat_record, natural_key_at(prefix), prefix
+        ):
+            null_prefixes.add(prefix)
+    return null_prefixes
 
 
 def _has_natural_key(flat_record, lookups, path):
@@ -236,7 +241,7 @@ def build_document_records(serializer_data, field_order=None, model=None):
     """
     natural_key_at = None
     if model is not None:
-        # Once per relation path for all the records: a tree model's natural key reads its depth from the cache
+        # Look up each path's natural key once, because Location and other tree models read their depth from the cache.
         natural_key_at = functools.cache(lambda path: natural_key_lookups_for(_related_model_at(model, path)))
 
     selected_custom_fields = None
@@ -381,7 +386,7 @@ def natural_key_lookups_for(model):
 
 
 def _related_model_at(model, path):
-    """Return the model that `path` leads to from `model` through single-object relations, else None."""
+    """Return the model that `path` ends at, or None if a segment of `path` is not a single-object relation."""
     related_model = model
     for segment in path.split("__"):
         if related_model is None:
