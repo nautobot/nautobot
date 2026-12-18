@@ -8,7 +8,7 @@ from celery.exceptions import NotRegistered
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
-from django.test import RequestFactory
+from django.test import override_settings, RequestFactory
 from git import Repo
 import yaml
 
@@ -942,6 +942,70 @@ class GitTest(TransactionTestCase):
                         ).exists()
                     )
                     self.assertFalse(model.objects.filter(name="leak").exists())
+
+    @override_settings(GRAPHQL_MAX_DEPTH=2)
+    def test_sync_rejects_graphql_query_exceeding_limits(self):
+        """A GraphQL query file that exceeds the query limits is neither created nor applied as an update."""
+        shallow_query = "{ locations { name } }"
+        deep_query = "{ locations { parent { parent { name } } } }"
+        depth_message = "Query has a depth of 3, exceeding the maximum of 2."
+        with tempfile.TemporaryDirectory() as tempdir, self.settings(GIT_ROOT=tempdir):
+            query_dir = os.path.join(self.repo.filesystem_path, "graphql_queries")
+            os.makedirs(query_dir)
+            with open(os.path.join(query_dir, "new_query.gql"), "w") as fd:
+                fd.write(deep_query)
+            with open(os.path.join(query_dir, "existing_query.gql"), "w") as fd:
+                fd.write(shallow_query)
+
+            update_git_graphql_queries(self.repo, self.job_result)
+
+            self.assertFalse(GraphQLQuery.objects.filter(name="new_query").exists())
+            self.assertTrue(
+                JobLogEntry.objects.filter(
+                    job_result=self.job_result,
+                    message=f"Error processing GraphQL query file 'new_query.gql': {depth_message}",
+                ).exists()
+            )
+            self.assertTrue(
+                JobLogEntry.objects.filter(
+                    job_result=self.job_result, message="Successfully created GraphQL query: existing_query"
+                ).exists()
+            )
+
+            with open(os.path.join(query_dir, "existing_query.gql"), "w") as fd:
+                fd.write(deep_query)
+
+            update_git_graphql_queries(self.repo, self.job_result)
+
+            self.assertEqual(GraphQLQuery.objects.get(name="existing_query").query, shallow_query)
+            self.assertTrue(
+                JobLogEntry.objects.filter(
+                    job_result=self.job_result,
+                    message=f"Unable to update GraphQL query 'existing_query', retaining the existing query: "
+                    f"{depth_message}",
+                ).exists()
+            )
+
+    def test_sync_does_not_log_details_of_unexpected_graphql_query_errors(self):
+        """An unexpected error's message, which may contain internal details, is kept out of the Job log."""
+        with tempfile.TemporaryDirectory() as tempdir, self.settings(GIT_ROOT=tempdir):
+            query_dir = os.path.join(self.repo.filesystem_path, "graphql_queries")
+            os.makedirs(query_dir)
+            with open(os.path.join(query_dir, "query.gql"), "w") as fd:
+                fd.write("{ locations { name } }")
+
+            with mock.patch.object(GraphQLQuery, "validated_save", side_effect=OSError("/internal/server/path")):
+                update_git_graphql_queries(self.repo, self.job_result)
+
+            log_messages = list(
+                JobLogEntry.objects.filter(job_result=self.job_result).values_list("message", flat=True)
+            )
+            self.assertIn(
+                "Error processing GraphQL query file 'query.gql': "
+                "An unexpected error occurred; see the Nautobot server logs for details.",
+                log_messages,
+            )
+            self.assertFalse(any("/internal/server/path" in message for message in log_messages))
 
     def test_sync_does_not_read_symlink_into_git_directory(self):
         """A symlink into the repository's `.git` directory must not expose its contents, such as a remote token."""

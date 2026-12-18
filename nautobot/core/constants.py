@@ -125,6 +125,9 @@ PAGINATE_COUNT_DEFAULT = 50
 
 REST_API_MAX_DEPTH_DEFAULT = 5
 
+GRAPHQL_MAX_ALIASES_DEFAULT = 50
+GRAPHQL_MAX_DEPTH_DEFAULT = 10
+
 # Models excluded from the global search list
 GLOBAL_SEARCH_EXCLUDE_LIST = [
     "anotherexamplemodel",

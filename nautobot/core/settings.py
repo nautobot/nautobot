@@ -14,6 +14,8 @@ from django.utils.safestring import mark_safe
 from nautobot import __version__
 from nautobot.core.constants import (
     CONFIG_SETTING_SEPARATOR as _CONFIG_SETTING_SEPARATOR,
+    GRAPHQL_MAX_ALIASES_DEFAULT as _GRAPHQL_MAX_ALIASES_DEFAULT,
+    GRAPHQL_MAX_DEPTH_DEFAULT as _GRAPHQL_MAX_DEPTH_DEFAULT,
     MAX_PAGE_SIZE_DEFAULT as _MAX_PAGE_SIZE_DEFAULT,
     PAGINATE_COUNT_DEFAULT as _PAGINATE_COUNT_DEFAULT,
     REGEX_TIMEOUT_DEFAULT as _REGEX_TIMEOUT_DEFAULT,
@@ -346,6 +348,12 @@ REMOTE_AUTH_HEADER = "HTTP_REMOTE_USER"
 # Maximum value of the `depth` REST API query parameter (0-10). Higher values permit more expensive queries.
 if "NAUTOBOT_REST_API_MAX_DEPTH" in os.environ and os.environ["NAUTOBOT_REST_API_MAX_DEPTH"] != "":
     REST_API_MAX_DEPTH = int(os.environ["NAUTOBOT_REST_API_MAX_DEPTH"])
+
+# Maximum nesting depth and number of aliased fields permitted in a GraphQL query. 0 means no limit.
+if "NAUTOBOT_GRAPHQL_MAX_DEPTH" in os.environ and os.environ["NAUTOBOT_GRAPHQL_MAX_DEPTH"] != "":
+    GRAPHQL_MAX_DEPTH = int(os.environ["NAUTOBOT_GRAPHQL_MAX_DEPTH"])
+if "NAUTOBOT_GRAPHQL_MAX_ALIASES" in os.environ and os.environ["NAUTOBOT_GRAPHQL_MAX_ALIASES"] != "":
+    GRAPHQL_MAX_ALIASES = int(os.environ["NAUTOBOT_GRAPHQL_MAX_ALIASES"])
 
 # SSO backend settings https://python-social-auth.readthedocs.io/en/latest/configuration/settings.html
 SOCIAL_AUTH_POSTGRES_JSONFIELD = False
@@ -1007,6 +1015,18 @@ CONSTANCE_CONFIG = {
         "Used for sending anonymous installation metrics, when settings.INSTALLATION_METRICS_ENABLED is set to True.",
         field_type=str,
     ),
+    "GRAPHQL_MAX_ALIASES": ConstanceConfigItem(
+        default=_GRAPHQL_MAX_ALIASES_DEFAULT,
+        help_text="Maximum number of aliased fields permitted in a single GraphQL query. Set to 0 for no limit.\n"
+        "Each alias can repeat an expensive field, so higher values permit more resource-intensive queries.",
+        field_type=int,
+    ),
+    "GRAPHQL_MAX_DEPTH": ConstanceConfigItem(
+        default=_GRAPHQL_MAX_DEPTH_DEFAULT,
+        help_text="Maximum nesting depth of fields permitted in a GraphQL query. Set to 0 for no limit.\n"
+        "Higher values may permit extremely time-consuming and resource-intensive queries to be performed.",
+        field_type=int,
+    ),
     "JOB_CREATE_FILE_MAX_SIZE": ConstanceConfigItem(
         default=10 << 20,
         help_text=mark_safe(
@@ -1151,6 +1171,8 @@ CONSTANCE_CONFIG_FIELDSETS = {
     "Natural Keys": ["DEVICE_UNIQUENESS", "LOCATION_NAME_AS_NATURAL_KEY"],
     "Pagination": ["PAGINATE_COUNT", "MAX_PAGE_SIZE", "PER_PAGE_DEFAULTS"],
     "Performance": [
+        "GRAPHQL_MAX_ALIASES",
+        "GRAPHQL_MAX_DEPTH",
         "JOB_CREATE_FILE_MAX_SIZE",
         "LOCATION_LIST_DEFAULT_MAX_DEPTH",
         "PREFIX_LIST_DEFAULT_CONTAINER_ONLY",

@@ -132,8 +132,8 @@ def execute_query_on_rebuilt_schema(query, variables=None, request=None, user=No
 
     Either `request` or `user` must be provided.
 
-    Mirrors `nautobot.core.graphql.execute_query`, but runs against a schema rebuilt at call time so that
-    Relationships / Custom Fields created during the test are present.
+    Like `nautobot.core.graphql.execute_query`, but runs against a schema rebuilt at call time so that
+    Relationships / Custom Fields created during the test are present, and does not validate the query first.
     """
     if not request and not user:
         raise ValueError("Either request or user should be provided")
@@ -293,6 +293,97 @@ class GraphQLTestCase(GraphQLTestCaseBase):
                         resp.data["query"]["url"].endswith(f"/{obj.pk}/"),
                         f"Mismatched url returned in graphql for {graphql_field['name']}",
                     )
+
+
+@override_settings(EXEMPT_VIEW_PERMISSIONS=["*"], GRAPHQL_MAX_DEPTH=2, GRAPHQL_MAX_ALIASES=2)
+class GraphQLQueryLimitsTestCase(GraphQLTestCaseBase):
+    """Tests for the `GRAPHQL_MAX_DEPTH` and `GRAPHQL_MAX_ALIASES` query limits."""
+
+    depth_3_query = "{ locations { parent { parent { name } } } }"
+    aliases_3_query = "{ a: locations { name } b: locations { name } c: locations { name } }"
+
+    def setUp(self):
+        super().setUp()
+        # GraphQLTestCaseBase.setUp() does not call Nautobot's TestCase.setUp(), so create the user and client here.
+        self.setUpNautobot()
+
+    def assertRejected(self, resp, message):
+        self.assertIsNone(resp.data)
+        self.assertEqual([error.message for error in resp.errors], [message])
+
+    def test_execute_query_validates_before_executing(self):
+        resp = execute_query("query ($unused: String) { locations { name } }", user=self.user)
+        self.assertIsNone(resp.data)
+        self.assertEqual(len(resp.errors), 1)
+        self.assertIn("$unused", resp.errors[0].message)
+
+    def test_queries_within_limits_are_executed(self):
+        for query in (
+            "{ locations { parent { name } } }",
+            "{ a: locations { name } b: locations { name } }",
+            get_introspection_query(),
+        ):
+            with self.subTest(query=query):
+                resp = execute_query(query, user=self.user)
+                self.assertIsNone(resp.errors)
+                self.assertIsNotNone(resp.data)
+
+    def test_query_deeper_than_max_depth_is_rejected(self):
+        for query in (
+            self.depth_3_query,
+            "{ locations { ...F } } fragment F on LocationType { parent { parent { name } } }",
+            "{ locations { ... on LocationType { parent { parent { name } } } } }",
+        ):
+            with self.subTest(query=query):
+                resp = execute_query(query, user=self.user)
+                self.assertRejected(resp, "Query has a depth of 3, exceeding the maximum of 2.")
+
+    def test_query_with_more_than_max_aliases_is_rejected(self):
+        for query, count in (
+            (self.aliases_3_query, 3),
+            # Aliases in a fragment are counted once for each spread of it: 2 root aliases + 2 spreads * 2 = 6.
+            ("{ x: locations { ...F } y: locations { ...F } } fragment F on LocationType { a: name b: name }", 6),
+        ):
+            with self.subTest(query=query):
+                resp = execute_query(query, user=self.user)
+                self.assertRejected(resp, f"Query has {count} aliased fields, exceeding the maximum of 2.")
+
+    def test_deeply_nested_introspection_query_is_rejected(self):
+        # GRAPHQL_MAX_DEPTH does not include introspection fields, so graphql-core's standard
+        # MaxIntrospectionDepthRule is what rejects this query.
+        resp = execute_query(
+            "{ __schema { types { fields { type { fields { type { fields { name } } } } } } } }", user=self.user
+        )
+        self.assertRejected(resp, "Maximum introspection depth exceeded")
+
+    def test_zero_disables_limit(self):
+        with override_settings(GRAPHQL_MAX_DEPTH=0, GRAPHQL_MAX_ALIASES=0):
+            for query in (self.depth_3_query, self.aliases_3_query):
+                with self.subTest(query=query):
+                    resp = execute_query(query, user=self.user)
+                    self.assertIsNone(resp.errors)
+
+    def test_invalid_fragments_are_reported_as_validation_errors(self):
+        for query in (
+            "{ locations { ...Missing } }",
+            "{ locations { ...A } } "
+            "fragment A on LocationType { parent { ...B } } "
+            "fragment B on LocationType { parent { ...A } }",
+        ):
+            with self.subTest(query=query):
+                resp = execute_query(query, user=self.user)
+                self.assertIsNone(resp.data)
+                self.assertTrue(resp.errors)
+
+    def test_api_and_ui_endpoints_enforce_limits(self):
+        for url in (reverse("graphql-api"), reverse("graphql")):
+            with self.subTest(url=url):
+                response = self.client.post(url, {"query": self.depth_3_query}, content_type="application/json")
+                self.assertHttpStatus(response, 400)
+                self.assertEqual(
+                    [error["message"] for error in response.json()["errors"]],
+                    ["Query has a depth of 3, exceeding the maximum of 2."],
+                )
 
 
 class GraphQLUtilsTestCase(GraphQLTestCaseBase):
