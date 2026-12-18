@@ -140,8 +140,8 @@ class OpenAPITest(TestCase):
         Generating the schema must not use the `?depth` of a REST API request that another thread serves meanwhile.
 
         Generating the schema takes seconds, and a process that serves requests in several threads can serve
-        requests with `?depth=2` in that time. Each serializer that one of them creates must not change the depth
-        of a serializer that schema generation has created but has not yet built the fields of.
+        requests with `?depth=2` in that time. A serializer that one of those requests creates must not change the
+        depth of a serializer that schema generation has already created but whose fields it has not yet built.
         """
         get_fields = BaseModelSerializer.get_fields
 

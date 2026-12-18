@@ -80,19 +80,21 @@ class OptInFieldsMixin:
     Serializer mixin that adjusts its fields based on the `include` and `exclude_m2m` query parameters in a request.
 
     The serializer's `Meta.opt_in_fields` lists the fields that are included only if the `include` query parameter
-    names them. A subclass's `Meta` lists only its own opt-in fields: those of its base classes, including mixins, are
-    added to them when the class is defined, and the result is stored in `resolved_opt_in_fields`.
+    lists them. A subclass's `Meta` lists only the subclass's own opt-in fields. When the class is defined, the opt-in
+    fields of its base classes (including mixins) are combined with them, and the result is stored in
+    `_resolved_opt_in_fields`.
     The serializer's `Meta.default_m2m_fields` extends the global `DEFAULT_M2M_FIELDS` set
     (which always includes `tags`, `content_types`, `object_types`) with additional ListSerializer /
     ManyRelatedField sources that should be visible when the request does not set `exclude_m2m`.
     """
 
-    # The opt-in fields of this class and its base classes. Set for each subclass when it is defined.
-    resolved_opt_in_fields = ()
+    # The opt-in fields of this class and its base classes. `__init_subclass__` sets this for each subclass when the
+    # subclass is defined.
+    _resolved_opt_in_fields = ()
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
-        cls.resolved_opt_in_fields = _get_meta_field_names(cls, "opt_in_fields")
+        cls._resolved_opt_in_fields = _get_meta_field_names(cls, "opt_in_fields")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -128,7 +130,7 @@ class OptInFieldsMixin:
         """
         Dynamically adjust the dictionary of fields attributed to this serializer instance.
 
-        - Removes all serializer fields specified in `resolved_opt_in_fields` that aren't specified in the
+        - Removes all serializer fields specified in `_resolved_opt_in_fields` that aren't specified in the
           `include` query parameter. (applies to GET requests only)
         - Possibly also removes (or marks as write-only) some or all many-to-many serializer fields (in order to
           improve performance and reduce verbosity) -- see `_readable_m2m_sources`
@@ -139,7 +141,7 @@ class OptInFieldsMixin:
         """
         if self.__pruned_fields is None:
             fields = dict(super().fields)
-            serializer_opt_in_fields = [*self.resolved_opt_in_fields, *self._instance_opt_in_fields]
+            serializer_opt_in_fields = [*self._resolved_opt_in_fields, *self._instance_opt_in_fields]
 
             if not hasattr(self, "_context"):
                 # We are being called before a request cycle
@@ -553,17 +555,18 @@ class BaseModelSerializer(OptInFieldsMixin, NaturalKeyRepresentationMixin, seria
       to enable the dynamic generation of nested serializers.
     - adds the fields that `Meta.additional_fields` lists after the fields that `Meta.fields` selects, or moves them
       there if `Meta.fields` already selects them. Use it for fields that `"__all__"` does not select, such as a
-      reverse relation. A subclass's `Meta` lists only its own additional fields: those of its base classes, including
-      mixins, are added before them when the class is defined, and the result is stored in
-      `resolved_additional_fields`.
+      reverse relation. A subclass's `Meta` lists only the subclass's own additional fields. When the class is
+      defined, the additional fields of its base classes (including mixins) are placed before them, and the result
+      is stored in `_resolved_additional_fields`.
     """
 
-    # The additional fields of this class and its base classes. Set for each subclass when it is defined.
-    resolved_additional_fields = ()
+    # The additional fields of this class and its base classes. `__init_subclass__` sets this for each subclass when
+    # the subclass is defined.
+    _resolved_additional_fields = ()
 
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__(**kwargs)
-        cls.resolved_additional_fields = _get_meta_field_names(cls, "additional_fields")
+        cls._resolved_additional_fields = _get_meta_field_names(cls, "additional_fields")
 
     serializer_field_mapping = {
         **serializers.ModelSerializer.serializer_field_mapping,
@@ -749,6 +752,8 @@ class BaseModelSerializer(OptInFieldsMixin, NaturalKeyRepresentationMixin, seria
         for field in fields_to_include:
             if hasattr(self.Meta.model, field):
                 self._move_field_name(fields, field)
+        for field in self._resolved_additional_fields:
+            self._move_field_name(fields, field)
 
         def filter_field(field):
             # Eliminate all field names that start with "_" as those fields are not user-facing
@@ -773,11 +778,7 @@ class BaseModelSerializer(OptInFieldsMixin, NaturalKeyRepresentationMixin, seria
                     return False
             return True
 
-        fields = [field for field in fields if filter_field(field)]
-        # The additional fields are added after the others are filtered, so the filter does not remove them.
-        for field in self.resolved_additional_fields:
-            self._move_field_name(fields, field)
-        return fields
+        return [field for field in fields if filter_field(field)]
 
     def build_field(self, field_name, info, model_class, nested_depth):
         """
@@ -1269,8 +1270,8 @@ class NotesSerializerMixin(BaseModelSerializer):
         # "notes_url" is moved to the end only if the model has notes. Otherwise it stays where `Meta.fields` puts it.
         model = getattr(getattr(cls, "Meta", None), "model", None)
         if model is not None and not hasattr(model, "notes"):
-            cls.resolved_additional_fields = tuple(
-                name for name in cls.resolved_additional_fields if name != "notes_url"
+            cls._resolved_additional_fields = tuple(
+                name for name in cls._resolved_additional_fields if name != "notes_url"
             )
 
     @extend_schema_field(serializers.URLField())

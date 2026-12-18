@@ -1282,7 +1282,7 @@ class APIViewTestCases:
             url = self._get_detail_url(instance)
 
             # GET object representation
-            opt_in_fields = getattr(get_serializer_for_model(self.model), "resolved_opt_in_fields", None)
+            opt_in_fields = getattr(get_serializer_for_model(self.model), "_resolved_opt_in_fields", None)
             if opt_in_fields:
                 url += "?" + "&".join([f"include={field}" for field in opt_in_fields])
             get_response = self.client.get(url, **self.header)

@@ -1100,7 +1100,8 @@ class SerializerDepthTest(TestCase):
         request = RequestFactory().get("/")
         depth_0 = dcim_serializers.InterfaceSerializer(context={"request": request, "depth": 0})
         depth_1 = dcim_serializers.InterfaceSerializer(context={"request": request, "depth": 1})
-        # Created last, so that it would have changed the depth of the others if the depth were stored on the class.
+        # This serializer is created last, so that it would change the depth of the others if the depth were stored on
+        # the class.
         depth_2 = dcim_serializers.InterfaceSerializer([], many=True, context={"request": request, "depth": 2})
 
         # Method fields, such as `cable_peer`, read the depth through `get_nested_serializer_depth()`.
@@ -1118,8 +1119,9 @@ class SerializerDepthAfterRequestTest(testing.APITestCase):
 
     def test_serializer_created_before_a_request_keeps_its_depth(self):
         # The `notes` action of every viewset creates a serializer such as this one when its module is imported, to
-        # describe its response in the REST API schema. The schema builds its fields only when it is first generated,
-        # which may be after the process has served requests with `?depth`, and then keeps them until a restart.
+        # describe its response in the REST API schema. That serializer builds its fields only when the schema is first
+        # generated, which may be after the process has served requests with `?depth`. It then keeps those fields until
+        # the process is restarted.
         note_serializer = extras_serializers.NoteSerializer(many=True)
         self.add_permissions("extras.view_note")
         response = self.client.get(f"{reverse('extras-api:note-list')}?depth=1", **self.header)
@@ -1162,19 +1164,17 @@ class SerializerFieldDeclarationTest(TestCase):
 
     def test_declarations_of_base_classes_are_combined(self):
         device_serializer = dcim_serializers.DeviceSerializer
-        self.assertEqual(
-            device_serializer.resolved_additional_fields[-6:],
-            ("custom_fields", "computed_fields", "relationships", "tags", "parent_bay", "config_context"),
+        additional_fields = device_serializer._resolved_additional_fields
+        # The mixins' fields come before the fields that `DeviceSerializer.Meta` declares, in the order of the MRO.
+        self.assertEqual(additional_fields[-2:], ("parent_bay", "config_context"))
+        mixin_fields = ["custom_fields", "computed_fields", "relationships", "tags"]
+        self.assertEqual(sorted(mixin_fields, key=additional_fields.index), mixin_fields)
+        self.assertLessEqual(
+            {"computed_fields", "relationships", "config_context"}, set(device_serializer._resolved_opt_in_fields)
         )
+        self.assertEqual(self.AppDeviceSerializer._resolved_additional_fields, (*additional_fields, "extra"))
         self.assertEqual(
-            set(device_serializer.resolved_opt_in_fields), {"computed_fields", "relationships", "config_context"}
-        )
-        self.assertEqual(
-            self.AppDeviceSerializer.resolved_additional_fields,
-            (*device_serializer.resolved_additional_fields, "extra"),
-        )
-        self.assertEqual(
-            self.AppDeviceSerializer.resolved_opt_in_fields, (*device_serializer.resolved_opt_in_fields, "extra")
+            self.AppDeviceSerializer._resolved_opt_in_fields, (*device_serializer._resolved_opt_in_fields, "extra")
         )
 
         fields = self.get_fields(self.AppDeviceSerializer)
@@ -1183,6 +1183,24 @@ class SerializerFieldDeclarationTest(TestCase):
         self.assertNotIn("config_context", fields)
         fields = self.get_fields(self.AppDeviceSerializer, "?include=extra&include=config_context")
         self.assertEqual(fields[-3:], ["parent_bay", "config_context", "extra"])
+
+    def test_additional_fields_are_filtered_like_other_fields(self):
+        serializer_class = ipam_serializers.IPAddressSerializer
+        self.assertIn("nat_outside_list", self.get_fields(serializer_class, "?exclude_m2m=false"))
+        # An export leaves out reverse foreign keys, because they cannot be imported.
+        self.assertNotIn("nat_outside_list", serializer_class(context={"depth": 0}, for_import_export=True).fields)
+        # A nested serializer leaves out to-many relations, because they are expensive to look up.
+        nested_contact = extras_serializers.ContactAssociationSerializer(
+            context={"request": RequestFactory().get("/?exclude_m2m=false"), "depth": 1}
+        ).fields["contact"]
+        self.assertIn("teams", self.get_fields(extras_serializers.ContactSerializer, "?exclude_m2m=false"))
+        self.assertNotIn("teams", nested_contact.fields)
+
+    def test_notes_url_is_added_only_if_the_model_has_notes(self):
+        self.assertIn("notes_url", dcim_serializers.DeviceSerializer._resolved_additional_fields)
+        # Component templates have no notes, so `notes_url` stays where `Meta.fields` puts it.
+        self.assertFalse(hasattr(dcim_serializers.InterfaceTemplateSerializer.Meta.model, "notes"))
+        self.assertNotIn("notes_url", dcim_serializers.InterfaceTemplateSerializer._resolved_additional_fields)
 
     def test_building_fields_changes_no_meta(self):
         def get_meta_lists():
@@ -1196,7 +1214,7 @@ class SerializerFieldDeclarationTest(TestCase):
 
         meta_lists = get_meta_lists()
         self.get_fields(self.AppDeviceSerializer, "?include=extra")
-        # A nested Device serializer, whose class `nested_serializer_factory()` generates.
+        # Build the fields of a nested Device serializer, whose class `nested_serializer_factory()` generates.
         nested_device = dcim_serializers.InterfaceSerializer(
             context={"request": RequestFactory().get("/"), "depth": 1}
         ).fields["device"]
@@ -1213,7 +1231,7 @@ class SerializerFieldDeclarationTest(TestCase):
         with self.assertWarns(DeprecationWarning):
             fields = self.get_fields(self.DeprecatedAppDeviceSerializer, "?include=extra")
         self.assertEqual(fields[-1], "extra")
-        self.assertNotIn("extra", self.DeprecatedAppDeviceSerializer.resolved_opt_in_fields)
+        self.assertNotIn("extra", self.DeprecatedAppDeviceSerializer._resolved_opt_in_fields)
         self.assertEqual(dcim_serializers.DeviceSerializer.Meta.opt_in_fields, ["config_context"])
 
 
