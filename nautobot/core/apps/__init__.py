@@ -332,14 +332,22 @@ class CoreConfig(NautobotConfig):
 
         import nautobot.core.jobs  # ruff: ignore[unused-import]  # this import registers the system jobs
 
-        # Register the list-view Export/Import job-modal buttons so the job-result modal can resolve them
-        # (Export offers a file download; Import shows the created/updated/unchanged summary).
-        from nautobot.core.ui.object_detail import ExportObjectListModalButton, ImportObjectsModalButton
+        # Register the list-view job-modal buttons so the job-result modal can resolve them.
+        # - Bulk Delete deletes the selected objects but reports only the job status.
+        # - Export offers a file download.
+        # - Import shows the created/updated/unchanged summary.
+        from nautobot.core.ui.object_detail import (
+            BulkDeleteObjectsModalButton,
+            ExportObjectListModalButton,
+            ImportObjectsModalButton,
+        )
 
         if "core.export_object_list" not in registry["job_modal_buttons"]:
             ExportObjectListModalButton()
         if "core.import_objects" not in registry["job_modal_buttons"]:
             ImportObjectsModalButton()
+        if "core.bulk_delete_objects" not in registry["job_modal_buttons"]:
+            BulkDeleteObjectsModalButton()
 
         @convert_django_field.register(JSONField)
         def convert_json(field, registry=None):  # pylint: disable=redefined-outer-name

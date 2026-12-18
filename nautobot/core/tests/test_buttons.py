@@ -1,35 +1,43 @@
-from unittest.mock import MagicMock
+from contextlib import ExitStack
+from unittest.mock import patch
 
 from django.core.exceptions import FieldDoesNotExist
 from django.db.models import CharField
 from django.template import Context, Template
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory
 
 from nautobot.core.templatetags.buttons import consolidate_bulk_action_buttons
+from nautobot.core.testing import TestCase
+from nautobot.dcim.models import Device
 
 
 class ConsolidateBulkActionButtonsTest(TestCase):
     """Tests for the consolidate_bulk_action_buttons templatetag."""
 
     def setUp(self):
+        super().setUp()
         self.factory = RequestFactory()
-        self.user = MagicMock()
-        self.user.has_perms.return_value = True
+        self.user.is_superuser = True
+        self.user.save()
+
+    def _model_patches(self, has_rename, is_dg_associable):
+        """Vary what the tag reads from the model, which a real model class answers one way only."""
+        get_field = patch.object(
+            Device._meta,
+            "get_field",
+            return_value=CharField() if has_rename else None,
+            side_effect=None if has_rename else FieldDoesNotExist,
+        )
+        associable = patch.object(Device, "is_dynamic_group_associable_model", is_dg_associable)
+        return get_field, associable
 
     def _make_context(self, has_rename=True, is_dg_associable=True, has_edit=True, has_delete=True):
         """Build a minimal template context for the templatetag."""
-        model = MagicMock()
-        if has_rename:
-            model._meta.get_field.return_value = CharField()
-        else:
-            model._meta.get_field.side_effect = FieldDoesNotExist
-        model.is_dynamic_group_associable_model = is_dg_associable
-
         request = self.factory.get("/")
 
         return {
             "request": request,
-            "model": model,
+            "model": Device,
             "user": self.user,
             "bulk_edit_url": "dcim:device_bulk_edit" if has_edit else "",
             "bulk_delete_url": "dcim:device_bulk_delete" if has_delete else "",
@@ -42,14 +50,15 @@ class ConsolidateBulkActionButtonsTest(TestCase):
 
     def _get_buttons_html(self, **kwargs):
         """Call the templatetag and return the joined HTML of all buttons."""
-        context = self._make_context(**kwargs)
-        result = consolidate_bulk_action_buttons(context)
-        return "".join(str(b) for b in result["bulk_action_buttons"])
+        return "".join(str(b) for b in self._get_buttons_list(**kwargs))
 
-    def _get_buttons_list(self, **kwargs):
+    def _get_buttons_list(self, has_rename=True, is_dg_associable=True, **kwargs):
         """Call the templatetag and return the raw button list."""
-        context = self._make_context(**kwargs)
-        return consolidate_bulk_action_buttons(context)["bulk_action_buttons"]
+        context = self._make_context(has_rename=has_rename, is_dg_associable=is_dg_associable, **kwargs)
+        with ExitStack() as stack:
+            for model_patch in self._model_patches(has_rename, is_dg_associable):
+                stack.enter_context(model_patch)
+            return consolidate_bulk_action_buttons(context)["bulk_action_buttons"]
 
     def test_all_four_buttons(self):
         """Edit + Delete + StaticGroup + Rename → split dropdown with all items."""

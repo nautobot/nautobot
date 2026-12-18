@@ -41,7 +41,7 @@ window._ = { get }; // eslint-disable-line id-length
 
 import 'select2';
 
-import { initializeCheckboxes } from './checkbox.js';
+import { areAllSelected, getSelectedPks, initializeCheckboxes } from './checkbox.js';
 import { initializeClipboard } from './clipboard.js';
 import { initializeCollapseToggleAll } from './collapse.js';
 import { initializeConditionsEditor, nextIndex } from './conditions-editor.js';
@@ -85,7 +85,7 @@ document.addEventListener('DOMContentLoaded', () => {
   initializeSidenav();
 
   // Checkbox
-  window.nb.checkbox = { initializeCheckboxes };
+  window.nb.checkbox = { areAllSelected, getSelectedPks, initializeCheckboxes };
 
   // Clipboard (copy-to-clipboard buttons)
   initializeClipboard();
