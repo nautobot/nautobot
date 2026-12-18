@@ -432,21 +432,12 @@ class GetBulkQuerysetFromViewTestCase(TestCase):
     def test_action_other_than_delete_or_change(self):
         """An action with no bulk view uses the list view's alter_queryset() and restricts by its own permission."""
         vrf = self.vrfs[2]
-        view_only_user = User.objects.create_user(
-            username="user_view_only",
-            password="testpass",
-            is_superuser=False,
-        )
-        obj_perm = ObjectPermission.objects.create(
-            name="View one VRF",
-            constraints={"name": vrf.name},
-            actions=["view"],
-        )
-        obj_perm.users.add(view_only_user)
-        obj_perm.object_types.add(self.content_type)
+        self.user.is_superuser = False
+        self.user.save()
+        self.add_permissions("ipam.view_vrf", constraints={"name": vrf.name})
 
         qs = get_bulk_queryset_from_view(
-            user=view_only_user,
+            user=self.user,
             content_type=self.content_type,
             filter_query_params={},
             pk_list=[],
