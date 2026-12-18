@@ -97,7 +97,9 @@ from nautobot.extras.api.serializers import ObjectChangeSerializer, StatusSerial
 from nautobot.extras.choices import CustomFieldTypeChoices, JobResultStatusChoices, LogLevelChoices
 from nautobot.extras.models import (
     ApprovalWorkflowDefinition,
+    ApprovalWorkflowStage,
     ApprovalWorkflowStageDefinition,
+    ApprovalWorkflowStageResponse,
     Contact,
     ContactAssociation,
     CustomField,
@@ -372,6 +374,37 @@ class BuildDocumentRecordsTests(SimpleTestCase):
                 [{"device_type__model": CSV_NO_OBJECT, "device_type__manufacturer__name": CSV_NO_OBJECT}]
             ),
             [{"device_type": None}],
+        )
+
+    # `ApprovalWorkflowStage` is the only core model whose natural key has only nested lookups and that another
+    # core model has a foreign key to.
+    def stage_record(self, values=None):
+        """Return a record with every lookup of the stage's natural key, set to `NoObject` unless `values` sets it."""
+        return {
+            f"approval_workflow_stage__{lookup}": (values or {}).get(lookup, CSV_NO_OBJECT)
+            for lookup in ApprovalWorkflowStage.csv_natural_key_field_lookups()
+        }
+
+    def test_core_prune__relation_with_only_nested_lookups_null(self):
+        """An empty relation with no lookup of its own becomes `None`, so the document imports."""
+        self.assertEqual(
+            build_document_records([self.stage_record()], model=ApprovalWorkflowStageResponse),
+            [{"approval_workflow_stage": None}],
+        )
+
+    def test_core_prune__relation_with_only_nested_lookups_present(self):
+        """A relation that exists stays a dict, and only the empty relations inside it become `None`."""
+        record = self.stage_record({"approval_workflow_stage_definition__name": "Review"})
+        stage = build_document_records([record], model=ApprovalWorkflowStageResponse)[0]["approval_workflow_stage"]
+        self.assertEqual(stage["approval_workflow_stage_definition"]["name"], "Review")
+        self.assertIsNone(stage["approval_workflow"])
+
+    def test_core_prune__relation_with_partial_natural_key_kept(self):
+        """A relation stays a dict when the record has only part of its natural key, such as one nested field."""
+        record = {"approval_workflow_stage__approval_workflow_stage_definition__name": CSV_NO_OBJECT}
+        self.assertEqual(
+            build_document_records([record], model=ApprovalWorkflowStageResponse),
+            [{"approval_workflow_stage": {"approval_workflow_stage_definition": None}}],
         )
 
     # -- custom fields have two spellings, chosen by the selection ---------------
