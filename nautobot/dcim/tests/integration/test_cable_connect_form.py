@@ -6,7 +6,7 @@ from nautobot.dcim.tests.integration.pages.cable_create_page import CableCreateP
 
 
 class CableConnectFormTestCase:
-    """The B-side fields of the cable form for an interface."""
+    """Check the B-side fields of the cable form that opens from an interface."""
 
     @pytest.mark.behavioral
     def test_js_functionality(self, auth_page, base_url, created_cable_endpoints):
