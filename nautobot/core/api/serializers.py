@@ -606,7 +606,7 @@ class BaseModelSerializer(OptInFieldsMixin, NaturalKeyRepresentationMixin, seria
         # own `Meta`, because every serializer of the same class uses that `Meta`, and each one can have a different
         # depth. (`nested_serializer_factory()` creates the class of a nested serializer with its depth already set.)
         if not self.is_nested:
-            self.Meta = type("Meta", (type(self).Meta,), {"depth": self.context.get("depth", 0)})
+            self.Meta = type("Meta", (type(self).Meta,), {"depth": self.context.get("depth", 0)})  # pylint: disable=no-member
 
         # Check if this is a natural-key export (CSV or JSON/YAML);
         if self._use_natural_keys() and self.instance:

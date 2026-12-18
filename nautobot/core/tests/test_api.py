@@ -1107,7 +1107,7 @@ class SerializerDepthTest(TestCase):
         # Method fields, such as `cable_peer`, read the depth through `get_nested_serializer_depth()`.
         self.assertEqual(get_nested_serializer_depth(depth_0), 0)
         self.assertEqual(get_nested_serializer_depth(depth_1), 1)
-        self.assertEqual(get_nested_serializer_depth(depth_2.child), 2)
+        self.assertEqual(get_nested_serializer_depth(depth_2.child), 2)  # pylint: disable=no-member
         # Fields that DRF builds read the depth when they are built.
         self.assertNotIsInstance(depth_0.fields["device"], BaseModelSerializer)
         self.assertIsInstance(depth_1.fields["device"], BaseModelSerializer)
@@ -1127,7 +1127,7 @@ class SerializerDepthAfterRequestTest(testing.APITestCase):
         response = self.client.get(f"{reverse('extras-api:note-list')}?depth=1", **self.header)
         self.assertHttpStatus(response, status.HTTP_200_OK)
 
-        self.assertNotIsInstance(note_serializer.child.fields["user"], serializers.Serializer)
+        self.assertNotIsInstance(note_serializer.child.fields["user"], serializers.Serializer)  # pylint: disable=no-member
 
 
 class SerializerFieldDeclarationTest(TestCase):
