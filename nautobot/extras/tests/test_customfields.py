@@ -1926,7 +1926,7 @@ class CustomFieldModelTest(TestCase):
     def test_clean_with_deleted_custom_field_data(self):
         """
         clean() should skip leftover data for a deleted custom field and log a warning, not raise a ValidationError.
-        It should still validate the data for the remaining custom fields.
+        Valid data for the remaining custom fields should still pass validation and save.
         """
         cf_integer = CustomField.objects.create(
             key="remaining_integer", type=CustomFieldTypeChoices.TYPE_INTEGER, label="Remaining Integer"
@@ -1954,7 +1954,14 @@ class CustomFieldModelTest(TestCase):
         self.assertEqual(location.cf["foo"], "abc")
         self.assertEqual(location.cf["remaining_integer"], 42)
 
-        # Put the unknown key first, so that clean() skips it before it validates the invalid value
+    def test_clean_validates_remaining_fields_after_deleted_custom_field_data(self):
+        """Skipping leftover data for a deleted custom field does not stop validation of the fields after it."""
+        cf_integer = CustomField.objects.create(
+            key="remaining_integer", type=CustomFieldTypeChoices.TYPE_INTEGER, label="Remaining Integer"
+        )
+        cf_integer.content_types.set([ContentType.objects.get_for_model(Location)])
+        location = Location(name="Test Location", status=self.location_status, location_type=self.lt)
+        # Put the unknown key first, so that clean() skips it before it validates the invalid value.
         location._custom_field_data = {"deleted_custom_field": "leftover value", "remaining_integer": "not an integer"}
         with self.assertLogs("nautobot.extras.models.customfields", level="WARNING"):
             with self.assertRaisesRegex(ValidationError, "Invalid value for custom field 'remaining_integer'"):
