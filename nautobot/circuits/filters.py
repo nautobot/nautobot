@@ -1,6 +1,5 @@
 from nautobot.cloud.models import CloudNetwork
 from nautobot.core.filters import (
-    BaseFilterSet,
     NameSearchFilterSet,
     NaturalKeyOrPKMultipleChoiceFilter,
     RelatedMembershipBooleanFilter,
@@ -168,10 +167,10 @@ class CircuitFilterSet(NautobotFilterSet, StatusModelFilterSetMixin, TenancyMode
 
 
 class CircuitTerminationFilterSet(
-    BaseFilterSet,
     CableTerminationModelFilterSetMixin,
     LocatableModelFilterSetMixin,
     PathEndpointModelFilterSetMixin,
+    NautobotFilterSet,
 ):
     q = SearchFilter(
         filter_predicates={

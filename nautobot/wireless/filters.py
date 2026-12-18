@@ -15,7 +15,7 @@ from nautobot.tenancy.filter_mixins import TenancyModelFilterSetMixin
 from nautobot.wireless import choices, models
 
 
-class SupportedDataRateFilterSet(BaseFilterSet):
+class SupportedDataRateFilterSet(NautobotFilterSet):
     q = SearchFilter(
         filter_predicates={
             "rate": {
