@@ -31,7 +31,8 @@ from nautobot.core.api.exceptions import SerializerNotFound
 from nautobot.core.api.fields import NautobotHyperlinkedRelatedField
 from nautobot.core.api.parsers import NautobotCSVParser
 from nautobot.core.api.renderers import NautobotCSVRenderer
-from nautobot.core.api.utils import get_serializer_for_model, get_view_name
+from nautobot.core.api.serializers import BaseModelSerializer
+from nautobot.core.api.utils import get_nested_serializer_depth, get_serializer_for_model, get_view_name
 from nautobot.core.api.versioning import NautobotAPIVersioning
 from nautobot.core.api.views import ModelViewSet
 from nautobot.core.constants import (
@@ -1090,6 +1091,26 @@ class InvalidDepthParameterTest(testing.APITestCase):
         with override_settings(REST_API_MAX_DEPTH=10):
             response = self.client.get(f"{self.vlan_group_list_url}?depth=10", **self.header)
             self.assertHttpStatus(response, status.HTTP_200_OK)
+
+
+class SerializerDepthTest(TestCase):
+    """Tests that a root serializer's depth belongs to the serializer, not to its class."""
+
+    def test_serializers_of_the_same_class_keep_their_own_depth(self):
+        request = RequestFactory().get("/")
+        depth_0 = dcim_serializers.InterfaceSerializer(context={"request": request, "depth": 0})
+        depth_1 = dcim_serializers.InterfaceSerializer(context={"request": request, "depth": 1})
+        # Created last, so that it would have changed the depth of the others if the depth were stored on the class.
+        depth_2 = dcim_serializers.InterfaceSerializer([], many=True, context={"request": request, "depth": 2})
+
+        # Method fields, such as `cable_peer`, read the depth through `get_nested_serializer_depth()`.
+        self.assertEqual(get_nested_serializer_depth(depth_0), 0)
+        self.assertEqual(get_nested_serializer_depth(depth_1), 1)
+        self.assertEqual(get_nested_serializer_depth(depth_2.child), 2)
+        # Fields that DRF builds read the depth when they are built.
+        self.assertNotIsInstance(depth_0.fields["device"], BaseModelSerializer)
+        self.assertIsInstance(depth_1.fields["device"], BaseModelSerializer)
+        self.assertNotIn("depth", vars(dcim_serializers.InterfaceSerializer.Meta))
 
 
 @override_settings(EXEMPT_VIEW_PERMISSIONS=[])

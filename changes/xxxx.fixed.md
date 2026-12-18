@@ -1,0 +1,1 @@
+Fixed REST API serializers storing their `depth` on their class, where another serializer of the same class could change it, giving fields such as `cable_peer` and `connected_endpoint` the wrong depth.
