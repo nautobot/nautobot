@@ -9,7 +9,7 @@ services:
     ports: !override
       - "8080"
       - "6898"
-  mkdocs:
+  zensical:
     ports: !override
       - "8001"
   selenium:

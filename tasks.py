@@ -871,13 +871,13 @@ def build_and_check_docs(context):
 
 def build_nautobot_docs(context):
     "Build Nautobot docs."
-    command = "mkdocs build"
+    command = "zensical build"
     run_command(context, command)
 
 
 def build_example_app_docs(context):
     """Build Example App docs."""
-    command = "mkdocs build"
+    command = "zensical build"
     if is_truthy(context.nautobot.local):
         local_command = f"cd examples/example_app && {command}"
         print_command(local_command)
@@ -936,8 +936,8 @@ def open_nautobot_web(context):
 
 @task
 def open_docs_web(context):
-    """Navigate to the mkdocs interface in your web browser."""
-    task_navigate_to_service_port(context, "mkdocs", "8001")
+    """Navigate to the zensical interface in your web browser."""
+    task_navigate_to_service_port(context, "zensical", "8001")
 
 
 @task
@@ -1033,11 +1033,11 @@ def yamllint(context):
 
 @task
 def serve_docs(context):
-    """Runs local instance of mkdocs serve on port 8001 (ctrl-c to stop)."""
+    """Runs local instance of zensical serve on port 8001 (ctrl-c to stop)."""
     if is_truthy(context.nautobot.local):
-        run_command(context, "mkdocs serve --livereload")
+        run_command(context, "zensical serve --dev-addr localhost:8001")
     else:
-        start(context, service=["mkdocs"])
+        start(context, service=["zensical"])
 
 
 @task(iterable=["path"])
