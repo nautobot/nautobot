@@ -27,6 +27,7 @@ from nautobot.core.api.serializers import (
     StatsSerializer,
     TreeModelSerializerMixin,
 )
+from nautobot.core.api.template_data import get_template_safe_serialized_data
 from nautobot.core.api.utils import (
     dict_to_filter_params,
     dynamic_import,
@@ -85,6 +86,7 @@ __all__ = (
     "dynamic_import",
     "get_api_version_serializer",
     "get_serializer_for_model",
+    "get_template_safe_serialized_data",
     "get_view_name",
     "is_api_request",
     "rest_api_server_error",

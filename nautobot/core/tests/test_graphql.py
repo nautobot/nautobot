@@ -80,10 +80,11 @@ from nautobot.dcim.models import (
     Rack,
     RearPort,
 )
-from nautobot.extras.choices import CustomFieldTypeChoices
+from nautobot.extras.choices import CustomFieldTypeChoices, TemplateContextSourceChoices
 from nautobot.extras.graphql.types import StatusType
 from nautobot.extras.models import (
     ChangeLoggedModel,
+    ComputedField,
     ConfigContext,
     CustomField,
     GraphQLQuery,
@@ -731,6 +732,31 @@ class GraphQLRelatedObjectPermissionTest(GraphQLTestCaseBase):
             "Wrap each with permission_safe_resolver / permission_safe_attribute_resolver (or allow-list with "
             "justification):\n" + "\n".join(sorted(unenforced)),
         )
+
+
+@override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+class GraphQLComputedFieldUserTest(TestCase):
+    def test_serialized_computed_field_is_rendered_for_the_querying_user(self):
+        location = Location.objects.first()
+        ComputedField.objects.create(
+            content_type=ContentType.objects.get_for_model(Location),
+            key="status_name",
+            label="Status Name",
+            template="{{ obj.status.name }}",
+            context_source=TemplateContextSourceChoices.SERIALIZED,
+            context_depth=1,
+        )
+        query = f'query {{ location(id: "{location.pk}") {{ cpf_status_name }} }}'
+        self.add_permissions("dcim.view_location")
+        for permission, expected in ((None, ""), ("extras.view_status", location.status.name)):
+            with self.subTest(permission=permission):
+                if permission:
+                    self.add_permissions(permission)
+                # A new instance, as the permission backend caches each user's permissions on the instance.
+                user = get_user_model().objects.get(pk=self.user.pk)
+                result = execute_query_on_rebuilt_schema(query, user=user)
+                self.assertIsNone(result.errors)
+                self.assertEqual(result.data["location"]["cpf_status_name"], expected)
 
 
 class GraphQLExtendSchemaType(GraphQLTestCaseBase):

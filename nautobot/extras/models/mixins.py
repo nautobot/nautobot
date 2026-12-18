@@ -4,12 +4,13 @@ Class-modifying mixins that need to be standalone to avoid circular imports.
 
 from django.contrib.contenttypes.fields import GenericRelation
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.urls import NoReverseMatch, reverse
 
 from nautobot.core.utils.deprecation import method_deprecated_in_favor_of
 from nautobot.core.utils.lookup import get_route_for_model, get_user_from_instance
-from nautobot.extras.choices import ApprovalWorkflowStateChoices
+from nautobot.extras.choices import ApprovalWorkflowStateChoices, TemplateContextSourceChoices
 from nautobot.extras.models.fields import ConditionsField
 
 
@@ -263,6 +264,67 @@ class NotesMixin:
                 continue
 
         return None
+
+
+class TemplateContextSourceMixin(models.Model):
+    """
+    Abstract mixin for a model that renders a user-authored Jinja2 template with one or more objects in its context.
+
+    `context_source` selects whether the template receives the model instances themselves (`insecure`, deprecated)
+    or their REST API data (`serialized`).
+    """
+
+    context_source = models.CharField(
+        max_length=50,
+        choices=TemplateContextSourceChoices,
+        default=TemplateContextSourceChoices.INSECURE,
+        help_text="How the template receives the object(s): as model instances (insecure, deprecated) "
+        "or as the data that the REST API returns for them (serialized).",
+    )
+    context_depth = models.PositiveSmallIntegerField(
+        default=0,
+        help_text="With the serialized context source, how many levels of related objects to include in full.",
+    )
+
+    # The highest `context_depth` that `clean()` accepts, and that rendering uses.
+    # A subclass whose limit can change at runtime overrides this with a property.
+    max_context_depth = 1
+
+    class Meta:
+        abstract = True
+
+    def clean(self):
+        super().clean()
+        depth = self.context_depth or 0
+        errors = []
+        if depth > 0 and self.context_source != TemplateContextSourceChoices.SERIALIZED:
+            errors.append("A context depth greater than 0 requires the serialized context source.")
+        if depth > self.max_context_depth:
+            errors.append(f"The context depth may not be greater than {self.max_context_depth}.")
+        if errors:
+            raise ValidationError({"context_depth": errors})
+
+    def get_template_context_data(self, instance_or_queryset, user=None):
+        """
+        Return the object(s) to pass to the template, as `context_source` selects.
+
+        Args:
+            instance_or_queryset (Model, QuerySet): The object(s) that the template renders.
+            user (User): With the serialized context source, the user whose permissions apply to related objects.
+                If `None`, the permissions of an anonymous user apply.
+
+        Returns:
+            (Model, QuerySet, dict, list): `instance_or_queryset` itself with the insecure context source, otherwise
+                its data from `get_template_safe_serialized_data()`.
+        """
+        if self.context_source != TemplateContextSourceChoices.SERIALIZED:
+            return instance_or_queryset
+        # Deferred because `nautobot.core.api.serializers` imports `nautobot.extras.models` at module scope.
+        from nautobot.core.api.template_data import get_template_safe_serialized_data
+
+        # Rendering also applies the limit, in case it has been lowered since this record was saved.
+        depth = min(self.context_depth or 0, self.max_context_depth)
+        return get_template_safe_serialized_data(instance_or_queryset, user=user, depth=depth)
 
 
 class SavedViewMixin(models.Model):

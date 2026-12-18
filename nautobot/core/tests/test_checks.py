@@ -1,7 +1,11 @@
+from django.contrib.contenttypes.models import ContentType
 from django.test import override_settings, TestCase
 
 from nautobot.core import checks
 from nautobot.dcim.choices import DeviceUniquenessChoices
+from nautobot.dcim.models import Location
+from nautobot.extras.choices import TemplateContextSourceChoices
+from nautobot.extras.models import ComputedField
 
 CUSTOM_COMPLEXITY_COST_FUNCTION_SETTING = "RATE_LIMITING_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION"
 A_STRING_NOT_A_FUNCTION = "a string, not a function"
@@ -131,3 +135,31 @@ class CheckCoreSettingsTest(TestCase):
 
         self.assertEqual(len(errors), 1)
         self.assertEqual(errors[0].id, "nautobot.core.E013")
+
+
+class CheckInsecureTemplateContextSourceTest(TestCase):
+    def setUp(self):
+        self.location_ct = ContentType.objects.get_for_model(Location)
+        ComputedField.objects.update(context_source=TemplateContextSourceChoices.SERIALIZED)
+
+    def test_no_check_without_databases(self):
+        ComputedField.objects.create(content_type=self.location_ct, label="Insecure", template="{{ obj.name }}")
+        self.assertEqual(checks.check_insecure_template_context_source(None), [])
+
+    def test_warns_about_insecure_records(self):
+        ComputedField.objects.create(content_type=self.location_ct, label="Insecure 1", template="{{ obj.name }}")
+        ComputedField.objects.create(content_type=self.location_ct, label="Insecure 2", template="{{ obj.name }}")
+        warnings = checks.check_insecure_template_context_source(None, databases=["default"])
+        self.assertEqual(len(warnings), 1)
+        self.assertEqual(warnings[0].id, "nautobot.core.W009")
+        self.assertIs(warnings[0].obj, ComputedField)
+        self.assertIn("2 computed fields use the deprecated insecure template context source", warnings[0].msg)
+
+    def test_no_warning_without_insecure_records(self):
+        ComputedField.objects.create(
+            content_type=self.location_ct,
+            label="Serialized",
+            template="{{ obj.name }}",
+            context_source=TemplateContextSourceChoices.SERIALIZED,
+        )
+        self.assertEqual(checks.check_insecure_template_context_source(None, databases=["default"]), [])

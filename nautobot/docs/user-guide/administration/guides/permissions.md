@@ -387,6 +387,9 @@ As a result, **permission to create or change a template-bearing record is effec
 
 Grant the permissions that let a user create or change these records only to users you would trust with read access to the whole database. See [Permissions To Grant With Caution](#permissions-to-grant-with-caution).
 
++++ 3.3.1
+    A Computed Field can instead use the serialized [context source](../../platform-functionality/rendering-jinja-templates.md#template-context-sources). Its template then receives the data that the REST API returns for the object, not the model instance, and related objects are limited to what the user viewing the value may see. The rest of this section applies to records that use the insecure context source, which is deprecated.
+
 !!! tip
     Where a template is rendered for a specific requesting user, the author can _choose_ to limit traversals to what that user may view, using the `restrict()` method that Nautobot querysets provide. For example, in a Custom Link or Job Button, `obj.tenant.devices.restrict(request.user, "view")` limits the list to Devices the viewer may see. This is good practice for the template author, but it is not a security boundary. Nautobot cannot force a template to use it, and it does not apply where no `request` or `user` is in the template context.
 
