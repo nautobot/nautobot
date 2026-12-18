@@ -26,7 +26,7 @@ dependencies = [
     # Cryptographic recipes and primitives.
     # Not directly used by Nautobot itself, but key to many of Nautobot's dependencies.
     # Added as an explicit dependency to protect against various CVEs in older versions.
-    "cryptography (>=50.0.2,<51)",
+    "cryptography (>=50.0.0,<51)",
     # Fundamental web framework for Nautobot
     "django (>=5.2.20,<5.3)",
     # Adds AJAX capabilities to django-tables2. This dependency has been deprecated.
@@ -85,7 +85,7 @@ dependencies = [
     # Template rendering engine
     "Jinja2 (>=3.1.6,<3.2)",
     # Optional data validation of config contexts - loose dependency as our usage is light but apps may be more specific
-    "jsonschema (>=4.26.0,<5)",
+    "jsonschema (>=4.7.0,<5)",
     # Library to access Kubernetes API used to develop K8s integration
     "kubernetes (>=37.0.3,<38)",
     # Rendering of markdown files to HTML
@@ -111,7 +111,7 @@ dependencies = [
     "opentelemetry-instrumentation-wsgi (>=0.66b2,<0.67)",
     "opentelemetry-sdk (>=1.45.2,<1.46)",
     # Handling of version numbers
-    "packaging (>=26.4)",
+    "packaging (>=23.2)",
     # Image processing library
     "pillow (>=13.0.0,<14)",
     # Custom prometheus metrics
@@ -148,7 +148,7 @@ ldap = [ "django-auth-ldap (>=5.4.0,<5.5)" ]
 # MySQL database adapter
 mysql = [ "mysqlclient (>=2.3.2,<2.4)" ]
 # NAPALM automation library
-napalm = [ "napalm (>=5.2.0,<6.0.0)" ]
+napalm = [ "napalm (>=4.1.0,<6.0.0)" ]
 # External Storage support (i.e. S3)
 remote_storage = [ "django-storages (>=1.14.6,<1.15)" ]
 # Social authentication core

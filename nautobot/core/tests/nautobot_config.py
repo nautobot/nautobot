@@ -5,7 +5,7 @@
 
 import os
 
-from nautobot.core.settings import *  # ruff: ignore[undefined-local-with-import-star]
+from nautobot.core.settings import *  # ruff: ignore[star-import]
 
 ALLOWED_HOSTS = ["nautobot.example.com"]
 
