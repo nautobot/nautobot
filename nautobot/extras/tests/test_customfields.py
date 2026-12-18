@@ -1923,6 +1923,50 @@ class CustomFieldModelTest(TestCase):
         location.cf["baz"] = "def"
         location.clean()
 
+    def test_clean_with_deleted_custom_field_data(self):
+        """
+        clean() should skip leftover data for a deleted custom field and log a warning, not raise a ValidationError.
+        Valid data for the remaining custom fields should still pass validation and save.
+        """
+        cf_integer = CustomField.objects.create(
+            key="remaining_integer", type=CustomFieldTypeChoices.TYPE_INTEGER, label="Remaining Integer"
+        )
+        cf_integer.content_types.set([ContentType.objects.get_for_model(Location)])
+
+        location = Location(name="Test Location", status=self.location_status, location_type=self.lt)
+        # Simulate leftover data from a custom field that was deleted before DeleteCustomFieldData cleaned it up
+        location._custom_field_data["deleted_custom_field"] = "leftover value"
+        location._custom_field_data["foo"] = "abc"
+        location._custom_field_data["remaining_integer"] = 42
+        self.assertFalse(CustomField.objects.filter(key="deleted_custom_field").exists())
+
+        # clean() logs a warning that includes the unknown key and skips it. The valid values of the other custom
+        # fields pass validation.
+        with self.assertLogs("nautobot.extras.models.customfields", level="WARNING") as cm:
+            location.full_clean()
+        self.assertIn("deleted_custom_field", location._custom_field_data)
+        expected = f"Unknown field key 'deleted_custom_field' in custom field data for {location} ({location.pk})."
+        self.assertIn(f"WARNING:nautobot.extras.models.customfields:{expected}", cm.output)
+
+        location.save()
+        location.refresh_from_db()
+        self.assertEqual(location._custom_field_data["deleted_custom_field"], "leftover value")
+        self.assertEqual(location.cf["foo"], "abc")
+        self.assertEqual(location.cf["remaining_integer"], 42)
+
+    def test_clean_validates_remaining_fields_after_deleted_custom_field_data(self):
+        """Skipping leftover data for a deleted custom field does not stop validation of the fields after it."""
+        cf_integer = CustomField.objects.create(
+            key="remaining_integer", type=CustomFieldTypeChoices.TYPE_INTEGER, label="Remaining Integer"
+        )
+        cf_integer.content_types.set([ContentType.objects.get_for_model(Location)])
+        location = Location(name="Test Location", status=self.location_status, location_type=self.lt)
+        # Put the unknown key first, so that clean() skips it before it validates the invalid value.
+        location._custom_field_data = {"deleted_custom_field": "leftover value", "remaining_integer": "not an integer"}
+        with self.assertLogs("nautobot.extras.models.customfields", level="WARNING"):
+            with self.assertRaisesRegex(ValidationError, "Invalid value for custom field 'remaining_integer'"):
+                location.full_clean()
+
     #
     # test computed field components
     #
