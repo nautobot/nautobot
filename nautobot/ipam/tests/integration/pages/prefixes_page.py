@@ -6,9 +6,9 @@ from nautobot.playwright.list_page import ListPage
 
 
 class PrefixTreeMixin:
-    """Prefix rows, their indent spans and their expand carets, in any table that renders `PrefixTable`."""
+    """Locate and check Prefix rows, indent spans and expand carets in any table that renders `PrefixTable`."""
 
-    # The prefix column's cell. Every Prefix row has one. Header and footer rows do not.
+    # Every Prefix row has one cell in the prefix column. Header and footer rows have none.
     _TREE_CELL = "td.nb-tree-element"
     _PREFIX_ROWS = f"table tbody tr:has({_TREE_CELL})"
     # The prefix link has the id copy_<pk>. The copy button next to the link uses that id to find the text to copy.
@@ -47,10 +47,6 @@ class PrefixTreeMixin:
 
     def expand_subtree(self, prefix):
         """Click the caret in the row of *prefix* to show its child prefixes."""
-        self._caret(prefix).click()
-
-    def collapse_subtree(self, prefix):
-        """Click the caret in the row of *prefix* to hide its child prefixes."""
         self._caret(prefix).click()
 
     def expect_subtree_expanded(self, prefix):

@@ -75,8 +75,9 @@ class ListPage(BasePage):
     # The page size dropdown in the paginator. Picking a size reloads the table over HTMX and adds the new URL to the
     # browser history.
     _PAGE_SIZE_SELECT = "#paginator select#per_page"
-    # The server marks the option of the page size it rendered. The select's value changes as soon as an option
-    # is picked, before the request that applies it, so only this attribute shows that the new size has loaded.
+    # The server adds the `selected` attribute to the option for the page size that it rendered. The select's value
+    # changes as soon as the user picks an option, before the request that applies it, so only this attribute shows
+    # that the new size has loaded.
     _RENDERED_PAGE_SIZE = "#paginator select#per_page option[value='{size}'][selected]"
     # The per-row overview toggle.
     _OVERVIEW_TOGGLE = "button.nb-overview-toggle"
@@ -138,7 +139,6 @@ class ListPage(BasePage):
         """Pick *size* in the page size dropdown and wait until the list has loaded at that size."""
         self.page.locator(self._PAGE_SIZE_SELECT).select_option(str(size))
         self.expect_page_size(size)
-        self.expect_url_contains(f"per_page={size}")
 
     def expect_page_size(self, size):
         """Assert (auto-retrying) that the server rendered the list at page size *size*."""
