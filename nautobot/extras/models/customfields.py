@@ -229,8 +229,9 @@ class ComputedField(
         Render the template, or return the fallback value if rendering fails.
 
         Args:
-            context (dict): The template context. Its `obj` is the object that the computed field is rendered for,
-                which is replaced as `context_source` selects (see `get_template_context_data()`).
+            context (dict): The template context. Its `obj` is the object that the computed field is rendered for.
+                Before rendering, this method replaces `obj` with the value that `get_template_context_data()` returns
+                for this computed field's `context_source`.
             user (User): The user whom the value is rendered for. With the serialized context source, this user's
                 permissions apply to related objects; if `None`, the permissions of an anonymous user apply.
         """

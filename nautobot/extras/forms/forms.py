@@ -596,9 +596,10 @@ class ComputedFieldForm(BootstrapMixin, forms.ModelForm):
         if self.instance and self.instance.present_in_database:
             self.fields["key"].widget.attrs["readonly"] = True
         elif "context_source" not in (kwargs.get("initial") or {}):
-            # A new record starts with the serialized source rather than the model default, which stays insecure so
-            # that records created through the REST API keep their earlier behavior. The create view passes a new
-            # instance, whose values `ModelForm` uses in place of each field's own `initial`, so set it here.
+            # A new record starts with the serialized source instead of the model default. The model default stays
+            # insecure so that records created through the REST API keep their earlier behavior. The create view
+            # passes a new instance to the form, and `ModelForm` uses the values of that instance instead of the
+            # `initial` value of each form field, so this code sets the initial value in `self.initial`.
             self.initial["context_source"] = TemplateContextSourceChoices.SERIALIZED
 
 

@@ -26,7 +26,8 @@ logger = logging.getLogger(__name__)
 
 # Serializer fields whose string representation is converted back to a Python value with the field's own
 # `to_internal_value()`, so that template filters that expect those values (such as `date`) keep working.
-# Only add a field class whose `to_internal_value()` cannot query the database; a related field's version does.
+# Add a field class here only if its `to_internal_value()` cannot query the database. The `to_internal_value()` of a
+# related field does query the database.
 NATIVE_VALUE_FIELD_CLASSES = (
     serializers.DateField,
     serializers.DateTimeField,

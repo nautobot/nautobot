@@ -1348,8 +1348,8 @@ class ComputedFieldUIViewSet(NautobotUIViewSet):
             object_detail.ObjectFieldsPanel(
                 section=SectionChoices.LEFT_HALF,
                 weight=100,
-                # Listed explicitly so that the fields from `TemplateContextSourceMixin`, which Django orders first,
-                # are shown last.
+                # The fields are listed explicitly because Django orders the fields from `TemplateContextSourceMixin`
+                # first, and this panel shows them last.
                 fields=[
                     "content_type",
                     "key",

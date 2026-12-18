@@ -1058,8 +1058,9 @@ class ComputedFieldColumn(django_tables2.Column):
             # Interleaved tables (e.g. Prefix > IP Addresses) can contain rows of other types that this computed
             # field doesn't apply to. Render a placeholder instead of evaluating the template.
             return helpers.placeholder(None)
-        # A table has a template context only while the `render_table` template tag renders it. Called in any other
-        # way, as directly by code, the column renders the value without a user.
+        # A table has a template context only while the `render_table` template tag renders the table. When code calls
+        # this method in any other way, for example directly, the table has no context, and the column renders the
+        # value without a user.
         request = getattr(table, "context", {}).get("request")
         value = self.computedfield.render({"obj": record}, user=getattr(request, "user", None))
         if self.computedfield.output_type == choices.ComputedFieldTypeChoices.TYPE_MARKDOWN:

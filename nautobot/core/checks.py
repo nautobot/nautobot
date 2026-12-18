@@ -145,8 +145,8 @@ def check_insecure_template_context_source(app_configs, databases=None, **kwargs
         return []
     from django.apps import apps
 
-    # Deferred because `nautobot/core/__init__.py` imports this module, and core must not import `nautobot.extras`
-    # while it is being initialized.
+    # This import is inside the function because `nautobot/core/__init__.py` imports this module, and core must not
+    # import `nautobot.extras` while core is being initialized.
     from nautobot.extras.choices import TemplateContextSourceChoices
 
     warnings = []

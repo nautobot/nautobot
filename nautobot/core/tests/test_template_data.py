@@ -25,9 +25,9 @@ class GetTemplateSafeSerializedDataTestCase(TestCase):
 
     def assertPlainData(self, value, path="data"):
         """Assert that `value` contains only exact dicts, lists and values of the allowed types."""
-        # Exact types, not `assertIsInstance()`: DRF's `ReturnDict` and `ReturnList` are subclasses that store their
-        # serializer, from which a template could reach the model instance, and a `str` subclass with `__html__()`,
-        # such as `SafeString`, is not autoescaped by Jinja.
+        # This method compares exact types instead of using `assertIsInstance()`, for two reasons. DRF's `ReturnDict`
+        # and `ReturnList` are subclasses that store their serializer, through which a template could access the model
+        # instance. Also, Jinja does not autoescape a `str` subclass that has `__html__()`, such as `SafeString`.
         if isinstance(value, dict):
             self.assertIs(type(value), dict, path)
             for key, item in value.items():
