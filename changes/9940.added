@@ -1,0 +1,3 @@
+Added `BasePage.expect_toast()`, `BasePage.expect_no_toast()` and `BasePage.reload()` to `nautobot.playwright`.
+Added `ListPage.select_page_size()` and `ListPage.expect_page_size()` to `nautobot.playwright`.
+Added `DetailPage.open_distinct_view_tab()` to `nautobot.playwright`.
