@@ -406,7 +406,7 @@ class ContactSerializer(TaggedModelSerializerMixin, NautobotModelSerializer):
     class Meta:
         model = Contact
         fields = "__all__"
-        # The reverse M2M relation to teams, which `"__all__"` does not select.
+        # `"__all__"` does not select `teams`, the reverse side of the `Team.contacts` many-to-many field.
         additional_fields = ["teams"]
         # https://www.django-rest-framework.org/api-guide/validators/#optional-fields
         validators = []
@@ -906,7 +906,7 @@ class JobResultSerializer(CustomFieldModelSerializerMixin, BaseModelSerializer):
     class Meta:
         model = JobResult
         fields = "__all__"
-        # The reverse relation to related FileProxy objects, which `"__all__"` does not select.
+        # `"__all__"` does not select `files`, the reverse side of the `FileProxy.job_result` foreign key.
         additional_fields = ["files"]
         extra_kwargs = {
             "files": {"read_only": True},

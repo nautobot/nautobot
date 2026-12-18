@@ -1094,7 +1094,7 @@ class InvalidDepthParameterTest(testing.APITestCase):
 
 
 class SerializerDepthTest(TestCase):
-    """Tests that a root serializer's depth belongs to the serializer, not to its class."""
+    """Tests that a root serializer stores its depth on a `Meta` of its own, not on the `Meta` of its class."""
 
     def test_serializers_of_the_same_class_keep_their_own_depth(self):
         request = RequestFactory().get("/")

@@ -61,9 +61,10 @@ def _get_meta_field_names(cls, attribute):
     """
     Return the field names that the `Meta` of `cls` and of each of its base classes declares in `attribute`.
 
-    Each class contributes only the names that its own `Meta` declares, and base classes contribute before their
-    subclasses. If more than one class declares the same name, the name is placed where the class nearest to `cls`
-    places it.
+    The names are collected from the `Meta` of each class in `cls.__mro__` in reverse order, so the names of a base
+    class come before the names of its subclasses. Each class adds only the names that its own `Meta` declares, not
+    the names that it inherits. If more than one class declares a name, the name appears only once, at the position
+    where the class nearest to `cls` in the MRO adds it.
     """
     names = []
     for klass in reversed(cls.__mro__):

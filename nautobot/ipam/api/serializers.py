@@ -208,7 +208,7 @@ class PrefixSerializer(NautobotModelSerializer, TaggedModelSerializerMixin):
     class Meta:
         model = Prefix
         fields = "__all__"
-        # The reverse M2M relation to VRFs, which `"__all__"` does not select.
+        # `"__all__"` does not select `vrfs`, the reverse side of the `VRF.prefixes` many-to-many field.
         additional_fields = ["vrfs"]
         # The natural key's `network` and `prefix_length` are written together, as `prefix`
         import_match_fields = ["prefix", "namespace"]
@@ -339,7 +339,7 @@ class IPAddressSerializer(NamespaceParentedModelSerializerMixin, NautobotModelSe
     class Meta:
         model = IPAddress
         fields = "__all__"
-        # Reverse relations, which `"__all__"` does not select.
+        # `"__all__"` does not select these reverse relations.
         additional_fields = ["nat_outside_list", "interfaces", "vm_interfaces"]
         # The `namespace` field represents the natural key's `parent__namespace`, and `address` contains its `host`
         import_match_fields = ["namespace", "address"]
