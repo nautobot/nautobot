@@ -1,0 +1,1 @@
+Added `click_and_wait_for_navigation` to `nautobot.playwright.base_page.BasePage`.

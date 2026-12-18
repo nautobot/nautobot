@@ -6,6 +6,7 @@ test files, so a markup change is a one-file fix; test bodies read as user inten
 """
 
 import re
+import warnings
 
 from playwright.sync_api import expect, Page
 
@@ -17,6 +18,16 @@ class BasePage:
     # hx-indicator target) while a fragment request is in flight; it is the only
     # in-page loading indicator core renders.
     _LOADING_INDICATOR = ".htmx-request"
+    # A list view loads its rows in a second htmx request, started by `hx-trigger="load"` on the wrapper. No event
+    # marks the end of that request, so `_TABLE_LOADED` reads htmx's internal state on the wrapper: `loaded` is set
+    # before the request and `xhr` is cleared when it ends. A page without the wrapper counts as loaded.
+    _TABLE_WRAPPER = "#object_table_wrapper"
+    _TABLE_LOADED = """(selector) => {
+        const wrapper = document.querySelector(selector);
+        if (!wrapper) return true;
+        const state = wrapper["htmx-internal-data"];
+        return Boolean(state && state.loaded && !state.xhr);
+    }"""
     # One per panel header. A panel's own label renders uppercased ("MANAGEMENT"), a table's title does not.
     # A page object whose panels use another title element overrides this.
     PANEL_TITLE = ".card > .card-header strong"
@@ -73,9 +84,11 @@ class BasePage:
 
         Uses "load" rather than "networkidle": Nautobot is server-rendered, so the DOM
         is complete at load, and pages with polling or open Select2 AJAX connections
-        never reach networkidle at all.
+        never reach networkidle at all. On a list view it also waits for the table rows,
+        which load in a second request after the load event.
         """
         self.page.wait_for_load_state("load", timeout=timeout)
+        self.page.wait_for_function(self._TABLE_LOADED, arg=self._TABLE_WRAPPER, timeout=timeout)
         # state="hidden" is satisfied by an indicator that finishes and detaches (or
         # never existed), so no exception handling is needed for the happy paths. An
         # indicator still visible at the timeout is a genuinely stuck page and the
@@ -106,8 +119,8 @@ class BasePage:
         self.page.go_back()
         self.wait_for_load()
 
-    def _click_and_wait_for_navigation(self, selector, timeout=15_000):
-        """Click *selector* (a form submit) and wait for the resulting navigation.
+    def click_and_wait_for_navigation(self, selector, timeout=15_000):
+        """Click *selector* (a link or a form submit) and wait for the resulting navigation.
 
         The framenavigated listener is registered before the click, so the navigation
         cannot be missed however fast it commits; a plain wait_for_load_state after the
@@ -116,6 +129,15 @@ class BasePage:
         with self.page.expect_event("framenavigated", timeout=timeout):
             self.page.locator(selector).first.click()
         self.wait_for_load()
+
+    def _click_and_wait_for_navigation(self, selector, timeout=15_000):
+        """Deprecated alias of `click_and_wait_for_navigation`, kept for page objects that still call it."""
+        warnings.warn(
+            "BasePage._click_and_wait_for_navigation is deprecated. Use click_and_wait_for_navigation instead.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+        self.click_and_wait_for_navigation(selector, timeout=timeout)
 
     # -------------------------------------------------------------------------
     # Select2 fields

@@ -1,0 +1,1 @@
+Fixed `nautobot.playwright.base_page.BasePage.wait_for_load()` returning before a list view's table rows had loaded.

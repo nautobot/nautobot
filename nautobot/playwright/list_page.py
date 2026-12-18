@@ -106,7 +106,7 @@ class ListPage(BasePage):
 
     def click_add(self):
         """Click Add and wait for the add form to load."""
-        self._click_and_wait_for_navigation(self._ADD_BUTTON)
+        self.click_and_wait_for_navigation(self._ADD_BUTTON)
 
     def object_table_wrapper(self):
         """Return the locator of the wrapper around the object table. A page without it is not an object list."""
@@ -188,7 +188,7 @@ class ListPage(BasePage):
         """
         self.open_table_config()
         self.page.locator(self._TABLE_CONFIG_DRAWER).get_by_label(column_label, exact=True).click()
-        self._click_and_wait_for_navigation(self._TABLE_CONFIG_SAVE)
+        self.click_and_wait_for_navigation(self._TABLE_CONFIG_SAVE)
 
     def reset_table_columns(self):
         """Restore the table's default columns with the drawer's Reset button.
@@ -197,7 +197,7 @@ class ListPage(BasePage):
         reloads the page.
         """
         self.open_table_config()
-        self._click_and_wait_for_navigation(self._TABLE_CONFIG_RESET)
+        self.click_and_wait_for_navigation(self._TABLE_CONFIG_RESET)
 
     # -------------------------------------------------------------------------
     # Row selection and bulk edit
@@ -246,11 +246,11 @@ class ListPage(BasePage):
         self.page.keyboard.type(group_name)
         self.page.locator(".select2-dropdown").get_by_text(group_name, exact=True).click()
         expect(self.page.locator(f"{self._ADD_TO_GROUPS} option:checked", has_text=group_name)).to_have_count(1)
-        self._click_and_wait_for_navigation(self._ASSIGNMENT_APPLY)
+        self.click_and_wait_for_navigation(self._ASSIGNMENT_APPLY)
 
     def click_edit_selected(self):
         """Click Edit Selected and wait for the bulk edit form to load."""
-        self._click_and_wait_for_navigation(self._edit_selected)
+        self.click_and_wait_for_navigation(self._edit_selected)
 
     def expect_bulk_edit_count(self, count):
         """Assert (auto-retrying) that the bulk edit form's heading states it edits *count* objects."""
@@ -374,7 +374,7 @@ class ListPage(BasePage):
 
     def apply_filters(self):
         """Submit the drawer's basic-tab filter form and wait for the filtered reload."""
-        self._click_and_wait_for_navigation(self._FILTER_APPLY_BASIC)
+        self.click_and_wait_for_navigation(self._FILTER_APPLY_BASIC)
 
     def open_advanced_filter_tab(self):
         """Switch the filter drawer to its Advanced tab, opening the drawer if needed."""
@@ -414,7 +414,7 @@ class ListPage(BasePage):
 
     def apply_advanced_filters(self):
         """Submit the drawer's advanced-tab filter form and wait for the reload."""
-        self._click_and_wait_for_navigation(self._FILTER_APPLY_ADVANCED)
+        self.click_and_wait_for_navigation(self._FILTER_APPLY_ADVANCED)
 
     def has_active_filter_indicator(self) -> bool:
         """Return True if the Filter button shows its active-filters indicator dot.

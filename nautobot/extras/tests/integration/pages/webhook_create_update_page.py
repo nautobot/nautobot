@@ -163,14 +163,14 @@ class WebhookCreateUpdatePage(BasePage):
 
     def save(self) -> str:
         """Submit the form and return the ID of the saved webhook, read from the detail view it redirects to."""
-        self._click_and_wait_for_navigation(self._SAVE_BUTTON)
+        self.click_and_wait_for_navigation(self._SAVE_BUTTON)
         saved = self._DETAIL_URL.search(self.page.url)
         assert saved is not None, f"Saving did not redirect to a webhook. Page is at {self.page.url}"
         return saved.group("pk")
 
     def save_expecting_refusal(self):
         """Submit the form, check that it came back unsaved, and wait until the rows are drawn with their errors."""
-        self._click_and_wait_for_navigation(self._SAVE_BUTTON)
+        self.click_and_wait_for_navigation(self._SAVE_BUTTON)
         saved = self._DETAIL_URL.search(self.page.url)
         assert saved is None, f"Saving went through instead of being refused. Page is at {self.page.url}"
         self._wait_until_rows_are_drawn()
