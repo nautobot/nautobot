@@ -109,7 +109,7 @@ class NautobotHTMLRenderer(renderers.BrowsableAPIRenderer):
                     table.columns.show("pk")
             elif view.action == "notes":
                 obj = kwargs.get("object")
-                table = table_class(obj.notes, user=request.user)
+                table = table_class(obj.notes.restrict(request.user, "view"), user=request.user)
             elif view.action == "changelog":
                 obj = kwargs.get("object")
                 content_type = kwargs.get("content_type")

@@ -138,6 +138,7 @@ class PasswordUITest(TestCase):
 class TokenEditViewTest(TestCase):
     def test_create_token_add_another(self):
         """With `_addanother`, creating a token redirects back to the token form, keeping its query string."""
+        self.add_permissions("users.add_token")
         url = reverse("user:token_add")
         response = self.client.post(
             f"{url}?return_url=/foo/",
@@ -146,6 +147,72 @@ class TokenEditViewTest(TestCase):
         self.assertHttpStatus(response, 302)
         self.assertEqual(response.url, f"{url}?return_url=%2Ffoo%2F")
         self.assertTrue(self.user.tokens.filter(description="Add another token").exists())
+
+    def test_token_views_require_token_permissions(self):
+        token = self.user.tokens.create(description="Existing token")
+        requests = {
+            "users.add_token": (reverse("user:token_add"), {"description": "New token"}),
+            "users.change_token": (reverse("user:token_edit", kwargs={"pk": token.pk}), {"description": "Renamed"}),
+            "users.delete_token": (reverse("user:token_delete", kwargs={"pk": token.pk}), {"confirm": True}),
+        }
+
+        for permission, (url, data) in requests.items():
+            with self.subTest(permission=permission):
+                self.assertHttpStatus(self.client.get(url), 403)
+                self.assertHttpStatus(self.client.post(url, data=data), 403)
+                self.add_permissions(permission)
+                self.assertHttpStatus(self.client.post(url, data=data), 302)
+
+        self.assertEqual(self.user.tokens.filter(description="New token").count(), 1)
+        self.assertFalse(self.user.tokens.filter(pk=token.pk).exists())
+
+    def test_token_views_honor_token_permission_constraints(self):
+        self.add_permissions(
+            "users.add_token", "users.change_token", "users.delete_token", constraints={"write_enabled": False}
+        )
+        writable_token = self.user.tokens.create(description="Writable token", write_enabled=True)
+        read_only_token = self.user.tokens.create(description="Read-only token", write_enabled=False)
+
+        with self.subTest("create a token outside the constraint"):
+            response = self.client.post(
+                reverse("user:token_add"), {"description": "New writable", "write_enabled": True}
+            )
+            self.assertHttpStatus(response, 200)
+            self.assertFalse(self.user.tokens.filter(description="New writable").exists())
+
+        with self.subTest("create a token inside the constraint"):
+            self.assertHttpStatus(self.client.post(reverse("user:token_add"), {"description": "New read-only"}), 302)
+            self.assertTrue(self.user.tokens.filter(description="New read-only", write_enabled=False).exists())
+
+        with self.subTest("edit a token outside the constraint"):
+            url = reverse("user:token_edit", kwargs={"pk": writable_token.pk})
+            self.assertHttpStatus(self.client.get(url), 404)
+            self.assertHttpStatus(self.client.post(url, {"description": "Renamed", "write_enabled": True}), 404)
+
+        with self.subTest("edit a token so that it falls outside the constraint"):
+            url = reverse("user:token_edit", kwargs={"pk": read_only_token.pk})
+            self.assertHttpStatus(self.client.post(url, {"description": "Now writable", "write_enabled": True}), 200)
+            read_only_token.refresh_from_db()
+            self.assertEqual(read_only_token.description, "Read-only token")
+            self.assertFalse(read_only_token.write_enabled)
+
+        with self.subTest("edit a token inside the constraint"):
+            url = reverse("user:token_edit", kwargs={"pk": read_only_token.pk})
+            self.assertHttpStatus(self.client.post(url, {"description": "Renamed read-only"}), 302)
+            read_only_token.refresh_from_db()
+            self.assertEqual(read_only_token.description, "Renamed read-only")
+
+        with self.subTest("delete a token outside the constraint"):
+            url = reverse("user:token_delete", kwargs={"pk": writable_token.pk})
+            self.assertHttpStatus(self.client.get(url), 404)
+            self.assertHttpStatus(self.client.post(url, {"confirm": True}), 404)
+            writable_token.refresh_from_db()
+            self.assertEqual(writable_token.description, "Writable token")
+
+        with self.subTest("delete a token inside the constraint"):
+            url = reverse("user:token_delete", kwargs={"pk": read_only_token.pk})
+            self.assertHttpStatus(self.client.post(url, {"confirm": True}), 302)
+            self.assertFalse(self.user.tokens.filter(pk=read_only_token.pk).exists())
 
 
 class AdvancedProfileSettingsViewTest(TestCase):

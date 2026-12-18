@@ -3347,6 +3347,25 @@ class CoreUpsertTests(ImportExportJobTestCase):
 # ===========================================================================
 # Match key (source, uniqueness, failures)
 # ===========================================================================
+class ImportRowSaveErrorTests(ImportExportJobTestCase):
+    def test_row_rejected_while_saving_is_reported_and_later_rows_still_import(self):
+        self.add_permissions("extras.add_savedview", "extras.view_savedview")
+        self.add_permissions("extras.change_savedview", constraints={"name__startswith": "Team"})
+        csv_data = "\n".join(
+            ["name,view,is_global_default", "Mine,dcim:location_list,true", "Team view,dcim:location_list,false"]
+        )
+        job_result = self.run_import(
+            csv_data,
+            model=SavedView,
+            username=self.user.username,
+            roll_back_if_error=False,
+            expected_status=JobResultStatusChoices.STATUS_FAILURE,
+        )
+        self.assertJobLogEntry(job_result, "Row 1: `is_global_default`", level=LogLevelChoices.LOG_ERROR)
+        self.assertFalse(SavedView.objects.filter(name="Mine").exists())
+        self.assertTrue(SavedView.objects.filter(name="Team view").exists())
+
+
 class MatchKeyTests(ImportExportJobTestCase):
     def test_match__param(self):
         """An explicit match_fields parameter updates matching records in place."""
