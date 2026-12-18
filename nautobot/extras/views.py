@@ -3178,6 +3178,24 @@ class JobUIViewSet(NautobotUIViewSet):
         job_modal_button = registry["job_modal_buttons"].get(button_id) if button_id else None
         return getattr(job_modal_button, "fixed_fields", ())
 
+    def _resolve_run_button_label(self, request):
+        """The text for the button that submits the Job form, derived on the server when the button is registered."""
+        button_id = request.POST.get("job_modal_button", "")
+        job_modal_button = registry["job_modal_buttons"].get(button_id) if button_id else None
+        if job_modal_button is None:
+            return request.POST.get("run_button_label", "Run Job Now")
+        return job_modal_button.get_run_button_label(request)
+
+    def _resolve_declared_fields(self, request, key):
+        """The Job fields the request names under `key`, narrowed to those its registered button declares."""
+        button_id = request.POST.get("job_modal_button", "")
+        job_modal_button = registry["job_modal_buttons"].get(button_id) if button_id else None
+        declared = {
+            *getattr(job_modal_button, "hidden_fields", ()),
+            *getattr(job_modal_button, "fixed_fields", ()),
+        }
+        return [name for name in request.POST.getlist(key) if name in declared]
+
     def _render_response(self, request, job_model, job_class, job_form, job_execution_form, schedule_form):
         """Helper function to render the appropriate response, including handling HTMX modals."""
         htmx_request = self.request.headers.get("HX-Request", False)
@@ -3186,10 +3204,17 @@ class JobUIViewSet(NautobotUIViewSet):
         if htmx_request:
             job_modal_button_registry_id = request.POST.get("job_modal_button", "")
             title = job_model.name
-            run_button_label = request.POST.get("run_button_label", "Run Job Now")
+            run_button_label = self._resolve_run_button_label(request)
             job_result_key = request.POST.get("job_result_key")
             refresh_on_close_if_done = request.POST.get("refresh_on_close_if_done", "false")
             advanced_field_names = request.POST.getlist("advanced_fields")
+            hidden_field_names = self._resolve_declared_fields(request, "hidden_fields")
+            omitted_field_names = self._resolve_declared_fields(request, "omitted_fields")
+            advanced_field_names = [
+                name
+                for name in advanced_field_names
+                if name not in hidden_field_names and name not in omitted_field_names
+            ]
             advanced_fields = [job_form[name] for name in advanced_field_names if name in job_form.fields]
             enable_scheduling = self._resolve_enable_scheduling(request, job_model)
             template_name = self._get_template_name(job_class=job_class, htmx_modal=True)
@@ -3197,15 +3222,31 @@ class JobUIViewSet(NautobotUIViewSet):
                 "job_modal_button": job_modal_button_registry_id,
                 "job_form_modal": True,
                 "job_result_key": job_result_key,
-                "run_button_label": run_button_label,
                 "refresh_on_close_if_done": refresh_on_close_if_done,
                 "advanced_fields": advanced_field_names,
+                "hidden_fields": hidden_field_names,
+                "omitted_fields": omitted_field_names,
             }
+            if not registry["job_modal_buttons"].get(job_modal_button_registry_id):
+                # No registry entry to resolve the label from, so it has to survive the re-render here.
+                hx_vals_dict["run_button_label"] = run_button_label
             # When scheduling is disabled, force immediate execution by injecting _schedule_type into hx-vals.
             # When scheduling is enabled, omit it so that the form's <select> value is submitted unchanged
             # (hx-vals would override the form field with the same name if present).
             if not enable_scheduling:
                 hx_vals_dict["_schedule_type"] = JobExecutionType.TYPE_IMMEDIATELY
+            # Dropped from the form rather than hidden in it: `render_form` emits `form.hidden_fields`
+            # whatever their widget, which would submit a second copy of a value hx-vals already carries.
+            for field_name in hidden_field_names:
+                if field_name in job_form.fields:
+                    if field_name in request.POST:
+                        hx_vals_dict[field_name] = request.POST[field_name]
+                    del job_form.fields[field_name]
+            # Omitted rather than hidden: the value is dropped as well as the field, so the next submit
+            # does not carry an input the Job would discard.
+            for field_name in omitted_field_names:
+                job_form.fields.pop(field_name, None)
+                hx_vals_dict.pop(field_name, None)
             # Fields the launching context decided are shown but not editable here. A disabled input
             # submits nothing, so each one's value rides in hx-vals the same way, and only fields the
             # trigger actually supplied are fixed -- otherwise a modal opened without one would offer a

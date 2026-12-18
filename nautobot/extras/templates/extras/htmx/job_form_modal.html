@@ -7,7 +7,7 @@
     <form hx-post="{% url 'extras:job_run_by_class_path' class_path=class_path %}"
           hx-target="#modal-content-container"
           id="job-form-modal"
-          hx-vals='{{ hx_vals|safe }}'
+          hx-vals='{{ hx_vals }}'
           enctype="multipart/form-data">
         {% csrf_token %}
         <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
