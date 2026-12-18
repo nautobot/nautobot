@@ -4,6 +4,7 @@ import os
 import re
 import sys
 import tempfile
+import tracemalloc
 from unittest import mock
 import uuid
 import warnings
@@ -27,7 +28,7 @@ from nautobot.circuits import models as circuits_models
 from nautobot.core import exceptions, forms, settings_funcs
 from nautobot.core.api import utils as api_utils
 from nautobot.core.celery.encoders import NautobotKombuJSONEncoder
-from nautobot.core.forms.utils import compress_range
+from nautobot.core.forms.utils import compress_range, format_numeric_range, parse_numeric_range_to_intervals
 from nautobot.core.models import fields as core_fields, utils as models_utils, validators
 from nautobot.core.testing import TestCase
 from nautobot.core.utils import data as data_utils, deprecation, filtering, lookup, querysets, requests
@@ -995,6 +996,176 @@ class CompressRangeTest(TestCase):
                 (600, 600),
             ],
         )
+
+
+class NumericRangeIntervalsTest(TestCase):
+    """Tests for parse_numeric_range_to_intervals() and format_numeric_range()."""
+
+    def test_parse_valid(self):
+        for value, expected in (
+            ("5", [(5, 5)]),
+            ("0", [(0, 0)]),
+            ("5-5", [(5, 5)]),
+            ("1-5", [(1, 5)]),
+            ("1-3,5", [(1, 3), (5, 5)]),
+            ("5,1-3", [(1, 3), (5, 5)]),  # sorted
+            ("5,5,5", [(5, 5)]),  # duplicates
+            ("1-5,3-8", [(1, 8)]),  # overlapping items are merged
+            ("1-5,2-3", [(1, 5)]),  # an item inside another is merged
+            ("1-3,4-6", [(1, 6)]),  # touching items are merged
+            ("5,1-3,2-6,7", [(1, 7)]),
+            (" 10 - 20 , 5 ", [(5, 5), (10, 20)]),  # whitespace around numbers
+            ("007", [(7, 7)]),  # leading zeros
+            ("10000-19999,30000-30999", [(10000, 19999), (30000, 30999)]),
+            ("1-16777214", [(1, 16777214)]),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(parse_numeric_range_to_intervals(value), expected)
+
+    def test_parse_invalid(self):
+        for value in (
+            "",
+            "   ",
+            ",",
+            "1,,2",
+            "1,",
+            ",1",
+            "5-",
+            "-5",
+            "-",
+            "1-2-3",
+            "1--2",
+            "+5",
+            "abc",
+            "0x10",
+            "1.5",
+            "1 2",
+            "٣",  # ARABIC-INDIC DIGIT THREE: a Unicode digit, but not 0-9
+            "20-10",  # reversed
+            "20-10,5",
+        ):
+            with self.subTest(value=value):
+                with self.assertRaises(ValueError):
+                    parse_numeric_range_to_intervals(value)
+
+    def test_parse_non_string(self):
+        for value in (None, 5, [1, 2]):
+            with self.subTest(value=value):
+                with self.assertRaises(TypeError):
+                    parse_numeric_range_to_intervals(value)
+
+    def test_parse_large_range_is_not_expanded(self):
+        """Expanding 1-16777214 into a list would take gigabytes; parsing must stay small."""
+        tracemalloc.start()
+        try:
+            intervals = parse_numeric_range_to_intervals("1-16777214")
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertEqual(intervals, [(1, 16777214)])
+        self.assertLess(peak, 1024 * 1024)
+
+    def test_format(self):
+        for intervals, expected in (
+            ([], ""),
+            ([(5, 5)], "5"),
+            ([(1, 3), (5, 5)], "1-3,5"),
+            ([(1, 16777214)], "1-16777214"),
+        ):
+            with self.subTest(intervals=intervals):
+                self.assertEqual(format_numeric_range(intervals), expected)
+
+    def test_round_trip(self):
+        for value, expected in (
+            ("1-3,5", "1-3,5"),
+            ("5,1-3,2-6,7", "1-7"),
+            (" 10 - 20 , 5 ", "5,10-20"),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(format_numeric_range(parse_numeric_range_to_intervals(value)), expected)
+
+
+class PositiveRangeNumberTextFieldTest(TestCase):
+    """Tests for the PositiveRangeNumberTextField model field."""
+
+    def setUp(self):
+        super().setUp()
+        self.field = core_fields.PositiveRangeNumberTextField(min_boundary=1, max_boundary=100)
+
+    def test_clean_normalizes(self):
+        self.assertEqual(self.field.clean(" 20 - 30 , 5,6 ", None), "5-6,20-30")
+
+    def test_clean_invalid(self):
+        for value in ("", "5-", "-5", "abc", "1,,2"):
+            with self.subTest(value=value):
+                with self.assertRaises(ValidationError) as cm:
+                    self.field.clean(value, None)
+                self.assertEqual(cm.exception.code, "invalid")
+
+    def test_invalid_message_explains_the_problem(self):
+        for value, expected in (
+            ("20-10,5", "Range item '20-10' is reversed; did you mean '10-20'?"),
+            ("5%", "Invalid range item '5%'."),  # a "%" in user input must not break message formatting
+        ):
+            with self.subTest(value=value):
+                with self.assertRaises(ValidationError) as cm:
+                    self.field.clean(value, None)
+                self.assertIn(expected, cm.exception.messages[0])
+
+    def test_clean_out_of_range(self):
+        for value in ("0-5", "50-101", "1-16777214"):
+            with self.subTest(value=value):
+                with self.assertRaises(ValidationError) as cm:
+                    self.field.clean(value, None)
+                self.assertEqual(cm.exception.code, "outofrange")
+
+    def test_out_of_range_message(self):
+        """A max_boundary of 0 is a real limit, not "unlimited"."""
+        for min_boundary, max_boundary, value, expected in (
+            (5, None, "1-3", "between 5-unlimited"),
+            (0, 0, "1", "between 0-0"),
+        ):
+            with self.subTest(max_boundary=max_boundary):
+                field = core_fields.PositiveRangeNumberTextField(min_boundary=min_boundary, max_boundary=max_boundary)
+                with self.assertRaises(ValidationError) as cm:
+                    field.clean(value, None)
+                self.assertIn(expected, cm.exception.messages[0])
+
+    def test_no_state_shared_between_values(self):
+        """One field object serves every model instance, so validating one value must not depend on another."""
+        first = self.field.to_python("1-5")
+        self.field.to_python("500")  # meanwhile, another instance parses an out-of-range value
+        self.field.validate(first, None)  # "1-5" is in range and must not raise
+
+    def test_large_range_is_not_expanded(self):
+        """Expanding 1-16777214 into a list would take gigabytes; cleaning it must stay small."""
+        field = core_fields.PositiveRangeNumberTextField(min_boundary=1, max_boundary=16777214)
+        tracemalloc.start()
+        try:
+            value = field.clean("1-16777214", None)
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertEqual(value, "1-16777214")
+        self.assertLess(peak, 1024 * 1024)
+
+    def test_deconstruct(self):
+        """Migrations rebuild the field from deconstruct(), so the boundaries must survive the round trip."""
+        for kwargs, expected in (
+            ({}, {}),  # defaults are left out, as Django does for its own fields
+            ({"min_boundary": 1, "max_boundary": 4094}, {"min_boundary": 1, "max_boundary": 4094}),
+            ({"min_boundary": 0, "max_boundary": 0}, {"max_boundary": 0}),
+        ):
+            with self.subTest(kwargs=kwargs):
+                field = core_fields.PositiveRangeNumberTextField(**kwargs)
+                _, _, args, deconstructed = field.deconstruct()
+                self.assertEqual(
+                    {key: deconstructed[key] for key in ("min_boundary", "max_boundary") if key in deconstructed},
+                    expected,
+                )
+                rebuilt = core_fields.PositiveRangeNumberTextField(*args, **deconstructed)
+                self.assertEqual(rebuilt.min_boundary, field.min_boundary)
+                self.assertEqual(rebuilt.max_boundary, field.max_boundary)
 
 
 class SlugifyFunctionsTest(TestCase):

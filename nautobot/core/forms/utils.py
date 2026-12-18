@@ -14,8 +14,10 @@ __all__ = (
     "expand_alphanumeric_pattern",
     "expand_ipaddress_pattern",
     "form_from_model",
+    "format_numeric_range",
     "parse_alphanumeric_range",
     "parse_numeric_range",
+    "parse_numeric_range_to_intervals",
     "restrict_form_fields",
 )
 
@@ -47,6 +49,71 @@ def parse_numeric_range(input_string, base=10):
         values.extend(range(begin, end))
     # Remove duplicates and sort
     return sorted(set(values))
+
+
+# One comma-separated item of a numeric range: "5" or "10-20", with optional whitespace around each number.
+# re.ASCII limits \d to 0-9 (no other Unicode digits) and \s to ASCII whitespace.
+_NUMERIC_RANGE_ITEM_RE = re.compile(r"\s*(\d+)\s*(?:-\s*(\d+)\s*)?", flags=re.ASCII)
+
+
+def parse_numeric_range_to_intervals(input_string: str) -> list[tuple[int, int]]:
+    """
+    Parse a decimal numeric range string into sorted, merged, inclusive `(start, end)` intervals.
+
+    Unlike `parse_numeric_range()`, this never expands the range into individual numbers,
+    so it stays fast and small for very large ranges such as `"1-16777214"`.
+
+        "1-3,5"         => [(1, 3), (5, 5)]
+        "5,1-3,2-6,7"   => [(1, 7)]  (overlapping and touching items are merged)
+        " 10 - 20 , 5 " => [(5, 5), (10, 20)]
+
+    Raises:
+        TypeError: if `input_string` is not a string.
+        ValueError: if the string is empty, has an empty item (`"1,,2"`), has an item that is not a
+            non-negative decimal number or `start-end` pair (`"5-"`, `"-5"`, `"+5"`, `"abc"`),
+            or has a reversed pair (`"20-10"`).
+    """
+    if not isinstance(input_string, str):
+        raise TypeError("Input value must be a string using a range format.")
+    if not input_string.strip():
+        raise ValueError("Range must not be empty.")
+
+    intervals = []
+    for item in input_string.split(","):
+        if not item.strip():
+            raise ValueError("Range must not contain an empty item.")
+        match = _NUMERIC_RANGE_ITEM_RE.fullmatch(item)
+        if match is None:
+            raise ValueError(f"Invalid range item {item.strip()!r}.")
+        start = int(match.group(1))
+        end = int(match.group(2)) if match.group(2) is not None else start
+        if start > end:
+            raise ValueError(f"Range item {item.strip()!r} is reversed; did you mean '{end}-{start}'?")
+        intervals.append((start, end))
+
+    intervals.sort()
+    merged = [intervals[0]]
+    for start, end in intervals[1:]:
+        last_start, last_end = merged[-1]
+        if start <= last_end + 1:
+            merged[-1] = (last_start, max(last_end, end))
+        else:
+            merged.append((start, end))
+    return merged
+
+
+def format_numeric_range(intervals) -> str:
+    """
+    Format inclusive `(start, end)` intervals as a numeric range string.
+
+    The inverse of `parse_numeric_range_to_intervals()`:
+
+        [(1, 3), (5, 5)] => "1-3,5"
+
+    Intervals are written in the order given; pass the output of `parse_numeric_range_to_intervals()`
+    to get a normalized string.
+    """
+    return ",".join(str(start) if start == end else f"{start}-{end}" for start, end in intervals)
 
 
 def parse_alphanumeric_range(string):

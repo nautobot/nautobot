@@ -47,8 +47,10 @@ from nautobot.core.forms.utils import (
     expand_alphanumeric_pattern,
     expand_ipaddress_pattern,
     form_from_model,
+    format_numeric_range,
     parse_alphanumeric_range,
     parse_numeric_range,
+    parse_numeric_range_to_intervals,
     restrict_form_fields,
 )
 from nautobot.core.forms.widgets import (
@@ -193,9 +195,11 @@ __all__ = (
     "expand_alphanumeric_pattern",
     "expand_ipaddress_pattern",
     "form_from_model",
+    "format_numeric_range",
     "get_git_datasource_content_choices",
     "parse_alphanumeric_range",
     "parse_numeric_range",
+    "parse_numeric_range_to_intervals",
     "provider_choices",
     "provider_choices_with_blank",
     "restrict_form_fields",

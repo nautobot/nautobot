@@ -12,7 +12,7 @@ from taggit.managers import TaggableManager
 
 from nautobot.core.constants import CHARFIELD_MAX_LENGTH
 from nautobot.core.forms import fields, widgets
-from nautobot.core.forms.utils import compress_range, parse_numeric_range
+from nautobot.core.forms.utils import format_numeric_range, parse_numeric_range_to_intervals
 from nautobot.core.models import ordering
 from nautobot.core.models.managers import TagsManager
 from nautobot.core.models.validators import EnhancedURLValidator
@@ -428,7 +428,7 @@ class TagsField(TaggableManager):
 
 class PositiveRangeNumberTextField(models.TextField):
     default_error_messages = {
-        "invalid": "Invalid value. Specify a value using non-negative integers in a range format (i.e. '10-20').",
+        "invalid": "Invalid value. Specify a value using non-negative integers in a range format (i.e. '10-20'). %(reason)s",
     }
 
     description = "A text based representation of positive number range."
@@ -438,23 +438,31 @@ class PositiveRangeNumberTextField(models.TextField):
         self.min_boundary = min_boundary
         self.max_boundary = max_boundary
 
+    def deconstruct(self):
+        """Include the boundaries so that migrations (and historical models) keep them."""
+        name, path, args, kwargs = super().deconstruct()
+        if self.min_boundary != 0:
+            kwargs["min_boundary"] = self.min_boundary
+        if self.max_boundary is not None:
+            kwargs["max_boundary"] = self.max_boundary
+        return name, path, args, kwargs
+
     def to_python(self, value):
         if value is None:
             return None
 
         try:
-            self.expanded = sorted(parse_numeric_range(value))
-        except (ValueError, AttributeError) as err:
+            intervals = parse_numeric_range_to_intervals(value)
+        except (TypeError, ValueError) as err:
             raise exceptions.ValidationError(
                 self.error_messages["invalid"],
                 code="invalid",
-                params={"value": value},
+                # Pass the reason as a parameter, not inside the message itself: Django %-formats the message,
+                # so a "%" typed by the user would break it.
+                params={"value": value, "reason": str(err)},
             ) from err
 
-        converted_ranges = compress_range(self.expanded)
-        normalized_range = ",".join([f"{x[0]}" if x[0] == x[1] else f"{x[0]}-{x[1]}" for x in converted_ranges])
-
-        return normalized_range
+        return format_numeric_range(intervals)
 
     def validate(self, value, model_instance):
         """
@@ -462,11 +470,19 @@ class PositiveRangeNumberTextField(models.TextField):
         """
         super().validate(value, model_instance)  # pylint: disable=no-member # https://github.com/pylint-dev/pylint-django/issues/477
 
-        if (self.min_boundary is not None and self.expanded[0] < self.min_boundary) or (
-            self.max_boundary is not None and self.expanded[-1] > self.max_boundary
+        if value is None:
+            return
+
+        # `value` was already normalized by to_python(). Parse it again here rather than keeping the result
+        # on `self`: one field object is shared by every instance of the model, so state on it can leak
+        # between two values being validated at the same time.
+        intervals = parse_numeric_range_to_intervals(value)
+        if (self.min_boundary is not None and intervals[0][0] < self.min_boundary) or (
+            self.max_boundary is not None and intervals[-1][1] > self.max_boundary
         ):
+            max_boundary = "unlimited" if self.max_boundary is None else self.max_boundary
             raise exceptions.ValidationError(
-                message=f"Invalid value. Specify a range value between {self.min_boundary}-{self.max_boundary or 'unlimited'}",
+                message=f"Invalid value. Specify a range value between {self.min_boundary}-{max_boundary}",
                 code="outofrange",
                 params={"value": value},
             )

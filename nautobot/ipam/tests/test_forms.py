@@ -280,3 +280,20 @@ class IPAddressRangeFormTest(TestCase):
         self.assertEqual(str(form.initial["start_address"]), "192.168.1.30")
         self.assertEqual(str(form.initial["end_address"]), "192.168.1.40")
         self.assertEqual(form.initial["namespace"], self.namespace)
+
+
+class VLANGroupFormTest(TestCase):
+    """Tests for VLANGroupForm, the form behind the VLAN Group add/edit page."""
+
+    def test_valid_range_is_normalized(self):
+        form = forms.VLANGroupForm(data={"name": "Form Test", "range": "10-20,5"})
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.instance.range, "5,10-20")
+
+    def test_invalid_range(self):
+        """An invalid range is shown as a form error on "range", not a server error."""
+        for value in ("5-", "-5", "abc", "1,,2"):
+            with self.subTest(value=value):
+                form = forms.VLANGroupForm(data={"name": "Form Test", "range": value})
+                self.assertFalse(form.is_valid())
+                self.assertIn("range", form.errors)
