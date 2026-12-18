@@ -332,7 +332,7 @@ class TokenEditView(GenericView):
                 messages.success(request, msg)
 
                 if "_addanother" in request.POST:
-                    return redirect(request.path)
+                    return redirect("user:token_add")
                 return redirect("user:token_list")
 
         return render(
