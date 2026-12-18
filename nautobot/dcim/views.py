@@ -724,7 +724,7 @@ class MigrateLocationDataToContactView(generic.ObjectEditView):
                     )
                     contact.validated_save()
                     # Trigger permission check
-                    Contact.objects.restrict(request.user, "view").get(pk=contact.pk)
+                    Contact.objects.restrict(request.user, "add").get(pk=contact.pk)
                 elif migrate_action == LocationDataToContactActionChoices.CREATE_AND_ASSIGN_NEW_TEAM:
                     if not helpers.has_perms(request.user, ["extras.add_team"]):
                         raise PermissionDenied("ObjectPermission extras.add_team is needed to perform this action")
@@ -735,7 +735,7 @@ class MigrateLocationDataToContactView(generic.ObjectEditView):
                     )
                     team.validated_save()
                     # Trigger permission check
-                    Team.objects.restrict(request.user, "view").get(pk=team.pk)
+                    Team.objects.restrict(request.user, "add").get(pk=team.pk)
                 elif migrate_action == LocationDataToContactActionChoices.ASSOCIATE_EXISTING_CONTACT:
                     contact = Contact.objects.restrict(request.user, "view").get(pk=request.POST.get("contact"))
                 elif migrate_action == LocationDataToContactActionChoices.ASSOCIATE_EXISTING_TEAM:
@@ -748,12 +748,12 @@ class MigrateLocationDataToContactView(generic.ObjectEditView):
                     team=team,
                     associated_object_type=associated_object_content_type,
                     associated_object_id=associated_object_id,
-                    status=Status.objects.get(pk=request.POST.get("status")),
-                    role=Role.objects.get(pk=request.POST.get("role")),
+                    status=Status.objects.restrict(request.user, "view").get(pk=request.POST.get("status")),
+                    role=Role.objects.restrict(request.user, "view").get(pk=request.POST.get("role")),
                 )
                 association.validated_save()
                 # Trigger permission check
-                ContactAssociation.objects.restrict(request.user, "view").get(pk=association.pk)
+                ContactAssociation.objects.restrict(request.user, "add").get(pk=association.pk)
 
                 # Clear out contact fields from location
                 location = self.get_object(kwargs)
@@ -1307,7 +1307,7 @@ class RackReservationUIViewSet(NautobotUIViewSet):
 
             rack_id = self.request.GET.get("rack")
             if rack_id:
-                obj.rack = get_object_or_404(Rack, pk=rack_id)
+                obj.rack = get_object_or_404(Rack.objects.restrict(self.request.user, "view"), pk=rack_id)
 
         return obj
 
@@ -6048,7 +6048,8 @@ class VirtualChassisUIViewSet(NautobotUIViewSet):
             request = context["request"]
             return_url = context.get("return_url", obj.get_absolute_url())
 
-            if not request.user.has_perm("dcim.change_virtualchassis"):
+            # Adding a member changes the device as well as the virtual chassis.
+            if not request.user.has_perms(["dcim.change_virtualchassis", "dcim.change_device"]):
                 return None
 
             params = []
@@ -6137,12 +6138,20 @@ class VirtualChassisUIViewSet(NautobotUIViewSet):
         url_path="add-member",
         url_name="add_member",
         custom_view_base_action="change",
+        custom_view_additional_permissions=["dcim.change_device"],
     )
     def add_member(self, request, pk=None):
         virtual_chassis = self.get_object()
+        initial_data = {k: request.GET[k] for k in request.GET}
+        member_select_form = forms.VCMemberSelectForm(
+            request.POST if request.method == "POST" else None, initial=initial_data
+        )
+        restrict_form_fields(member_select_form, request.user)
+        # Adding a member saves the device, so the form accepts only devices that the user may change.
+        device_field = member_select_form.fields["device"]
+        device_field.queryset = device_field.queryset.restrict(request.user, "change")
 
         if request.method == "POST":
-            member_select_form = forms.VCMemberSelectForm(request.POST)
             if member_select_form.is_valid():
                 device = member_select_form.cleaned_data["device"]
                 device.virtual_chassis = virtual_chassis
@@ -6160,8 +6169,6 @@ class VirtualChassisUIViewSet(NautobotUIViewSet):
             else:
                 membership_form = forms.DeviceVCMembershipForm(data=request.POST)
         else:
-            initial_data = {k: request.GET[k] for k in request.GET}
-            member_select_form = forms.VCMemberSelectForm(initial=initial_data)
             membership_form = forms.DeviceVCMembershipForm(initial=initial_data)
 
         return render(
