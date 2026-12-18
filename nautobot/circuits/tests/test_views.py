@@ -261,6 +261,28 @@ class CircuitTerminationTestCase(
             "description": "Updated description for Location",
         }
 
+    def test_create_termination_requires_view_permission_on_circuit(self):
+        circuit_fields = {
+            "provider": Provider.objects.first(),
+            "circuit_type": CircuitType.objects.first(),
+            "status": Status.objects.get_for_model(Circuit).first(),
+        }
+        permitted_circuit = Circuit.objects.create(cid="Permitted Circuit", **circuit_fields)
+        forbidden_circuit = Circuit.objects.create(cid="Forbidden Circuit", **circuit_fields)
+        self.add_permissions("circuits.add_circuittermination", "dcim.view_location")
+        self.add_permissions("circuits.view_circuit", constraints={"pk": str(permitted_circuit.pk)})
+        form_data = {
+            "term_side": CircuitTerminationSideChoices.SIDE_A,
+            "location": Location.objects.get(name="NYC02").pk,
+        }
+
+        for circuit, get_status, post_status in ((forbidden_circuit, 404, 404), (permitted_circuit, 200, 302)):
+            with self.subTest(circuit=circuit.cid):
+                url = reverse("circuits:circuittermination_add", kwargs={"circuit": circuit.pk})
+                self.assertHttpStatus(self.client.get(url), get_status)
+                self.assertHttpStatus(self.client.post(url, data=post_data(form_data)), post_status)
+                self.assertEqual(circuit.circuit_terminations.exists(), circuit == permitted_circuit)
+
     def test_circuit_termination_detail_200(self):
         """
         This tests that a circuit termination's detail page (with a provider

@@ -41,7 +41,7 @@ from nautobot.core.constants import PAGINATE_COUNT_DEFAULT
 from nautobot.core.exceptions import CeleryWorkerNotRunningException, FilterSetFieldNotFound
 from nautobot.core.forms import ApprovalForm, restrict_form_fields
 from nautobot.core.forms.forms import DynamicFilterFormSet
-from nautobot.core.models.querysets import count_related
+from nautobot.core.models.querysets import count_related, restrict_queryset
 from nautobot.core.models.utils import pretty_print_query
 from nautobot.core.templatetags import helpers
 from nautobot.core.templatetags.helpers import bettertitle
@@ -112,8 +112,11 @@ from nautobot.extras.utils import (
     fixup_filterset_query_params,
     get_base_template,
     get_kubernetes_job_manifest,
+    get_object_under_review_permission_error,
     get_pending_approval_workflow_stages,
     get_worker_count,
+    user_can_change_object_under_review,
+    user_can_replace_global_default_saved_view,
 )
 from nautobot.ipam.models import IPAddress, IPAddressRange, Prefix, VLAN
 from nautobot.ipam.tables import IPAddressRangeTable, IPAddressTable, PrefixTable, VLANTable
@@ -644,6 +647,10 @@ class ApprovalWorkflowStageUIViewSet(
             messages.error(request, "Can not approve a stage that is not active.")
             return redirect(self.get_return_url(request, instance))
 
+        if not user_can_change_object_under_review(request.user, instance.approval_workflow):
+            messages.error(request, get_object_under_review_permission_error(instance.approval_workflow))
+            return redirect(self.get_return_url(request, instance))
+
         if request.method == "GET":
             if existing_response := ApprovalWorkflowStageResponse.objects.filter(
                 approval_workflow_stage=instance, user=request.user
@@ -707,6 +714,10 @@ class ApprovalWorkflowStageUIViewSet(
 
         if not instance.is_active_stage:
             messages.error(request, "Can not deny a stage that is not active.")
+            return redirect(self.get_return_url(request, instance))
+
+        if not user_can_change_object_under_review(request.user, instance.approval_workflow):
+            messages.error(request, get_object_under_review_permission_error(instance.approval_workflow))
             return redirect(self.get_return_url(request, instance))
 
         if request.method == "GET":
@@ -1736,26 +1747,28 @@ class ObjectContactTeamMixin:
                     # Check that the new object conforms with any assigned object-level permissions
                     self.queryset.get(pk=obj.pk)
 
+                    # The user must be able to view the object they assign the new contact or team to, and the new
+                    # association must satisfy their add permission; otherwise the contact or team is rolled back too.
+                    associated_object_type = form.cleaned_data["associated_object_type"]
+                    associated_object = restrict_queryset(
+                        associated_object_type.model_class()._default_manager.all(), request.user, "view"
+                    ).get(pk=form.cleaned_data["associated_object_id"])
+                    association = ContactAssociation(
+                        associated_object_type=associated_object_type,
+                        associated_object_id=associated_object.pk,
+                        status=form.cleaned_data["status"],
+                        role=form.cleaned_data["role"],
+                    )
+                    if isinstance(obj, Contact):
+                        association.contact = obj
+                    else:
+                        association.team = obj
+                    association.validated_save()
+                    ContactAssociation.objects.restrict(request.user, "add").get(pk=association.pk)
+
                 if hasattr(form, "save_note") and callable(form.save_note):
                     form.save_note(instance=obj, user=request.user)
 
-                if isinstance(obj, Contact):
-                    association = ContactAssociation(
-                        contact=obj,
-                        associated_object_type=ContentType.objects.get(id=request.POST.get("associated_object_type")),
-                        associated_object_id=request.POST.get("associated_object_id"),
-                        status=Status.objects.get(id=request.POST.get("status")),
-                        role=Role.objects.get(id=request.POST.get("role")) if request.POST.get("role") else None,
-                    )
-                else:
-                    association = ContactAssociation(
-                        team=obj,
-                        associated_object_type=ContentType.objects.get(id=request.POST.get("associated_object_type")),
-                        associated_object_id=request.POST.get("associated_object_id"),
-                        status=Status.objects.get(id=request.POST.get("status")),
-                        role=Role.objects.get(id=request.POST.get("role")) if request.POST.get("role") else None,
-                    )
-                association.validated_save()
                 self.successful_post(request, obj, object_created, logger)
 
                 if "_addanother" in request.POST:
@@ -1771,6 +1784,10 @@ class ObjectContactTeamMixin:
                 msg = "Object save failed due to object-level permissions violation"
                 logger.debug(msg)
                 form.add_error(None, msg)
+            except ValidationError as err:
+                # Add the errors as non-field errors, because a custom validator may raise an error for an
+                # association field, such as `contact` or `team`, that this form does not have.
+                form.add_error(None, err.messages)
 
         else:
             logger.debug("Form validation failed")
@@ -2338,11 +2355,16 @@ class DynamicGroupUIViewSet(NautobotUIViewSet):
         filterset_class = get_filterset_for_model(model)
 
         if request.POST.get("_all"):
+            viewable_objects = restrict_queryset(model.objects.all(), request.user, "view")
             if filterset_class:
-                pk_list = list(filterset_class(request.GET, model.objects.only("pk")).qs.values_list("pk", flat=True))
+                pk_list = list(
+                    filterset_class(request.GET, viewable_objects.only("pk")).qs.values_list("pk", flat=True)
+                )
             else:
-                pk_list = list(model.objects.values_list("pk", flat=True))
+                pk_list = list(viewable_objects.values_list("pk", flat=True))
         else:
+            # `restrict_form_fields()` below restricts the form's `pk` field to objects the user can view, so validation
+            # rejects any other pk.
             pk_list = request.POST.getlist("pk")
 
         form = forms.DynamicGroupBulkAssignForm(model, request.POST)
@@ -2877,10 +2899,11 @@ class ImageAttachmentEditView(generic.ObjectEditView):
         if not obj.present_in_database:
             # Assign the parent object based on URL kwargs
             model = url_kwargs.get("model")
+            parents = restrict_queryset(model._default_manager.all(), request.user, "view")
             if "object_id" in url_kwargs:
-                obj.parent = get_object_or_404(model, pk=url_kwargs["object_id"])
+                obj.parent = get_object_or_404(parents, pk=url_kwargs["object_id"])
             elif "slug" in url_kwargs:
-                obj.parent = get_object_or_404(model, slug=url_kwargs["slug"])
+                obj.parent = get_object_or_404(parents, slug=url_kwargs["slug"])
             else:
                 raise RuntimeError("Neither object_id nor slug were provided?")
         return obj
@@ -3260,7 +3283,7 @@ class JobUIViewSet(NautobotUIViewSet):
             if "kwargs_from_job_result" in initial:
                 job_result_pk = initial.pop("kwargs_from_job_result")
                 try:
-                    job_result = job_model.job_results.get(pk=job_result_pk)
+                    job_result = job_model.job_results.restrict(request.user, "view").get(pk=job_result_pk)
                     # Allow explicitly specified arg values in request.GET to take precedence over the saved task_kwargs,
                     # for example "?kwargs_from_job_result=<UUID>&integervar=22"
                     explicit_initial = initial
@@ -3570,7 +3593,7 @@ class SavedViewUIViewSet(
         rendered for a user who is not permitted to submit it.
         """
         sv = get_object_or_404(self.queryset.all(), pk=kwargs.get("pk"))
-        can_modify_others = request.user.has_perms(["extras.change_savedview"])
+        can_modify_others = request.user.has_perm("extras.change_savedview", sv)
         if sv.owner != request.user and not can_modify_others:
             messages.error(
                 request, f"You do not have the required permission to modify this Saved View owned by {sv.owner}"
@@ -3586,6 +3609,16 @@ class SavedViewUIViewSet(
             and not can_modify_others
         ):
             messages.error(request, "You do not have the required permission to change the global default Saved View.")
+            return redirect(self.get_return_url(request, obj=sv))
+        if (
+            request.method == "POST"
+            and requested_global_default
+            and not sv.is_global_default
+            and not user_can_replace_global_default_saved_view(request.user, sv.view, sv)
+        ):
+            messages.error(
+                request, "You do not have permission to change the current global default Saved View for this view."
+            )
             return redirect(self.get_return_url(request, obj=sv))
         return super().update(request, *args, **kwargs)
 
@@ -3642,7 +3675,7 @@ class SavedViewUIViewSet(
         Extract filter_params, pagination and sort_order from request.GET and apply it to the SavedView specified
         """
         sv = get_object_or_404(self.queryset.all(), pk=kwargs.get("pk", None))
-        if sv.owner == request.user or request.user.has_perms(["extras.change_savedview"]):
+        if sv.owner == request.user or request.user.has_perm("extras.change_savedview", sv):
             pass
         else:
             messages.error(
@@ -3785,7 +3818,7 @@ class SavedViewUIViewSet(
         Override to add more variables to Response
         """
         sv = get_object_or_404(self.queryset.all(), pk=kwargs.get("pk", None))
-        if sv.owner == request.user or request.user.has_perms(["extras.delete_savedview"]):
+        if sv.owner == request.user or request.user.has_perm("extras.delete_savedview", sv):
             pass
         else:
             messages.error(
