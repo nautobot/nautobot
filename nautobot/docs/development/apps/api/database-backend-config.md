@@ -21,7 +21,7 @@ class AnimalSoundsConfig(NautobotAppConfig):
 !!! note
     If moving an existing variable to a Database Backed variable, you should keep the variable name as previously defined.
 
-![Nautobot app in the admin config](../../../media/apps/app_admin_config.png)
+![Nautobot app in the admin config](../../../media/apps/app_admin_config.webp)
 
 !!! warning
     Do not store secrets in the `constance_config`; instead use Nautobot [Secrets](../../../user-guide/platform-functionality/secret.md).

@@ -61,24 +61,24 @@ jobs.register_jobs(HelloWorldJob)  # <- required in Nautobot 2.x
 
 ### Visual Guide
 
-![Edit Job](../../media/development/jobs/edit-job-light.png#only-light){ .on-glb }
-![Edit Job](../../media/development/jobs/edit-job-dark.png#only-dark){ .on-glb }
+![Edit Job](../../media/development/jobs/edit-job-light.webp#only-light){ .on-glb }
+![Edit Job](../../media/development/jobs/edit-job-dark.webp#only-dark){ .on-glb }
 **Edit the Job**: Navigate to **Jobs → Examples → Hello World**, select **Edit**.
 
-![Job Settings](../../media/development/jobs/enable-job-light.png#only-light){ .on-glb }
-![Job Settings](../../media/development/jobs/enable-job-dark.png#only-dark){ .on-glb }
+![Job Settings](../../media/development/jobs/enable-job-light.webp#only-light){ .on-glb }
+![Job Settings](../../media/development/jobs/enable-job-dark.webp#only-dark){ .on-glb }
 **Enable the Job**: Scroll down to **Enable** the job, selecting the checkmark box, scroll down and **Update** the job.
 
-![Job Enabled](../../media/development/jobs/job-now-enabled-light.png#only-light){ .on-glb }
-![Job Enabled](../../media/development/jobs/job-now-enabled-dark.png#only-dark){ .on-glb }
+![Job Enabled](../../media/development/jobs/job-now-enabled-light.webp#only-light){ .on-glb }
+![Job Enabled](../../media/development/jobs/job-now-enabled-dark.webp#only-dark){ .on-glb }
 **Job Now Enabled**: Now that the job is enabled, click on the job name.
 
-![Run Job](../../media/development/jobs/run-job-light.png#only-light){ .on-glb }
-![Run Job](../../media/development/jobs/run-job-dark.png#only-dark){ .on-glb }
+![Run Job](../../media/development/jobs/run-job-light.webp#only-light){ .on-glb }
+![Run Job](../../media/development/jobs/run-job-dark.webp#only-dark){ .on-glb }
 **Run the Job**: Provide input if you like, then click **Run Job Now**.
 
-![Job Results](../../media/development/jobs/job-output-light.png#only-light){ .on-glb }
-![Job Results](../../media/development/jobs/job-output-dark.png#only-dark){ .on-glb }
+![Job Results](../../media/development/jobs/job-output-light.webp#only-light){ .on-glb }
+![Job Results](../../media/development/jobs/job-output-dark.webp#only-dark){ .on-glb }
 **Job Results**: View real-time logs showing the Job's execution.
 
 ## Troubleshooting Common Issues

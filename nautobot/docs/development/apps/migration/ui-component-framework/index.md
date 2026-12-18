@@ -268,7 +268,7 @@ Screenshot of migrated view:
 <!-- pyml disable-num-lines 5 no-inline-html -->
 <div class="grid cards example-images" markdown>
 
-- ![ClusterTypeView Before/After Example](../../../../media/development/core/ui-component-framework/cluster-type-before-after-example.png){ .on-glb }
+- ![ClusterTypeView Before/After Example](../../../../media/development/core/ui-component-framework/cluster-type-before-after-example.webp){ .on-glb }
 
 </div>
 

@@ -400,10 +400,10 @@ Next, connect to the name or IP of the server (as defined in `ALLOWED_HOSTS`) on
 
     Unauthenticated users will be presented with a login page:
 
-    ![Nautobot UI as seen by a non-authenticated user](../../../media/installation/nautobot_ui_login.png)
+    ![Nautobot UI as seen by a non-authenticated user](../../../media/installation/nautobot_ui_login.webp)
 
     Try logging in using the superuser account we just created. Once authenticated, you'll be able to access all areas of the UI:
 
-    ![Nautobot UI as seen by an administrator](../../../media/installation/nautobot_ui_admin.png)
+    ![Nautobot UI as seen by an administrator](../../../media/installation/nautobot_ui_admin.webp)
 
 Type `Ctrl-C` to stop the development server. Now you're ready to proceed to [starting Nautobot as a system service](services.md).
