@@ -14,7 +14,7 @@ from django.db import connections, DEFAULT_DB_ALIAS
 from django.test import override_settings, RequestFactory, TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.exceptions import ParseError
 from rest_framework.settings import api_settings
 from rest_framework.test import APIRequestFactory, force_authenticate
@@ -24,7 +24,8 @@ from nautobot.circuits.models import Provider
 from nautobot.core import testing
 from nautobot.core.api.parsers import NautobotCSVParser
 from nautobot.core.api.renderers import NautobotCSVRenderer
-from nautobot.core.api.utils import get_serializer_for_model, get_view_name
+from nautobot.core.api.serializers import BaseModelSerializer
+from nautobot.core.api.utils import get_nested_serializer_depth, get_serializer_for_model, get_view_name
 from nautobot.core.api.versioning import NautobotAPIVersioning
 from nautobot.core.api.views import ModelViewSet
 from nautobot.core.constants import COMPOSITE_KEY_SEPARATOR
@@ -33,6 +34,7 @@ from nautobot.core.utils.lookup import get_route_for_model
 from nautobot.dcim import models as dcim_models
 from nautobot.dcim.api import serializers as dcim_serializers
 from nautobot.extras import choices, models as extras_models
+from nautobot.extras.api import serializers as extras_serializers
 from nautobot.ipam import filters as ipam_filters, models as ipam_models
 from nautobot.ipam.api import serializers as ipam_serializers, views as ipam_api_views
 from nautobot.tenancy import models as tenancy_models
@@ -995,6 +997,43 @@ class DepthPermissionEnforcementTest(testing.APITestCase):
         self.assertEqual(str(hidden["id"]), str(self.hidden_location.pk))
         self.assertEqual(hidden["object_type"], "dcim.location")
         self.assertEqual(hidden["display"], self.hidden_location.display)
+
+
+class SerializerDepthTest(TestCase):
+    """Tests that a root serializer's depth belongs to the serializer, not to its class."""
+
+    def test_serializers_of_the_same_class_keep_their_own_depth(self):
+        request = RequestFactory().get("/")
+        depth_0 = dcim_serializers.InterfaceSerializer(context={"request": request, "depth": 0})
+        depth_1 = dcim_serializers.InterfaceSerializer(context={"request": request, "depth": 1})
+        # This serializer is created last, so that it would change the depth of the others if the depth were stored on
+        # the class.
+        depth_2 = dcim_serializers.InterfaceSerializer([], many=True, context={"request": request, "depth": 2})
+
+        # Method fields, such as `cable_peer`, read the depth through `get_nested_serializer_depth()`.
+        self.assertEqual(get_nested_serializer_depth(depth_0), 0)
+        self.assertEqual(get_nested_serializer_depth(depth_1), 1)
+        self.assertEqual(get_nested_serializer_depth(depth_2.child), 2)  # pylint: disable=no-member
+        # Fields that DRF builds read the depth when they are built.
+        self.assertNotIsInstance(depth_0.fields["device"], BaseModelSerializer)
+        self.assertIsInstance(depth_1.fields["device"], BaseModelSerializer)
+        self.assertNotIn("depth", vars(dcim_serializers.InterfaceSerializer.Meta))
+
+
+class SerializerDepthAfterRequestTest(testing.APITestCase):
+    """Tests that a serializer's depth is not changed by a REST API request that is served after it is created."""
+
+    def test_serializer_created_before_a_request_keeps_its_depth(self):
+        # The `notes` action of every viewset creates a serializer such as this one when its module is imported, to
+        # describe its response in the REST API schema. That serializer builds its fields only when the schema is first
+        # generated, which may be after the process has served requests with `?depth`. It then keeps those fields until
+        # the process is restarted.
+        note_serializer = extras_serializers.NoteSerializer(many=True)
+        self.add_permissions("extras.view_note")
+        response = self.client.get(f"{reverse('extras-api:note-list')}?depth=1", **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+
+        self.assertNotIsInstance(note_serializer.child.fields["user"], serializers.Serializer)  # pylint: disable=no-member
 
 
 @override_settings(EXEMPT_VIEW_PERMISSIONS=[])

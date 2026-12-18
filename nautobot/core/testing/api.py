@@ -1125,7 +1125,10 @@ class APIViewTestCases:
             url = self._get_detail_url(instance)
 
             # GET object representation
-            opt_in_fields = getattr(get_serializer_for_model(self.model).Meta, "opt_in_fields", None)
+            # A serializer adds its opt-in fields to its own `Meta` when it builds its fields.
+            serializer = get_serializer_for_model(self.model)()
+            _ = serializer.fields
+            opt_in_fields = getattr(serializer.Meta, "opt_in_fields", None)
             if opt_in_fields:
                 url += "?" + "&".join([f"include={field}" for field in opt_in_fields])
             get_response = self.client.get(url, **self.header)

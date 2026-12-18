@@ -157,9 +157,12 @@ class BaseModelSerializer(OptInFieldsMixin, serializers.HyperlinkedModelSerializ
         self._force_csv = force_csv
 
         super().__init__(*args, **kwargs)
-        # If it is not a Nested Serializer, we should set the depth argument to whatever is in the request's context
+        # A root serializer takes its depth from its context. The depth is stored on a `Meta` subclass that is created
+        # for this instance, where DRF and `get_nested_serializer_depth()` read it. It is never stored on the class's
+        # own `Meta`, because every serializer of the same class uses that `Meta`, and each one can have a different
+        # depth. (`nested_serializer_factory()` creates the class of a nested serializer with its depth already set.)
         if not self.is_nested:
-            self.Meta.depth = self.context.get("depth", 0)
+            self.Meta = type("Meta", (type(self).Meta,), {"depth": self.context.get("depth", 0)})  # pylint: disable=no-member
 
         # Check if the request is related to CSV export;
         if self._is_csv_request() and self.instance:
