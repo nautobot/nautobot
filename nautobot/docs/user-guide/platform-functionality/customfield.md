@@ -130,6 +130,13 @@ To set or change custom field values, simply include nested JSON data in your RE
 }
 ```
 
+Endpoints that accept `multipart/form-data`, including device type, module type, and image attachment uploads, cannot nest a JSON object the way an `application/json` body can. Set custom fields on those requests in either of these ways:
+
+* Send one `custom_fields` form field whose value is a JSON object, such as `{"deployed": "2019-03-24"}`.
+* Send one form field per custom field, named `cf_<key>`, `custom_fields.<key>`, or `custom_fields[<key>]`. An empty value clears that custom field.
+
+A multipart request can set the `deployed` custom field with a form field named `cf_deployed` and the value `2019-03-24`. Unknown keys are ignored, and keys omitted from the request are left unchanged.
+
 ## Custom Fields User Guide
 
 More in depth documentation on how to use custom fields can be found in the [custom fields user guide](../feature-guides/custom-fields.md).
