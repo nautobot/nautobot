@@ -93,7 +93,7 @@ class ObjectDetailContent:
     _extra_buttons = ()
     extra_tabs = ()
 
-    def __init__(self, *, panels=None, layout=None, extra_buttons=None, extra_tabs=None):
+    def __init__(self, *, panels=None, layout=None, extra_buttons=None, extra_tabs=None, include_tags_panel=True):
         """
         Create an ObjectDetailContent with a "main" tab and all standard "extras" tabs (advanced, contacts, etc.).
 
@@ -101,6 +101,7 @@ class ObjectDetailContent:
             panels (list): List of `Panel` instances to include in this layout by default. Standard `extras` Panels
                 (custom fields, relationships, etc.) do not need to be specified as they will be automatically included.
             layout (str): One of the `LayoutChoices` values, indicating the layout of the "main" tab for this view.
+            include_tags_panel (bool): Whether to include the standard Tags panel on the main tab.
             extra_buttons (list): Optional list of `Button` instances. Standard detail-view "actions" dropdown
                 (clone, edit, delete) does not need to be specified as it will be automatically included.
             extra_tabs (list): Optional list of `Tab` instances. Standard `extras` Tabs (advanced, contacts,
@@ -118,6 +119,7 @@ class ObjectDetailContent:
             _ObjectDetailMainTab(
                 layout=self.layout,
                 panels=self.panels,
+                include_tags_panel=include_tags_panel,
             ),
             # Inject "standard" extra tabs
             _ObjectDetailAdvancedTab(),
@@ -2601,7 +2603,7 @@ class _ObjectDetailMainTab(Tab):
     tab_id = "main"
     weight = Tab.WEIGHT_MAIN_TAB
 
-    def __init__(self, **kwargs):
+    def __init__(self, *, include_tags_panel=True, **kwargs):
         super().__init__(**kwargs)
         self.panels = list(self.panels)
         # Inject standard panels (custom fields, relationships, tags, etc.) as appropriate
@@ -2609,7 +2611,8 @@ class _ObjectDetailMainTab(Tab):
         self.panels.append(_ObjectCustomFieldsPanel())
         self.panels.append(_ObjectComputedFieldsPanel())
         self.panels.append(_ObjectRelationshipsPanel())
-        self.panels.append(_ObjectTagsPanel())
+        if include_tags_panel:
+            self.panels.append(_ObjectTagsPanel())
 
     def render_label(self, context: Context):
         """Use the `verbose_name` of the given instance's Model as the tab label by default."""
