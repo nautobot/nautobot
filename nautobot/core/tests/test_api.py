@@ -1190,11 +1190,35 @@ class SerializerFieldDeclarationTest(TestCase):
         # An export leaves out reverse foreign keys, because they cannot be imported.
         self.assertNotIn("nat_outside_list", serializer_class(context={"depth": 0}, for_import_export=True).fields)
         # A nested serializer leaves out to-many relations, because they are expensive to look up.
-        nested_contact = extras_serializers.ContactAssociationSerializer(
-            context={"request": RequestFactory().get("/?exclude_m2m=false"), "depth": 1}
-        ).fields["contact"]
-        self.assertIn("teams", self.get_fields(extras_serializers.ContactSerializer, "?exclude_m2m=false"))
-        self.assertNotIn("teams", nested_contact.fields)
+        nested_cases = [
+            # (serializer of the nested object, serializer that nests it, nesting field, additional to-many fields)
+            (ipam_serializers.PrefixSerializer, ipam_serializers.IPAddressSerializer, "parent", ["vrfs"]),
+            (
+                ipam_serializers.IPAddressSerializer,
+                dcim_serializers.DeviceSerializer,
+                "primary_ip4",
+                ["nat_outside_list", "interfaces", "vm_interfaces"],
+            ),
+            (
+                extras_serializers.ContactSerializer,
+                extras_serializers.ContactAssociationSerializer,
+                "contact",
+                ["teams"],
+            ),
+        ]
+        for serializer_class, parent_serializer_class, field_name, to_many_fields in nested_cases:
+            with self.subTest(serializer=serializer_class.__name__):
+                root_fields = self.get_fields(serializer_class, "?exclude_m2m=false")
+                nested_fields = (
+                    parent_serializer_class(
+                        context={"request": RequestFactory().get("/?depth=1&exclude_m2m=false"), "depth": 1}
+                    )
+                    .fields[field_name]
+                    .fields
+                )
+                for name in to_many_fields:
+                    self.assertIn(name, root_fields)
+                    self.assertNotIn(name, nested_fields)
 
     def test_notes_url_is_added_only_if_the_model_has_notes(self):
         self.assertIn("notes_url", dcim_serializers.DeviceSerializer._resolved_additional_fields)
