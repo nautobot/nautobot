@@ -2689,6 +2689,7 @@ class _ObjectDetailContactsTab(Tab):
                     related_field_name="assigned_object_id",
                     order_by_fields=["role__name"],
                     enable_bulk_actions=True,
+                    form_id="contacts_form",
                     max_display_count=100,  # since there isn't a separate list view for ContactAssociations!
                     # TODO: we should provide a standard reusable component template for bulk-actions in the footer
                     footer_content_template_path="components/panel/footer_contacts_table.html",

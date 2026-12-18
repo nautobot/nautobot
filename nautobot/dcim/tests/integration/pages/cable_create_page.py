@@ -19,7 +19,6 @@ class CableCreatePage(ObjectFormPage):
     # name includes the side and the connector number. A plain cable has one connector on each side.
     _B_PARENT_FIELD = "b_conn_1_parent"
     _B_TERMINATION_FIELD = "b_conn_1_termination"
-    _SELECT = "select[name='{field_name}']"
     # Select2 renders the placeholder only while nothing is selected.
     _PLACEHOLDER = "select[name='{field_name}'] + span.select2-container .select2-selection__placeholder"
 
@@ -42,9 +41,9 @@ class CableCreatePage(ObjectFormPage):
         self.page.keyboard.press("Escape")
         expect(self.page.locator(".select2-container--open")).to_have_count(0)
 
-    def pick_b_termination(self, name):
-        """Pick the interface named *name* as the B-side termination."""
-        self.select2_filter_pick(self._B_TERMINATION_FIELD, search=name, pick_text=name)
+    def pick_b_termination(self, interface):
+        """Pick the API *interface* record as the B-side termination."""
+        self.pick_related(self._B_TERMINATION_FIELD, interface)
 
     def expect_b_termination(self, interface):
         """Assert (auto-retrying) that the API *interface* record is the selected B-side termination."""
@@ -52,5 +51,5 @@ class CableCreatePage(ObjectFormPage):
 
     def expect_no_b_termination(self):
         """Assert (auto-retrying) that no B-side termination is selected."""
-        expect(self.page.locator(self._SELECT.format(field_name=self._B_TERMINATION_FIELD))).to_have_value("")
+        expect(self.page.locator(self._RELATED_FIELD.format(field_name=self._B_TERMINATION_FIELD))).to_have_value("")
         expect(self.page.locator(self._PLACEHOLDER.format(field_name=self._B_TERMINATION_FIELD))).to_be_visible()

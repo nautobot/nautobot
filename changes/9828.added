@@ -1,0 +1,3 @@
+Added `click_delete` to `nautobot.playwright.detail_page.DetailPage`.
+Added `nautobot.playwright.object_delete_page.ObjectDeletePage` with `confirm_delete`.
+Added `pick_choice`, `expect_panel_cell` and `expect_no_panel_cell` to `nautobot.playwright.base_page.BasePage`.

@@ -7,7 +7,7 @@ that object in the field the button belongs to.
 
     form = DeviceCreatePage(auth_page, base_url)
     form.navigate()
-    modal = EmbeddedModal(form)
+    modal = form.embedded_modal()
     modal.open_create("tenant")
 """
 
@@ -15,8 +15,6 @@ import re
 from urllib.parse import urlparse
 
 from playwright.sync_api import expect
-
-from nautobot.playwright.object_form_page import ObjectFormPage
 
 
 class EmbeddedModal:
@@ -38,7 +36,7 @@ class EmbeddedModal:
     _PARENT_FIELD = "#nb-create-form select[name='{name}']"
     _PARENT_FIELD_DISPLAY = "#nb-create-form select[name='{name}'] + .select2-container"
 
-    def __init__(self, form: ObjectFormPage):
+    def __init__(self, form):
         """Bind the modal to the open create *form* whose fields it fills."""
         self.form = form
         self.page = form.page
@@ -61,9 +59,13 @@ class EmbeddedModal:
         self._open(f"Search {verbose_name_plural}")
         expect(self.root.locator(self._RESULTS_TABLE)).to_be_attached()
 
+    def action_button(self, label):
+        """Locator for the parent form's "Add a new …" or "Search …" button labelled *label*."""
+        return self.page.locator(self._ACTION_BUTTON.format(label=label))
+
     def _open(self, label):
         """Click the parent form button labelled *label* and wait for the modal titled *label*."""
-        self.page.locator(self._ACTION_BUTTON.format(label=label)).click()
+        self.action_button(label).click()
         self.expect_title(label)
 
     def expect_title(self, text):
@@ -90,12 +92,9 @@ class EmbeddedModal:
     def pick(self, name, text):
         """Pick the option showing *text* in the modal's API-backed Select2 field *name*.
 
-        The parent form has fields with the same names, e.g. `tenant_group`, so the click is scoped to the modal.
-        Only one Select2 dropdown is open at a time, so the dropdown itself needs no scoping.
+        The parent form has fields with the same names, e.g. `tenant_group`, so the field is found inside the modal.
         """
-        self.root.locator(f"select[name='{name}'] + .select2-container").click()
-        self.page.locator(".select2-container--open .select2-search__field").first.fill(text)
-        self.page.locator(".select2-dropdown .select2-results__option").filter(has_text=text).first.click()
+        self.form.select2_filter_pick(name, search=text, pick_text=text, exact=False, within=self.root)
 
     def expect_prefilled(self, name, *labels):
         """Assert (auto-retrying) that the modal select *name* has exactly the options *labels* selected.

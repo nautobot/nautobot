@@ -18,7 +18,8 @@ class BasePage:
     # in-page loading indicator core renders.
     _LOADING_INDICATOR = ".htmx-request"
     # One per panel header. A panel's own label renders uppercased ("MANAGEMENT"), a table's title does not.
-    _PANEL_TITLE = ".card > .card-header strong"
+    # A page object whose panels use another title element overrides this.
+    PANEL_TITLE = ".card > .card-header strong"
     # Match "card" as a whole class. `contains(@class, 'card')` also matches the nearer card-header div.
     _ENCLOSING_CARD = "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' card ')][1]"
     # One element per message. A toast stays in the DOM after it hides, so check visibility, not presence.
@@ -27,6 +28,18 @@ class BasePage:
     _FAVORITE_STAR = "[data-nb-favorite-current]"
     # One anchor per entry in the sidenav favorites flyout, whose `href` is the favorited link.
     _FAVORITE_ENTRY = ".nb-sidenav-favorites-container li a"
+    _NAV = "nav#sidenav"
+    # The sidenav has one `li[data-section-name]` per tab. Every sidenav lookup starts from this element, because the
+    # Favorites flyout uses the same group and link classes but has no `data-section-name`. A tab, group or item that
+    # the user may not view is not in the DOM.
+    _NAV_TAB = f"{_NAV} li[data-section-name]"
+    _NAV_TAB_BUTTON = ":scope > button.nb-sidenav-list-item"
+    # Every flyout is in the DOM from page load and is hidden until its tab is clicked.
+    _NAV_FLYOUT = ":scope > div.nb-sidenav-flyout"
+    # A flyout has one <ul> per group. Each <ul> contains the group's label, followed by the group's item links.
+    _NAV_GROUP = ":scope > div.nb-sidenav-flyout > ul"
+    _NAV_GROUP_LABEL = "li.nb-sidenav-link-group"
+    _NAV_ITEM_LINK = "a.nb-sidenav-link"
     # The star is `visibility: hidden` unless `#header` is hovered or has focus.
     _HEADER = "#header"
     # The one modal every page includes; the favorite form is loaded into it over HTMX.
@@ -35,6 +48,9 @@ class BasePage:
     # `li` also has the option class, so count options by their text.
     _OPEN_DROPDOWN_OPTIONS = ".select2-container--open .select2-results__option:not([role='group'])"
     _OPEN_DROPDOWN_MESSAGE = ".select2-container--open .select2-results__message"
+    # A related field is a hidden <select>. Select2 shows the selected option's text in the container next to it.
+    _RELATED_FIELD = "select[name='{field_name}']"
+    _RELATED_FIELD_SELECTION = "select[name='{field_name}'] + span.select2-container .select2-selection__rendered"
     # The footer renders the theme button only for a logged-in user.
     _THEME_MODAL_BUTTON = "#btn-theme-modal"
     _THEME_MODAL = "#theme_modal"
@@ -108,12 +124,15 @@ class BasePage:
     # Select2 fields
     # -------------------------------------------------------------------------
 
-    def select2_filter_search(self, field_name, search=""):
+    def select2_filter_search(self, field_name, search="", within=None):
         """Click the Select2 field named *field_name* and type *search* into its search box.
 
-        The dropdown stays open, so the caller can then assert on its options or click one of them.
+        The dropdown stays open, so the caller can then assert on its options or click one of them. Pass *within* to
+        find the field only inside that locator. Use it for a form in a modal when the page behind the modal has
+        fields with the same names.
         """
-        self.page.locator(f"select[name='{field_name}'] + span.select2-container").first.click()
+        root = within or self.page
+        root.locator(f"select[name='{field_name}'] + span.select2-container").first.click()
         # Scope to the open dropdown: list views keep every filter field's Select2 search
         # input in the DOM simultaneously, so an unscoped .first picks the wrong field.
         search_input = self.page.locator(".select2-container--open .select2-search__field").first
@@ -124,7 +143,7 @@ class BasePage:
         """Assert (auto-retrying) that the open dropdown has exactly *count* options containing *text*."""
         expect(self.page.locator(self._OPEN_DROPDOWN_OPTIONS).filter(has_text=text)).to_have_count(count)
 
-    def expect_dropdown_options(self, names):
+    def expect_filter_options(self, names):
         """Assert (auto-retrying) that the open dropdown lists exactly *names*, in order."""
         expect(self.page.locator(self._OPEN_DROPDOWN_OPTIONS)).to_have_text(names)
 
@@ -132,7 +151,7 @@ class BasePage:
         """Assert (auto-retrying) that the open dropdown shows "No results found"."""
         expect(self.page.locator(self._OPEN_DROPDOWN_MESSAGE)).to_have_text("No results found")
 
-    def select2_filter_pick(self, field_name, search="", pick_text=None, exact=True):
+    def select2_filter_pick(self, field_name, search="", pick_text=None, exact=True, within=None):
         """Type-and-pick in an API-backed Select2 field, addressed by field *name*.
 
         Filter fields and create/edit form fields use the `nautobot-select2-api` pattern.
@@ -148,8 +167,10 @@ class BasePage:
             exact (bool): Exact text match for *pick_text*. Pass False for fields whose
                 options render an ancestry path (e.g. locations: "Parent → Child"), where
                 an exact match on the bare name would never hit.
+            within (Locator): Find the field only inside this locator, e.g. a modal. The open
+                dropdown is searched on the whole page, because only one is open at a time.
         """
-        self.select2_filter_search(field_name, search)
+        self.select2_filter_search(field_name, search, within=within)
         if pick_text is not None:
             # Wait for the target text itself, not just any option: AJAX-backed results
             # flicker (Searching → empty → populated) and a generic wait can resolve
@@ -159,6 +180,25 @@ class BasePage:
             option = self.page.locator(".select2-results__option:not(:has-text('Searching'))").first
         option.wait_for(state="visible", timeout=10_000)
         option.click()
+
+    def expect_related(self, field_name, record):
+        """Assert (auto-retrying) that the field *field_name* selects the API *record* and shows its `display` text."""
+        expect(self.page.locator(self._RELATED_FIELD.format(field_name=field_name))).to_have_value(record["id"])
+        # The rendered selection also contains the clear button's "×", so check that it contains the text.
+        expect(self.page.locator(self._RELATED_FIELD_SELECTION.format(field_name=field_name))).to_contain_text(
+            record["display"]
+        )
+
+    def pick_related(self, field_name, record, search=None):
+        """Pick the API *record* in the Select2 field *field_name* by its `display` text.
+
+        Pass *search* when the API search does not match the `display` text.
+        """
+        self.select2_filter_pick(field_name, search=search or record["display"], pick_text=record["display"])
+
+    def pick_choice(self, field_name, text):
+        """Pick the option labelled *text* in the Select2 field *field_name*, whose options are fixed choices."""
+        self.select2_filter_pick(field_name, search=text, pick_text=text)
 
     # -------------------------------------------------------------------------
     # Favorites
@@ -189,22 +229,102 @@ class BasePage:
         self.favorite_modal().locator('button[type="submit"]').click()
 
     # -------------------------------------------------------------------------
+    # Sidenav
+    # -------------------------------------------------------------------------
+
+    def _nav_tab(self, tab_name):
+        """Locator for the sidenav tab named *tab_name*."""
+        return self.page.locator(f'{self._NAV_TAB}[data-section-name="{tab_name}"]')
+
+    def expect_nav_tab(self, tab_name):
+        """Assert (auto-retrying) that the sidenav has exactly one tab named *tab_name*."""
+        expect(self._nav_tab(tab_name)).to_have_count(1)
+
+    def expect_no_nav_tab(self, tab_name):
+        """Assert (auto-retrying) that the sidenav is on the page and has no tab named *tab_name*."""
+        expect(self.page.locator(self._NAV)).to_have_count(1)
+        expect(self._nav_tab(tab_name)).to_have_count(0)
+
+    def expand_nav_tab(self, tab_name):
+        """Open the flyout of sidenav tab *tab_name*, unless it is already open, and wait until it is displayed.
+
+        The button toggles, so clicking an open tab would close it.
+        """
+        if not self._is_nav_tab_expanded(tab_name):
+            self._nav_tab(tab_name).locator(self._NAV_TAB_BUTTON).click()
+        self.expect_nav_tab_expanded(tab_name)
+
+    def collapse_nav_tab(self, tab_name):
+        """Close the flyout of sidenav tab *tab_name*, unless it is already closed, and wait until it is hidden."""
+        if self._is_nav_tab_expanded(tab_name):
+            self._nav_tab(tab_name).locator(self._NAV_TAB_BUTTON).click()
+        self.expect_nav_tab_collapsed(tab_name)
+
+    def _is_nav_tab_expanded(self, tab_name):
+        """Return True if the flyout of sidenav tab *tab_name* is open.
+
+        Read the tab button's `aria-expanded` attribute once, without retrying.
+
+        Only `expand_nav_tab()` and `collapse_nav_tab()` call it, to decide whether to click. Tests assert the
+        state with `expect_nav_tab_expanded()` or `expect_nav_tab_collapsed()`, which retry.
+        """
+        return self._nav_tab(tab_name).locator(self._NAV_TAB_BUTTON).get_attribute("aria-expanded") == "true"
+
+    def expect_nav_tab_expanded(self, tab_name):
+        """Assert (auto-retrying) that the flyout of sidenav tab *tab_name* is open and displayed."""
+        tab = self._nav_tab(tab_name)
+        expect(tab.locator(self._NAV_TAB_BUTTON)).to_have_attribute("aria-expanded", "true")
+        expect(tab.locator(self._NAV_FLYOUT)).to_be_visible()
+
+    def expect_nav_tab_collapsed(self, tab_name):
+        """Assert (auto-retrying) that the flyout of sidenav tab *tab_name* is closed and not displayed."""
+        tab = self._nav_tab(tab_name)
+        expect(tab.locator(self._NAV_TAB_BUTTON)).to_have_attribute("aria-expanded", "false")
+        expect(tab.locator(self._NAV_FLYOUT)).to_be_hidden()
+
+    def _nav_group(self, tab_name, group_name):
+        """Locator for the <ul> of the group labeled exactly *group_name* in sidenav tab *tab_name*.
+
+        Group names are not unique across tabs ("Metadata" is in both Organization and Extensibility),
+        so a group is always looked up within its tab.
+        """
+        label = self.page.locator(self._NAV_GROUP_LABEL).and_(self.page.get_by_text(group_name, exact=True))
+        return self._nav_tab(tab_name).locator(self._NAV_GROUP).filter(has=label)
+
+    def expect_nav_group(self, tab_name, group_name):
+        """Assert (auto-retrying) that sidenav tab *tab_name* has exactly one group labeled *group_name*."""
+        expect(self._nav_group(tab_name, group_name)).to_have_count(1)
+
+    def nav_item_link(self, tab_name, group_name, item_name):
+        """Locator for the link labeled exactly *item_name* in group *group_name* of sidenav tab *tab_name*.
+
+        The locator matches the link even while the tab's flyout is closed, but the link can be clicked only
+        after `expand_nav_tab()`.
+        """
+        links = self._nav_group(tab_name, group_name).locator(self._NAV_ITEM_LINK)
+        return links.and_(self.page.get_by_text(item_name, exact=True))
+
+    def expect_nav_item(self, tab_name, group_name, item_name):
+        """Assert (auto-retrying) that group *group_name* of sidenav tab *tab_name* has exactly one *item_name* link."""
+        expect(self.nav_item_link(tab_name, group_name, item_name)).to_have_count(1)
+
+    # -------------------------------------------------------------------------
     # Modals
     # -------------------------------------------------------------------------
 
     def open_modal(self, opener, modal):
         """Click the *opener* selector and wait until the Bootstrap modal that matches *modal* has finished opening."""
-        # Bootstrap ignores a hide request while a modal is still opening, so a Cancel click straight after the
-        # opening click would leave the modal open. The shown.bs.modal listener is added before the click, so the
-        # listener cannot miss the event.
-        dialog = self.page.locator(modal)
-        dialog.evaluate(
-            "(element) => { element.removeAttribute('data-nb-shown');"
-            " element.addEventListener('shown.bs.modal', () => { element.setAttribute('data-nb-shown', 'true'); },"
-            " { once: true }); }"
-        )
+        # Bootstrap ignores a hide request while a modal is still opening. Bootstrap moves focus into the modal when
+        # opening finishes, so a Cancel click after this wait closes the modal. A modal with `data-bs-focus="false"`
+        # never gets focus, and this wait times out on it.
         self.page.locator(opener).click()
-        expect(dialog).to_have_attribute("data-nb-shown", "true")
+        expect(self.page.locator(f"{modal}:focus-within")).to_be_visible()
+
+    def close_modal(self, closer, modal):
+        """Click the *closer* selector and wait until the Bootstrap modal that matches *modal* has finished hiding."""
+        # Bootstrap ignores a request to open the modal again until its hide transition sets `display: none`.
+        self.page.locator(closer).click()
+        expect(self.page.locator(modal)).to_be_hidden()
 
     # -------------------------------------------------------------------------
     # Theme modal
@@ -219,8 +339,8 @@ class BasePage:
         self.open_modal(self._THEME_MODAL_BUTTON, self._THEME_MODAL)
 
     def cancel_theme_modal(self):
-        """Click the theme modal's Cancel button."""
-        self.theme_modal().locator(self._THEME_MODAL_CANCEL).click()
+        """Click the theme modal's Cancel button and wait until the modal has finished hiding."""
+        self.close_modal(f"{self._THEME_MODAL} {self._THEME_MODAL_CANCEL}", self._THEME_MODAL)
 
     def expect_theme_modal_open(self):
         """Assert (auto-retrying) that the page has one theme modal and it is open, with a backdrop."""
@@ -252,7 +372,7 @@ class BasePage:
     def panel(self, title, within=None):
         """Locator for the panel card titled *title*, matched without regard to case, optionally only inside the *within* locator."""
         root = within or self.page
-        heading = root.locator(self._PANEL_TITLE).filter(
+        heading = root.locator(self.PANEL_TITLE).filter(
             has_text=re.compile(rf"^\s*{re.escape(title)}\s*$", re.IGNORECASE)
         )
         return heading.locator(self._ENCLOSING_CARD)
@@ -274,3 +394,16 @@ class BasePage:
         key_cell = self.page.locator("td:first-child").filter(has_text=re.compile(rf"^\s*{re.escape(key)}\s*$"))
         row = self.panel(title).locator("tr").filter(has=key_cell)
         expect(row.locator("td").nth(1)).to_contain_text(value)
+
+    def expect_panel_cell(self, title, text):
+        """Assert (auto-retrying) that the panel titled *title* has a table cell whose text is exactly *text*."""
+        expect(self.panel(title).get_by_role("cell", name=text, exact=True).first).to_be_visible()
+
+    def expect_no_panel_cell(self, title, text):
+        """Assert (auto-retrying) that the panel titled *title* exists and has no table cell whose text is exactly *text*.
+
+        The check includes hidden cells, so it also works while the panel is collapsed.
+        """
+        panel = self.panel(title)
+        expect(panel).to_have_count(1)
+        expect(panel.get_by_role("cell", name=text, exact=True, include_hidden=True)).to_have_count(0)
