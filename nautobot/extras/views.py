@@ -5109,7 +5109,7 @@ class NoteUIViewSet(
             - Saves the instance if `commit=True`.
         """
         # Get instance without committing to DB
-        obj = super().form_save(form, commit=False, *args, **kwargs)  # ruff: ignore[star-arg-unpacking-after-keyword-arg]
+        obj = super().form_save(form, commit=False, *args, **kwargs)  # ruff: ignore[star-arg-after-keyword]
 
         # Assign user info (only authenticated users can create notes)
         obj.user = self.request.user
