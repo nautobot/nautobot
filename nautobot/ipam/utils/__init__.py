@@ -379,8 +379,17 @@ def retrieve_interface_or_vminterface_from_request(request):
         return None, f'{interface_model.__name__} with id "{interface_id}" not found.'
 
 
-def render_ip_with_nat(ip):
-    """Render an IP address plus its NAT inside/outside information if any."""
+def render_ip_with_nat(ip, interfaces=None, interfaces_list_url=None):
+    """
+    Render an IP address plus its NAT inside/outside information if any.
+
+    If `interfaces` (the interfaces on the relevant Device/VirtualDeviceContext/VirtualMachine
+    to which this IP is assigned) is provided and non-empty, also render the associated
+    interface, e.g. ``10.32.128.11/27 (branch) on Loopback1``. If the IP is assigned to
+    multiple such interfaces, render ``on <first> and <n> other(s)``, linking the count to
+    `interfaces_list_url` (a filtered interface list) when provided. An empty `interfaces`
+    (primary IP not assigned to any interface) renders no interface suffix.
+    """
     if ip is None:
         return HTML_NONE
 
@@ -394,10 +403,22 @@ def render_ip_with_nat(ip):
     else:
         nat = ""
 
+    interface_suffix = ""
+    if interfaces:
+        interfaces = list(interfaces)
+        if len(interfaces) == 1:
+            interface_suffix = format_html(" on {}", hyperlinked_object(interfaces[0]))
+        elif len(interfaces) > 1:
+            others = f"{len(interfaces) - 1} other" + ("s" if len(interfaces) > 2 else "")
+            if interfaces_list_url:
+                others = format_html('<a href="{}">{}</a>', interfaces_list_url, others)
+            interface_suffix = format_html(" on {} and {}", hyperlinked_object(interfaces[0]), others)
+
     # TODO: replace auto-added "copy" button for this entire string with a button that just copies the host address
     return format_html(
-        "{display} ({namespace}) {nat}",
+        "{display} ({namespace}){interface_suffix} {nat}",
         display=add_html_id(hyperlinked_object(ip), f"ipv{ip.ip_version}"),
         namespace=hyperlinked_object(ip.parent.namespace if ip.parent else None),
+        interface_suffix=interface_suffix,
         nat=nat,
     )
