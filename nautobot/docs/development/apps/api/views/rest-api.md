@@ -65,3 +65,44 @@ With these three components in place, we can request `/api/plugins/animal-sounds
 
 !!! warning
     This example is provided as a minimal reference implementation only. It does not address authentication, performance, or the myriad of other concerns that app authors should have.
+
+## Additional and Opt-In Fields
+
++++ 3.3.1
+
+`fields = "__all__"` does not select reverse relations, such as the Habitats that refer to an Animal. To include such a field, list it in `Meta.additional_fields`. The serializer adds these fields after the fields that `Meta.fields` selects. These fields are left out in the same cases as other fields. For example, a nested serializer leaves out to-many relations, and an export leaves out reverse foreign keys.
+
+A field that is expensive to compute can also be listed in `Meta.opt_in_fields`. A `GET` request then includes the field only if the request's `include` query parameter lists it, for example `?include=sound_summary`.
+
+```python
+# api/serializers.py
+from rest_framework import serializers
+
+from nautobot.apps.api import NautobotModelSerializer
+
+from nautobot_animal_sounds.models import Animal
+
+
+class AnimalSerializer(NautobotModelSerializer):
+    """API serializer for interacting with Animal objects."""
+
+    sound_summary = serializers.SerializerMethodField()
+
+    class Meta:
+        model = Animal
+        fields = "__all__"
+        additional_fields = ["habitats"]
+        opt_in_fields = ["sound_summary"]
+        # A reverse relation is writable and required unless it is declared otherwise.
+        extra_kwargs = {"habitats": {"read_only": True}}
+        # A to-many field is left out of responses unless it is listed here or the request sets `?exclude_m2m=false`.
+        default_m2m_fields = ["habitats"]
+
+    def get_sound_summary(self, obj):
+        return obj.get_sound_summary()
+```
+
+List only the serializer's own fields. Nautobot adds the fields of the base classes automatically, such as `custom_fields` and the opt-in `computed_fields` of `NautobotModelSerializer`.
+
+!!! warning "Deprecated"
+    The `extend_field_names()` method of the serializer base classes is deprecated as of Nautobot 3.3.1. Instead of calling it from `get_field_names()`, list the fields in `Meta.additional_fields`, and in `Meta.opt_in_fields` if they are opt-in.

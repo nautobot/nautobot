@@ -205,15 +205,11 @@ class PrefixSerializer(NautobotModelSerializer, TaggedModelSerializerMixin):
         write_only=True,
     )
 
-    def get_field_names(self, declared_fields, info):
-        """Add reverse M2M for VRF's to the fields for this serializer."""
-        field_names = list(super().get_field_names(declared_fields, info))
-        self.extend_field_names(field_names, "vrfs")
-        return field_names
-
     class Meta:
         model = Prefix
         fields = "__all__"
+        # `"__all__"` does not select `vrfs`, the reverse side of the `VRF.prefixes` many-to-many field.
+        additional_fields = ["vrfs"]
         # The natural key's `network` and `prefix_length` are written together, as `prefix`
         import_match_fields = ["prefix", "namespace"]
         extra_kwargs = {
@@ -343,6 +339,8 @@ class IPAddressSerializer(NamespaceParentedModelSerializerMixin, NautobotModelSe
     class Meta:
         model = IPAddress
         fields = "__all__"
+        # `"__all__"` does not select these reverse relations.
+        additional_fields = ["nat_outside_list", "interfaces", "vm_interfaces"]
         # The `namespace` field represents the natural key's `parent__namespace`, and `address` contains its `host`
         import_match_fields = ["namespace", "address"]
         related_field_query_paths = {"namespace": "parent__namespace"}
@@ -365,14 +363,6 @@ class IPAddressSerializer(NamespaceParentedModelSerializerMixin, NautobotModelSe
         if field_name == "address":
             return {"host": value.ip if value is not None else None}
         return super().translate_import_match_field_and_value_to_database_lookup(field_name, value)
-
-    def get_field_names(self, declared_fields, info):
-        """Add reverse relations to the automatically discovered fields."""
-        fields = list(super().get_field_names(declared_fields, info))
-        self.extend_field_names(fields, "nat_outside_list")
-        self.extend_field_names(fields, "interfaces")
-        self.extend_field_names(fields, "vm_interfaces")
-        return fields
 
 
 #

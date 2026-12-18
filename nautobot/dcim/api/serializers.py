@@ -566,6 +566,10 @@ class DeviceSerializer(TaggedModelSerializerMixin, NautobotModelSerializer):
     class Meta:
         model = Device
         fields = "__all__"
+        # `parent_bay` is the reverse side of a OneToOneField, which `"__all__"` does not select.
+        additional_fields = ["parent_bay", "config_context"]
+        # Config context is expensive to compute.
+        opt_in_fields = ["config_context"]
         validators = []
         extra_kwargs = {
             "parent_bay": {"required": False, "allow_null": True},
@@ -573,18 +577,6 @@ class DeviceSerializer(TaggedModelSerializerMixin, NautobotModelSerializer):
             "vc_priority": {"label": "Virtual chassis priority"},
             "clusters": {"read_only": True},
         }
-
-    def get_field_names(self, declared_fields, info):
-        """
-        Add a couple of special fields to the serializer.
-
-        - As parent_bay is the reverse side of a OneToOneField, DRF can handle it but it isn't auto-included.
-        - Config context is expensive to compute and so it's opt-in only.
-        """
-        fields = list(super().get_field_names(declared_fields, info))
-        self.extend_field_names(fields, "parent_bay")
-        self.extend_field_names(fields, "config_context", opt_in_only=True)
-        return fields
 
     @extend_schema_field(serializers.DictField)
     def get_config_context(self, obj):
