@@ -458,9 +458,10 @@ class NautobotSandboxedEnvironment(SandboxedEnvironment):
 
 
 def _match_result(match):
-    """Return a match the way netutils' `regex_match` and `regex_search` filters do.
+    """Convert a match object to the value that netutils' `regex_match` and `regex_search` filters return.
 
-    That is, the list of its groups if the pattern has any, otherwise the matched text, or `None` for no match.
+    Return the list of the match's groups if the pattern has groups, otherwise the matched text. Return `None` if
+    there is no match.
     """
     if not match:
         return None
@@ -496,7 +497,8 @@ def jinja_regex_sub(pattern, repl, string, count=0):
 
 # netutils implements these filters with the standard `re` module, which cannot bound backtracking, so a pattern
 # chosen by a template author could occupy a worker indefinitely (ReDoS). These replacements take the same arguments
-# and return the same values, but match with the `regex` module under the `REGEX_TIMEOUT` setting.
+# and return the same values, but they match with the `regex` module and raise `RegexTimeoutError` when matching takes
+# longer than the number of seconds in the `REGEX_TIMEOUT` setting.
 BOUNDED_REGEX_FILTERS = {
     "regex_findall": jinja_regex_findall,
     "regex_match": jinja_regex_match,
