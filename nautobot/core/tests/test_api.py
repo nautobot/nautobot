@@ -17,7 +17,7 @@ from django.db.models.fields.reverse_related import ForeignObjectRel
 from django.test import override_settings, RequestFactory, TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
-from rest_framework import status
+from rest_framework import serializers, status
 from rest_framework.exceptions import ParseError
 from rest_framework.relations import ManyRelatedField
 from rest_framework.settings import api_settings
@@ -1111,6 +1111,110 @@ class SerializerDepthTest(TestCase):
         self.assertNotIsInstance(depth_0.fields["device"], BaseModelSerializer)
         self.assertIsInstance(depth_1.fields["device"], BaseModelSerializer)
         self.assertNotIn("depth", vars(dcim_serializers.InterfaceSerializer.Meta))
+
+
+class SerializerDepthAfterRequestTest(testing.APITestCase):
+    """Tests that a serializer's depth is not changed by a REST API request that is served after it is created."""
+
+    def test_serializer_created_before_a_request_keeps_its_depth(self):
+        # The `notes` action of every viewset creates a serializer such as this one when its module is imported, to
+        # describe its response in the REST API schema. The schema builds its fields only when it is first generated,
+        # which may be after the process has served requests with `?depth`, and then keeps them until a restart.
+        note_serializer = extras_serializers.NoteSerializer(many=True)
+        self.add_permissions("extras.view_note")
+        response = self.client.get(f"{reverse('extras-api:note-list')}?depth=1", **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+
+        self.assertNotIsInstance(note_serializer.child.fields["user"], serializers.Serializer)
+
+
+class SerializerFieldDeclarationTest(TestCase):
+    """Tests for `Meta.additional_fields` and `Meta.opt_in_fields`."""
+
+    class AppDeviceSerializer(dcim_serializers.DeviceSerializer):
+        """A subclass whose `Meta` declares only its own fields, as an App's serializer might."""
+
+        extra = serializers.SerializerMethodField()
+
+        class Meta(dcim_serializers.DeviceSerializer.Meta):
+            additional_fields = ["extra"]
+            opt_in_fields = ["extra"]
+
+        def get_extra(self, obj):
+            return None
+
+    class DeprecatedAppDeviceSerializer(dcim_serializers.DeviceSerializer):
+        """A subclass that adds an opt-in field with the deprecated `extend_field_names()`."""
+
+        extra = serializers.SerializerMethodField()
+
+        def get_extra(self, obj):
+            return None
+
+        def get_field_names(self, declared_fields, info):
+            fields = list(super().get_field_names(declared_fields, info))
+            self.extend_field_names(fields, "extra", opt_in_only=True)
+            return fields
+
+    @staticmethod
+    def get_fields(serializer_class, query_string=""):
+        return list(serializer_class(context={"request": RequestFactory().get(f"/{query_string}")}).fields)
+
+    def test_declarations_of_base_classes_are_combined(self):
+        device_serializer = dcim_serializers.DeviceSerializer
+        self.assertEqual(
+            device_serializer.resolved_additional_fields[-6:],
+            ("custom_fields", "computed_fields", "relationships", "tags", "parent_bay", "config_context"),
+        )
+        self.assertEqual(
+            set(device_serializer.resolved_opt_in_fields), {"computed_fields", "relationships", "config_context"}
+        )
+        self.assertEqual(
+            self.AppDeviceSerializer.resolved_additional_fields,
+            (*device_serializer.resolved_additional_fields, "extra"),
+        )
+        self.assertEqual(
+            self.AppDeviceSerializer.resolved_opt_in_fields, (*device_serializer.resolved_opt_in_fields, "extra")
+        )
+
+        fields = self.get_fields(self.AppDeviceSerializer)
+        self.assertEqual(fields[-2:], ["tags", "parent_bay"])
+        self.assertNotIn("extra", fields)
+        self.assertNotIn("config_context", fields)
+        fields = self.get_fields(self.AppDeviceSerializer, "?include=extra&include=config_context")
+        self.assertEqual(fields[-3:], ["parent_bay", "config_context", "extra"])
+
+    def test_building_fields_changes_no_meta(self):
+        def get_meta_lists():
+            return {
+                (klass, name): list(value)
+                for klass in self.AppDeviceSerializer.__mro__
+                if "Meta" in vars(klass)
+                for name, value in vars(vars(klass)["Meta"]).items()
+                if name in ("additional_fields", "opt_in_fields")
+            }
+
+        meta_lists = get_meta_lists()
+        self.get_fields(self.AppDeviceSerializer, "?include=extra")
+        # A nested Device serializer, whose class `nested_serializer_factory()` generates.
+        nested_device = dcim_serializers.InterfaceSerializer(
+            context={"request": RequestFactory().get("/"), "depth": 1}
+        ).fields["device"]
+        list(nested_device.fields)
+
+        # The declared lists, including those of `DeviceSerializer.Meta` and of the mixins, are unchanged.
+        self.assertEqual(get_meta_lists(), meta_lists)
+        self.assertNotIn("opt_in_fields", vars(type(nested_device).Meta))
+
+    def test_extend_field_names_is_deprecated_and_applies_to_one_instance(self):
+        with self.assertWarns(DeprecationWarning):
+            fields = self.get_fields(self.DeprecatedAppDeviceSerializer)
+        self.assertNotIn("extra", fields)
+        with self.assertWarns(DeprecationWarning):
+            fields = self.get_fields(self.DeprecatedAppDeviceSerializer, "?include=extra")
+        self.assertEqual(fields[-1], "extra")
+        self.assertNotIn("extra", self.DeprecatedAppDeviceSerializer.resolved_opt_in_fields)
+        self.assertEqual(dcim_serializers.DeviceSerializer.Meta.opt_in_fields, ["config_context"])
 
 
 @override_settings(EXEMPT_VIEW_PERMISSIONS=[])

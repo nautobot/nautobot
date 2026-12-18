@@ -406,6 +406,8 @@ class ContactSerializer(TaggedModelSerializerMixin, NautobotModelSerializer):
     class Meta:
         model = Contact
         fields = "__all__"
+        # The reverse M2M relation to teams, which `"__all__"` does not select.
+        additional_fields = ["teams"]
         # https://www.django-rest-framework.org/api-guide/validators/#optional-fields
         validators = []
         extra_kwargs = {
@@ -413,12 +415,6 @@ class ContactSerializer(TaggedModelSerializerMixin, NautobotModelSerializer):
             "phone": {"default": ""},
             "teams": {"required": False},
         }
-
-    def get_field_names(self, declared_fields, info):
-        """Add reverse M2M for teams to the fields for this serializer."""
-        field_names = list(super().get_field_names(declared_fields, info))
-        self.extend_field_names(field_names, "teams")
-        return field_names
 
     def validate(self, attrs):
         local_attrs = attrs.copy()
@@ -910,15 +906,11 @@ class JobResultSerializer(CustomFieldModelSerializerMixin, BaseModelSerializer):
     class Meta:
         model = JobResult
         fields = "__all__"
+        # The reverse relation to related FileProxy objects, which `"__all__"` does not select.
+        additional_fields = ["files"]
         extra_kwargs = {
             "files": {"read_only": True},
         }
-
-    def get_field_names(self, declared_fields, info):
-        """Add reverse relation to related FileProxy objects."""
-        fields = list(super().get_field_names(declared_fields, info))
-        self.extend_field_names(fields, "files")
-        return fields
 
 
 class JobRunResponseSerializer(serializers.Serializer):

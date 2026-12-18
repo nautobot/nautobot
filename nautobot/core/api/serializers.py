@@ -38,6 +38,7 @@ from nautobot.core.models.managers import TagsManager
 from nautobot.core.models.querysets import LookupNotPermitted, restrict_queryset, restrict_related_lookups
 from nautobot.core.models.utils import construct_composite_key, construct_natural_slug
 from nautobot.core.settings_funcs import is_truthy
+from nautobot.core.utils.deprecation import method_deprecated
 from nautobot.core.utils.lookup import get_route_for_model
 from nautobot.core.utils.requests import normalize_querydict
 from nautobot.extras.api.customfields import CustomFieldDefaultValues, CustomFieldsDataField
@@ -56,19 +57,49 @@ logger = logging.getLogger(__name__)
 CSV_NATURAL_KEY_QUERY_CHUNK = 20
 
 
+def _get_meta_field_names(cls, attribute):
+    """
+    Return the field names that the `Meta` of `cls` and of each of its base classes declares in `attribute`.
+
+    Each class contributes only the names that its own `Meta` declares, and base classes contribute before their
+    subclasses. If more than one class declares the same name, the name is placed where the class nearest to `cls`
+    places it.
+    """
+    names = []
+    for klass in reversed(cls.__mro__):
+        meta = vars(klass).get("Meta")
+        for name in vars(meta).get(attribute, ()) if meta is not None else ():
+            if name in names:
+                names.remove(name)
+            names.append(name)
+    return tuple(names)
+
+
 class OptInFieldsMixin:
     """
     Serializer mixin that adjusts its fields based on the `include` and `exclude_m2m` query parameters in a request.
 
-    The serializer's `Meta.opt_in_fields` controls which fields are influenced by `include`.
+    The serializer's `Meta.opt_in_fields` lists the fields that are included only if the `include` query parameter
+    names them. A subclass's `Meta` lists only its own opt-in fields: those of its base classes, including mixins, are
+    added to them when the class is defined, and the result is stored in `resolved_opt_in_fields`.
     The serializer's `Meta.default_m2m_fields` extends the global `DEFAULT_M2M_FIELDS` set
     (which always includes `tags`, `content_types`, `object_types`) with additional ListSerializer /
     ManyRelatedField sources that should be visible when the request does not set `exclude_m2m`.
     """
 
+    # The opt-in fields of this class and its base classes. Set for each subclass when it is defined.
+    resolved_opt_in_fields = ()
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        cls.resolved_opt_in_fields = _get_meta_field_names(cls, "opt_in_fields")
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.__pruned_fields = None
+        # Opt-in fields that the deprecated `BaseModelSerializer.extend_field_names(..., opt_in_only=True)` adds for
+        # this instance only.
+        self._instance_opt_in_fields = []
 
     def _include_all_m2m_by_default(self):
         """Whether an unspecified `exclude_m2m` should expose every M2M field, not just the default subset.
@@ -97,7 +128,7 @@ class OptInFieldsMixin:
         """
         Dynamically adjust the dictionary of fields attributed to this serializer instance.
 
-        - Removes all serializer fields specified in `Meta.opt_in_fields` list that aren't specified in the
+        - Removes all serializer fields specified in `resolved_opt_in_fields` that aren't specified in the
           `include` query parameter. (applies to GET requests only)
         - Possibly also removes (or marks as write-only) some or all many-to-many serializer fields (in order to
           improve performance and reduce verbosity) -- see `_readable_m2m_sources`
@@ -108,7 +139,7 @@ class OptInFieldsMixin:
         """
         if self.__pruned_fields is None:
             fields = dict(super().fields)
-            serializer_opt_in_fields = getattr(self.Meta, "opt_in_fields", [])
+            serializer_opt_in_fields = [*self.resolved_opt_in_fields, *self._instance_opt_in_fields]
 
             if not hasattr(self, "_context"):
                 # We are being called before a request cycle
@@ -520,7 +551,19 @@ class BaseModelSerializer(OptInFieldsMixin, NaturalKeyRepresentationMixin, seria
       which of several possible serializers are in use for a given attribute.
     - supports `?depth` query parameter. It is passed in as `nested_depth` to the `build_nested_field()` function
       to enable the dynamic generation of nested serializers.
+    - adds the fields that `Meta.additional_fields` lists after the fields that `Meta.fields` selects, or moves them
+      there if `Meta.fields` already selects them. Use it for fields that `"__all__"` does not select, such as a
+      reverse relation. A subclass's `Meta` lists only its own additional fields: those of its base classes, including
+      mixins, are added before them when the class is defined, and the result is stored in
+      `resolved_additional_fields`.
     """
+
+    # The additional fields of this class and its base classes. Set for each subclass when it is defined.
+    resolved_additional_fields = ()
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        cls.resolved_additional_fields = _get_meta_field_names(cls, "additional_fields")
 
     serializer_field_mapping = {
         **serializers.ModelSerializer.serializer_field_mapping,
@@ -656,19 +699,30 @@ class BaseModelSerializer(OptInFieldsMixin, NaturalKeyRepresentationMixin, seria
         except (AttributeError, NotImplementedError):
             return "unknown"
 
-    def extend_field_names(self, fields, field_name, at_start=False, opt_in_only=False):
-        """Prepend or append the given field_name to `fields` and optionally self.Meta.opt_in_fields as well."""
+    @staticmethod
+    def _move_field_name(fields, field_name, at_start=False):
+        """Move `field_name` to the start or the end of the list `fields`, adding it if `fields` does not contain it."""
         if field_name in fields:
             fields.remove(field_name)
         if at_start:
             fields.insert(0, field_name)
         else:
             fields.append(field_name)
-        if opt_in_only:
-            if not getattr(self.Meta, "opt_in_fields", None):
-                self.Meta.opt_in_fields = [field_name]
-            elif field_name not in self.Meta.opt_in_fields:
-                self.Meta.opt_in_fields.append(field_name)
+        return fields
+
+    @method_deprecated(
+        "List the field in the serializer's `Meta.additional_fields` instead, "
+        "and also in its `Meta.opt_in_fields` if it is opt-in."
+    )
+    def extend_field_names(self, fields, field_name, at_start=False, opt_in_only=False):
+        """
+        Prepend or append the given field_name to `fields`, and optionally make it an opt-in field of this serializer.
+
+        Deprecated: list the field in `Meta.additional_fields`, and in `Meta.opt_in_fields` if it is opt-in.
+        """
+        self._move_field_name(fields, field_name, at_start=at_start)
+        if opt_in_only and field_name not in self._instance_opt_in_fields:
+            self._instance_opt_in_fields.append(field_name)
         return fields
 
     def get_field_names(self, declared_fields, info):
@@ -685,16 +739,16 @@ class BaseModelSerializer(OptInFieldsMixin, NaturalKeyRepresentationMixin, seria
         fields = list(super().get_field_names(declared_fields, info))  # Meta.fields could be defined as a tuple
 
         # Add initial fields in "reverse" order since they're each inserted at the start of the list.
-        self.extend_field_names(fields, "display", at_start=True)
-        self.extend_field_names(fields, "object_type", at_start=True)
+        self._move_field_name(fields, "display", at_start=True)
+        self._move_field_name(fields, "object_type", at_start=True)
         # Since we use HyperlinkedModelSerializer as our base class, "url" is auto-included by "__all__" but "id" isn't.
-        self.extend_field_names(fields, "id", at_start=True)
+        self._move_field_name(fields, "id", at_start=True)
 
         # Move these fields to the end
         fields_to_include = ["created", "last_updated"]
         for field in fields_to_include:
             if hasattr(self.Meta.model, field):
-                self.extend_field_names(fields, field)
+                self._move_field_name(fields, field)
 
         def filter_field(field):
             # Eliminate all field names that start with "_" as those fields are not user-facing
@@ -720,6 +774,9 @@ class BaseModelSerializer(OptInFieldsMixin, NaturalKeyRepresentationMixin, seria
             return True
 
         fields = [field for field in fields if filter_field(field)]
+        # The additional fields are added after the others are filtered, so the filter does not remove them.
+        for field in self.resolved_additional_fields:
+            self._move_field_name(fields, field)
         return fields
 
     def build_field(self, field_name, info, model_class, nested_depth):
@@ -1053,22 +1110,20 @@ class CustomFieldModelSerializerMixin(ValidatedModelSerializer):
         default=CreateOnlyDefault(CustomFieldDefaultValues()),
     )
 
+    class Meta:
+        additional_fields = ["custom_fields", "computed_fields"]
+        opt_in_fields = ["computed_fields"]
+
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_computed_fields(self, obj):
         return obj.get_computed_fields()
 
     def get_field_names(self, declared_fields, info):
-        """Ensure that "custom_fields" and "computed_fields" are included appropriately."""
+        """Remove "computed_fields" from nested serializers."""
         fields = list(super().get_field_names(declared_fields, info))
-        # Ensure that custom_fields field appears at the end, not the start, of the fields
-        self.extend_field_names(fields, "custom_fields")
-        if not self.is_nested:
-            # Only include computed_fields as opt-in.
-            self.extend_field_names(fields, "computed_fields", opt_in_only=True)
-        else:
-            # As computed fields are expensive, do not include them in nested serializers even if opted-in at the root
-            if "computed_fields" in fields:
-                fields.remove("computed_fields")
+        # As computed fields are expensive, do not include them in nested serializers even if opted-in at the root
+        if self.is_nested and "computed_fields" in fields:
+            fields.remove("computed_fields")
         return fields
 
 
@@ -1077,6 +1132,10 @@ class RelationshipModelSerializerMixin(ValidatedModelSerializer):
 
     # TODO # 3024 need to change this as well to show just pks in depth=0
     relationships = RelationshipsDataField(required=False, source="*")
+
+    class Meta:
+        additional_fields = ["relationships"]
+        opt_in_fields = ["relationships"]
 
     def create(self, validated_data):
         relationships_data = validated_data.pop("relationships", {})
@@ -1189,15 +1248,11 @@ class RelationshipModelSerializerMixin(ValidatedModelSerializer):
                     remove_assoc.delete()
 
     def get_field_names(self, declared_fields, info):
-        """Ensure that "relationships" is included as an opt-in field on root serializers."""
+        """Remove "relationships" from nested serializers."""
         fields = list(super().get_field_names(declared_fields, info))
-        if not self.is_nested:
-            # Only include relationships as opt-in.
-            self.extend_field_names(fields, "relationships", opt_in_only=True)
-        else:
-            # As relationships are expensive, do not include them on nested serializers even if opted in.
-            if "relationships" in fields:
-                fields.remove("relationships")
+        # As relationships are expensive, do not include them on nested serializers even if opted in.
+        if self.is_nested and "relationships" in fields:
+            fields.remove("relationships")
         return fields
 
 
@@ -1206,13 +1261,17 @@ class NotesSerializerMixin(BaseModelSerializer):
 
     notes_url = serializers.SerializerMethodField()
 
-    def get_field_names(self, declared_fields, info):
-        """Ensure that fields includes "notes_url" field if applicable."""
-        fields = list(super().get_field_names(declared_fields, info))
-        if hasattr(self.Meta.model, "notes"):
-            # Make sure the field is at the end of fields, instead of the beginning
-            self.extend_field_names(fields, "notes_url")
-        return fields
+    class Meta:
+        additional_fields = ["notes_url"]
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        # "notes_url" is moved to the end only if the model has notes. Otherwise it stays where `Meta.fields` puts it.
+        model = getattr(getattr(cls, "Meta", None), "model", None)
+        if model is not None and not hasattr(model, "notes"):
+            cls.resolved_additional_fields = tuple(
+                name for name in cls.resolved_additional_fields if name != "notes_url"
+            )
 
     @extend_schema_field(serializers.URLField())
     def get_notes_url(self, instance):

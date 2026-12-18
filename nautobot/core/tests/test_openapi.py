@@ -1,3 +1,6 @@
+from unittest import mock
+
+from django.test import RequestFactory
 from drf_spectacular.renderers import OpenApiYamlRenderer
 from drf_spectacular.settings import spectacular_settings
 from drf_spectacular.utils import extend_schema_field
@@ -5,6 +8,7 @@ from openapi_spec_validator import validate
 from rest_framework import serializers as drf_serializers
 import yaml
 
+from nautobot.core.api.serializers import BaseModelSerializer
 from nautobot.core.testing import TestCase
 
 
@@ -20,14 +24,16 @@ def _fields_with_instance_annotations(serializer_class):
 class OpenAPITest(TestCase):
     @classmethod
     def setUpTestData(cls):
+        cls.schema = cls.generate_schema()
+
+    @staticmethod
+    def generate_schema():
+        """Generate the schema, and return it as it is after rendering it in YAML and loading it again."""
         generator_class = spectacular_settings.DEFAULT_GENERATOR_CLASS
         generator = generator_class()  # TODO: in future we may want to specify an `api_version=...` here
         schema = generator.get_schema(request=None, public=True)
         # We probably could stop here but let's round-trip it through the YAML renderer just for the heck of it
-        renderer = OpenApiYamlRenderer()
-        cls.binary_output = renderer.render(schema, renderer_context={})
-        cls.yaml_output = cls.binary_output.decode("utf-8")
-        cls.schema = yaml.safe_load(cls.yaml_output)
+        return yaml.safe_load(OpenApiYamlRenderer().render(schema, renderer_context={}))
 
     def test_filter_boolean_type(self):
         """
@@ -128,3 +134,33 @@ class OpenAPITest(TestCase):
             "override would be silently lost. Apply @extend_schema_field to a Field subclass instead "
             "(see CableTerminationsPayloadField in nautobot/dcim/api/serializers.py).",
         )
+
+    def test_schema_does_not_depend_on_the_depth_of_concurrent_requests(self):
+        """
+        Generating the schema must not use the `?depth` of a REST API request that another thread serves meanwhile.
+
+        Generating the schema takes seconds, and a process that serves requests in several threads can serve
+        requests with `?depth=2` in that time. Each serializer that one of them creates must not change the depth
+        of a serializer that schema generation has created but has not yet built the fields of.
+        """
+        get_fields = BaseModelSerializer.get_fields
+
+        def get_fields_after_a_concurrent_request(serializer):
+            # Just before this serializer builds its fields, another thread creates a serializer of the same class.
+            type(serializer)(context={"request": RequestFactory().get("/?depth=2"), "depth": 2})
+            return get_fields(serializer)
+
+        with mock.patch.object(BaseModelSerializer, "get_fields", get_fields_after_a_concurrent_request):
+            schema = self.generate_schema()
+
+        components = self.schema["components"]["schemas"]
+        new_components = schema["components"]["schemas"]
+        self.assertEqual(
+            sorted(
+                name
+                for name in components.keys() | new_components.keys()
+                if components.get(name) != new_components.get(name)
+            ),
+            [],
+        )
+        self.assertEqual(schema, self.schema)
