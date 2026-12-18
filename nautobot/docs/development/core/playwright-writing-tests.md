@@ -23,7 +23,7 @@ A page object extends one of the base classes in `nautobot.playwright`:
 |---|---|---|
 | `ListPage` (`nautobot.playwright.list_page`) | a list view: rows, columns, the filter drawer, table configuration, bulk selection and bulk edit | `LIST_PATH` |
 | `DetailPage` (`nautobot.playwright.detail_page`) | an object detail view: the heading, the Edit button, tabs and panels | `DETAIL_PATH`, `VERBOSE_NAME` |
-| `ObjectFormPage` (`nautobot.playwright.object_form_page`) | an add or edit form: text fields, related-object pickers, submit and field errors | `ADD_PATH` |
+| `ObjectFormPage` (`nautobot.playwright.object_form_page`) | an add or edit form: text fields, related-object pickers, submit and field errors | `ADD_PATH`, and `EDIT_PATH` to open the edit form by URL with `navigate_to_edit(pk)` |
 | `BasePage` (`nautobot.playwright.base_page`) | any other page | nothing |
 
 A create form's "Add a new" and "Search" buttons next to a related-object field open one shared modal. `ObjectFormPage.embedded_modal()` returns it as an `EmbeddedModal` (`nautobot.playwright.embedded_modal`), which has methods to fill in fields, pick options in Select2 fields, create an object, and search for objects inside the modal.
