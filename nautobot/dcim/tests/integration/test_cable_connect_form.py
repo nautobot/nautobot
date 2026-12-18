@@ -1,4 +1,4 @@
-"""Cable create form, reached from an interface's Connect action."""
+"""Tests for the cable create form that opens from an interface's Connect action."""
 
 import pytest
 
