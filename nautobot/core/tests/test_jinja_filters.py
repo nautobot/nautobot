@@ -6,9 +6,10 @@ from django.db import connections
 from django.db.models import Case, Count, IntegerField, Max, Min, Q, Subquery, Sum, Value, When
 from django.db.models.expressions import RawSQL
 from django.db.models.functions import Coalesce
+from django.template import engines
 from django.test import override_settings, TestCase
 from django.utils.timezone import now
-from jinja2.exceptions import SecurityError, TemplateAssertionError
+from jinja2.exceptions import SecurityError, TemplateAssertionError, TemplateSyntaxError
 from netutils.utils import jinja2_convenience_function
 import regex
 
@@ -20,6 +21,7 @@ from nautobot.core.templating import (
 )
 from nautobot.core.testing.utils import temporarily_sensitive_fields
 from nautobot.core.utils import data
+from nautobot.core.utils.regex import RegexTimeoutError
 from nautobot.dcim import models as dcim_models
 from nautobot.extras import models as extras_models
 from nautobot.extras.choices import ApprovalWorkflowStateChoices, DynamicGroupTypeChoices, JobExecutionType
@@ -94,6 +96,66 @@ class NautobotJinjaFilterTest(TestCase):
         """Regression test for GHSA-6jmc-h6f2-46j4: the Jinja filter must not read app PLUGINS_CONFIG values."""
         with self.assertRaises(ValueError):
             data.render_jinja2("{{ 'SAMPLE_VARIABLE' | settings_or_config('example_app') }}", {})
+
+    def test_cache_debug_and_csrf_token_tags_are_unavailable(self):
+        for template_code in (
+            '{% cache 300 "fragment" %}value{% endcache %}',
+            "{% debug %}",
+            "{% csrf_token %}",
+        ):
+            with self.subTest(template_code=template_code):
+                with self.assertRaises(TemplateSyntaxError):
+                    data.render_jinja2(template_code, {})
+
+    def test_remaining_django_jinja_extensions_are_available(self):
+        for template_code, expected in (
+            ('{{ url("home") }}', "/"),
+            ("{% for i in [1, 2, 3] %}{% if i == 2 %}{% break %}{% endif %}{{ i }}{% endfor %}", "1"),
+            ("{% set items = [] %}{% do items.append(1) %}{{ items }}", "[1]"),
+            ('{{ _("Device") }}', "Device"),
+            ('{{ "hello world" | truncatewords(1) }}', "hello …"),
+        ):
+            with self.subTest(template_code=template_code):
+                self.assertEqual(data.render_jinja2(template_code, {}), expected)
+
+    def test_regex_filters_return_the_same_results_as_netutils(self):
+        netutils_filters = jinja2_convenience_function()
+        environment = engines["jinja"].env
+        for name, args in (
+            ("regex_findall", (r"\w+-\w+", "NYC-RT01 SFO-SW02 x")),
+            ("regex_findall", (r"(\w+)-(\w+)", "NYC-RT01 SFO-SW02")),
+            ("regex_match", (r"^(\w+)-(\w+)", "NYC-RT01")),
+            ("regex_match", (r"\w+", "NYC-RT01")),
+            ("regex_match", (r"RT", "NYC-RT01")),
+            ("regex_search", (r"RT\d+", "NYC-RT01")),
+            ("regex_search", (r"(?P<site>\w+)-", "NYC-RT01")),
+            ("regex_search", (r"zz", "NYC-RT01")),
+            ("regex_split", (r"[-,]", "NYC-RT01,SFO-SW01")),
+            ("regex_split", (r"[-,]", "NYC-RT01,SFO-SW01", 1)),
+            ("regex_sub", (r"\s", ",", "a b c")),
+            ("regex_sub", (r"\s", ",", "a b c", 1)),
+            ("regex_sub", (r"(\w)-(\w)", r"\2-\1", "a-b c-d")),
+        ):
+            with self.subTest(name=name, args=args):
+                expected = netutils_filters[name](*args)
+                actual = environment.filters[name](*args)
+                self.assertEqual(actual, expected)
+                self.assertIs(type(actual), type(expected))
+
+    @override_settings(REGEX_TIMEOUT=0.1)
+    def test_regex_filters_are_bounded_by_regex_timeout(self):
+        # Wide alternation, which the `regex` module does not optimize away; the trailing "X" prevents a match.
+        pattern, subject = "(a|a|a|a|a)+$", "a" * 20 + "X"
+        for template_code in (
+            "{{ pattern | regex_findall(subject) }}",
+            "{{ pattern | regex_match(subject) }}",
+            "{{ pattern | regex_search(subject) }}",
+            "{{ pattern | regex_split(subject) }}",
+            '{{ pattern | regex_sub("", subject) }}',
+        ):
+            with self.subTest(template_code=template_code):
+                with self.assertRaises(RegexTimeoutError):
+                    data.render_jinja2(template_code, {"pattern": pattern, "subject": subject})
 
     def test_sandboxed_render(self):
         """Assert that Jinja template rendering is sandboxed."""

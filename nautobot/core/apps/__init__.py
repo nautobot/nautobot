@@ -323,9 +323,11 @@ class CoreConfig(NautobotConfig):
         from django_jinja import library
         from netutils.utils import jinja2_convenience_function
 
+        from nautobot.core.templating import BOUNDED_REGEX_FILTERS
+
         for name, func in jinja2_convenience_function().items():
             # Register in django_jinja
-            library.filter(name=name, fn=func)
+            library.filter(name=name, fn=BOUNDED_REGEX_FILTERS.get(name, func))
 
         from graphene.types.scalars import BigInt
         from graphene_django.converter import convert_django_field
