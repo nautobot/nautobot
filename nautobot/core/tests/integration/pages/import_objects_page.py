@@ -11,7 +11,8 @@ class ImportObjectsPage(BasePage):
     # The link is in the modal, below the content type field.
     # Its query string includes the content type from the modal's form.
     _FULL_FORM_LINK = "#import-full-form-link"
-    # The script hides the table when no content type is selected, but leaves the old rows in the tbody.
+    # The script in `system_jobs/import_objects.html` hides the table when no content type is selected,
+    # but leaves the old rows in the tbody.
     _FIELDS_TABLE = "#csv-fields-table"
     _FIELD_ROWS = "#csv-fields-tbody > tr"
     _FIELD_NAME_CELL = "td:first-child code"
@@ -37,7 +38,7 @@ class ImportObjectsPage(BasePage):
     # -------------------------------------------------------------------------
 
     def _field_row(self, name):
-        """Locator for the field table row of the importable field named exactly *name*."""
+        """Return the locator of the field table row for the importable field named exactly *name*."""
         name_cell = self.page.locator(self._FIELD_NAME_CELL).get_by_text(name, exact=True)
         return self.page.locator(self._FIELD_ROWS).filter(has=name_cell)
 
