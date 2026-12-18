@@ -1,0 +1,1 @@
+Moved `fill_input` from `ObjectFormPage` to `nautobot.playwright.base_page.BasePage`, so every page object has it, including `ObjectFormPage`.
