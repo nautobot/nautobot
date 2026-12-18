@@ -22,7 +22,7 @@ on: # yamllint disable-line rule:truthy rule:comments
         required: false
         default: ""
       previous_tag:
-        description: "The previous version tag that GitHub's generated release notes start from (defaults to the latest tag on this branch)"
+        description: "The previous version tag that GitHub's generated release notes start from (defaults to the latest tag on this branch). Usually must be specified when preparing a major or minor release."
         required: false
         default: ""
       manual_version:
@@ -143,8 +143,9 @@ jobs:
         env:
           GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
         run: |
-          # 1. Get Towncrier Draft
-          TOWNCRIER_NOTES=$(poetry run towncrier build --version "${{ env.NEW_VERSION }}" --date "${{ env.RELEASE_DATE }}" --draft)
+          # 1. Get release-note body: the release overview for a final major/minor release, otherwise the towncrier draft
+          poetry run towncrier build --version "${{ env.NEW_VERSION }}" --date "${{ env.RELEASE_DATE }}" --draft > ../towncrier_draft.md
+          RELEASE_BODY=$(poetry run python scripts/github_release_notes.py --version "${{ env.NEW_VERSION }}" --towncrier-draft ../towncrier_draft.md)
 
           # 2. Call GitHub API to generate raw notes
           RAW_GH_NOTES=$(gh api /repos/${{ github.repository }}/releases/generate-notes \
@@ -170,7 +171,7 @@ jobs:
           fi
 
           # 6. Combine everything
-          FINAL_NOTES="$TOWNCRIER_NOTES"$'\n\n'"$CONTRIBUTORS_SECTION"$'\n\n'"$GH_FOOTER"
+          FINAL_NOTES="$RELEASE_BODY"$'\n\n'"$CONTRIBUTORS_SECTION"$'\n\n'"$GH_FOOTER"
 
           # 7. Save to a temporary file to avoid shell argument length limits
           echo "$FINAL_NOTES" > ../consolidated_notes.md
