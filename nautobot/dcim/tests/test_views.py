@@ -2754,6 +2754,37 @@ class DeviceTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         self.assertHttpStatus(self.client.post(**request), 302)
         self.assertInstanceEqual(self._get_queryset().order_by("last_updated").last(), form_data)
 
+    def test_device_primary_ip_choices_exclude_ips_without_view_permission(self):
+        """The edit form only offers interface and NAT IPs the user may view."""
+        device = Device.objects.filter(interfaces__isnull=False).first()
+        interface = device.interfaces.first()
+        namespace = Namespace.objects.create(name="Primary IP Permissions Namespace")
+        Prefix.objects.create(prefix="192.0.2.0/24", namespace=namespace, status=self.prefix_status)
+        Prefix.objects.create(prefix="2001:db8::/64", namespace=namespace, status=self.prefix_status)
+        visible_ip4, hidden_ip4, visible_ip6, hidden_ip6 = (
+            IPAddress.objects.create(address=address, namespace=namespace, status=self.ipaddr_status)
+            for address in ("192.0.2.1/24", "192.0.2.2/24", "2001:db8::1/64", "2001:db8::2/64")
+        )
+        interface.add_ip_addresses([visible_ip4, hidden_ip4, visible_ip6, hidden_ip6])
+        visible_nat = IPAddress.objects.create(
+            address="192.0.2.3/24", namespace=namespace, status=self.ipaddr_status, nat_inside=hidden_ip4
+        )
+        hidden_nat = IPAddress.objects.create(
+            address="192.0.2.4/24", namespace=namespace, status=self.ipaddr_status, nat_inside=visible_ip4
+        )
+        self.add_permissions("dcim.change_device")
+        self.add_permissions(
+            "ipam.view_ipaddress",
+            constraints={"pk__in": [str(ip.pk) for ip in (visible_ip4, visible_ip6, visible_nat)]},
+        )
+
+        response = self.client.get(self._get_url("edit", device))
+        for ip in (visible_ip4, visible_ip6, visible_nat):
+            self.assertContains(response, f'value="{ip.pk}"')
+        for ip in (hidden_ip4, hidden_ip6, hidden_nat):
+            self.assertNotContains(response, str(ip.pk))
+            self.assertNotContains(response, str(ip.address))
+
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_local_config_context_schema_validation_pass(self):
         """
