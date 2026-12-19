@@ -26,7 +26,7 @@ from nautobot.core.constants import NAUTOBOT_EDITION_URLS
 from nautobot.core.events import publish_event
 from nautobot.core.forms import ConfirmationForm
 from nautobot.core.ui.titles import Titles
-from nautobot.core.utils.config import get_nautobot_edition
+from nautobot.core.utils.config import get_nautobot_edition, get_settings_or_config
 from nautobot.core.views.generic import GenericView
 from nautobot.core.views.utils import get_add_another_url
 from nautobot.users.utils import serialize_user_without_config_and_views
@@ -546,7 +546,10 @@ class AdvancedProfileSettingsEditView(GenericView):
     view_titles = Titles(titles={"*": "Advanced Settings"})
 
     def get(self, request):
-        silk_record_requests = request.session.get("silk_record_requests", False)
+        # Request profiling is not active, even if enabled on the session, while it is globally disabled
+        silk_record_requests = request.session.get("silk_record_requests", False) and bool(
+            get_settings_or_config("ALLOW_REQUEST_PROFILING")
+        )
         form = AdvancedProfileSettingsForm(initial={"request_profiling": silk_record_requests})
 
         return render(
