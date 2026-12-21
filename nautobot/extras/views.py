@@ -3228,7 +3228,8 @@ class JobUIViewSet(NautobotUIViewSet):
                 "omitted_fields": omitted_field_names,
             }
             if not registry["job_modal_buttons"].get(job_modal_button_registry_id):
-                # No registry entry to resolve the label from, so it has to survive the re-render here.
+                # The button is not in the registry, so the next request cannot look up the label there.
+                # Store the label in hx-vals so that the re-rendered form sends it again.
                 hx_vals_dict["run_button_label"] = run_button_label
             # When scheduling is disabled, force immediate execution by injecting _schedule_type into hx-vals.
             # When scheduling is enabled, omit it so that the form's <select> value is submitted unchanged
