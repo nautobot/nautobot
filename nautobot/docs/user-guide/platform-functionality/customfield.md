@@ -17,7 +17,7 @@ Nautobot supports these custom field types:
 * Boolean: True or false
 * Date: A date in ISO 8601 format (YYYY-MM-DD)
 * Date/time: A date and time in ISO 8601 format (YYYY-MM-DDThh:mm:ssZ)
-* URL: This will be presented as a link in the web UI
+* URL: This will be presented as a link in the web UI. The value must be a relative URL or use a scheme from the [`ALLOWED_URL_SCHEMES`](../administration/configuration/settings.md#allowed_url_schemes) setting.
 * JSON: Arbitrary JSON data
 * Markdown: Free-form text that will be rendered from Markdown in the web UI.
 * Selection: A selection of one of several pre-defined custom choices

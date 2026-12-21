@@ -10,7 +10,7 @@ permission, saved-view and export-template behavior is in `test_jobs.ExportObjec
 
 import codecs
 import csv
-from io import StringIO
+from io import BytesIO, StringIO
 import json
 from pathlib import Path
 import re
@@ -52,6 +52,7 @@ from nautobot.core.api.parsers import (
     ImportDocumentParserMixin,
     NautobotCSVParser,
     NautobotJSONImportParser,
+    NautobotYAMLImportParser,
     validate_import_version,
 )
 from nautobot.core.api.renderers import NautobotCSVRenderer
@@ -96,7 +97,9 @@ from nautobot.extras.api.serializers import ObjectChangeSerializer, StatusSerial
 from nautobot.extras.choices import CustomFieldTypeChoices, JobResultStatusChoices, LogLevelChoices
 from nautobot.extras.models import (
     ApprovalWorkflowDefinition,
+    ApprovalWorkflowStage,
     ApprovalWorkflowStageDefinition,
+    ApprovalWorkflowStageResponse,
     Contact,
     ContactAssociation,
     CustomField,
@@ -371,6 +374,37 @@ class BuildDocumentRecordsTests(SimpleTestCase):
                 [{"device_type__model": CSV_NO_OBJECT, "device_type__manufacturer__name": CSV_NO_OBJECT}]
             ),
             [{"device_type": None}],
+        )
+
+    # `ApprovalWorkflowStage` is the only core model whose natural key has only nested lookups and that another
+    # core model has a foreign key to.
+    def stage_record(self, values=None):
+        """Return a record with every lookup of the stage's natural key, set to `NoObject` unless `values` sets it."""
+        return {
+            f"approval_workflow_stage__{lookup}": (values or {}).get(lookup, CSV_NO_OBJECT)
+            for lookup in ApprovalWorkflowStage.csv_natural_key_field_lookups()
+        }
+
+    def test_core_prune__relation_with_only_nested_lookups_null(self):
+        """An empty relation with no lookup of its own becomes `None`, so the document imports."""
+        self.assertEqual(
+            build_document_records([self.stage_record()], model=ApprovalWorkflowStageResponse),
+            [{"approval_workflow_stage": None}],
+        )
+
+    def test_core_prune__relation_with_only_nested_lookups_present(self):
+        """A relation that exists stays a dict, and only the empty relations inside it become `None`."""
+        record = self.stage_record({"approval_workflow_stage_definition__name": "Review"})
+        stage = build_document_records([record], model=ApprovalWorkflowStageResponse)[0]["approval_workflow_stage"]
+        self.assertEqual(stage["approval_workflow_stage_definition"]["name"], "Review")
+        self.assertIsNone(stage["approval_workflow"])
+
+    def test_core_prune__relation_with_partial_natural_key_kept(self):
+        """A relation stays a dict when the record has only part of its natural key, such as one nested field."""
+        record = {"approval_workflow_stage__approval_workflow_stage_definition__name": CSV_NO_OBJECT}
+        self.assertEqual(
+            build_document_records([record], model=ApprovalWorkflowStageResponse),
+            [{"approval_workflow_stage": {"approval_workflow_stage_definition": None}}],
         )
 
     # -- custom fields have two spellings, chosen by the selection ---------------
@@ -3023,6 +3057,36 @@ class ImportDocumentTests(SimpleTestCase):
         with self.assertRaises(ParseError):
             ImportDocumentParserMixin.unwrap_document({"records": {"not": "a list"}})
 
+    def test_core_document__syntax_error(self):
+        """A document with a syntax error raises a ParseError saying what the error is and where."""
+        for parser_class, content, message in (
+            (
+                NautobotJSONImportParser,
+                b'{"records": [{"name": ',
+                "Unable to parse the data as JSON: Expecting value at line 1, column 23",
+            ),
+            (
+                NautobotYAMLImportParser,
+                b"records: [{name: x\n",
+                "Unable to parse the data as YAML: expected ',' or '}', but got '<stream end>' at line 2, column 1",
+            ),
+        ):
+            with self.subTest(parser=parser_class.__name__):
+                with self.assertRaises(ParseError) as cm:
+                    parser_class().parse(BytesIO(content), parser_context={"serializer_class": StatusSerializer})
+                self.assertEqual(str(cm.exception), message)
+                self.assertIsNotNone(cm.exception.__cause__)
+
+    def test_core_document__malformed_data(self):
+        """A document that fails to load for a reason other than a syntax error raises a generic ParseError, rather
+        than repeating the message of the underlying exception."""
+        for parser_class in (NautobotJSONImportParser, NautobotYAMLImportParser):
+            with self.subTest(parser=parser_class.__name__):
+                with self.assertRaises(ParseError) as cm:
+                    parser_class().parse(BytesIO(b"\xff\xfe\n"), parser_context={"serializer_class": StatusSerializer})
+                self.assertEqual(str(cm.exception), "Unable to parse the data!")
+                self.assertIsInstance(cm.exception.__cause__, UnicodeDecodeError)
+
 
 class DetectImportFormatTests(SimpleTestCase):
     """`detect_import_format` sniffs by filename first, then content, else CSV."""
@@ -3316,6 +3380,25 @@ class CoreUpsertTests(ImportExportJobTestCase):
 # ===========================================================================
 # Match key (source, uniqueness, failures)
 # ===========================================================================
+class ImportRowSaveErrorTests(ImportExportJobTestCase):
+    def test_row_rejected_while_saving_is_reported_and_later_rows_still_import(self):
+        self.add_permissions("extras.add_savedview", "extras.view_savedview")
+        self.add_permissions("extras.change_savedview", constraints={"name__startswith": "Team"})
+        csv_data = "\n".join(
+            ["name,view,is_global_default", "Mine,dcim:location_list,true", "Team view,dcim:location_list,false"]
+        )
+        job_result = self.run_import(
+            csv_data,
+            model=SavedView,
+            username=self.user.username,
+            roll_back_if_error=False,
+            expected_status=JobResultStatusChoices.STATUS_FAILURE,
+        )
+        self.assertJobLogEntry(job_result, "Row 1: `is_global_default`", level=LogLevelChoices.LOG_ERROR)
+        self.assertFalse(SavedView.objects.filter(name="Mine").exists())
+        self.assertTrue(SavedView.objects.filter(name="Team view").exists())
+
+
 class MatchKeyTests(ImportExportJobTestCase):
     def test_match__param(self):
         """An explicit match_fields parameter updates matching records in place."""

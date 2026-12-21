@@ -13,6 +13,7 @@ from django.core.validators import MinValueValidator
 from django.db.models.fields import TextField
 from django.forms import inlineformset_factory, ModelMultipleChoiceField, MultipleHiddenInput
 from django.urls.base import reverse, reverse_lazy
+from django.utils.html import format_html
 from django.utils.timezone import get_current_timezone_name
 
 from nautobot.core.constants import CHARFIELD_MAX_LENGTH
@@ -42,7 +43,7 @@ from nautobot.core.forms import (
 )
 from nautobot.core.forms.constants import BOOLEAN_WITH_BLANK_CHOICES
 from nautobot.core.forms.fields import MultiValueCharField
-from nautobot.core.forms.forms import ConfirmationForm
+from nautobot.core.forms.forms import ConfirmationForm, EmbeddedActionsFormMixin
 from nautobot.core.forms.widgets import ClearableFileInput
 from nautobot.dcim.models import Device, DeviceFamily, DeviceRedundancyGroup, DeviceType, Location, Platform
 from nautobot.extras.choices import (
@@ -1455,7 +1456,7 @@ class ImageAttachmentForm(BootstrapMixin, forms.ModelForm):
 #
 
 
-class JobForm(BootstrapMixin, forms.Form):
+class JobForm(BootstrapMixin, EmbeddedActionsFormMixin, forms.Form):
     """
     This form is used to render the user input fields for a Job class. Its fields are dynamically
     controlled by the job definition. See `nautobot.extras.jobs.BaseJob.as_form`
@@ -2240,7 +2241,7 @@ class ObjectMetadataForm(BootstrapMixin, forms.ModelForm):
         if new_field is None:
             return
         new_field.label = "Value"
-        new_field.help_text = f"Value for metadata type '{mt}' ({mt.get_data_type_display()})."
+        new_field.help_text = format_html("Value for metadata type '{}' ({}).", mt, mt.get_data_type_display())
         self.fields["value"] = new_field
 
     def clean(self):
