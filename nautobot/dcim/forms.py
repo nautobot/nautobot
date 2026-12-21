@@ -4,7 +4,7 @@ import re
 from django import forms
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
-from django.db.models import Q
+from django.db.models import Prefetch, Q
 from django.utils.html import format_html
 from timezone_field import TimeZoneFormField
 
@@ -75,7 +75,7 @@ from nautobot.extras.models import (
     Team,
 )
 from nautobot.ipam.constants import BGP_ASN_MAX, BGP_ASN_MIN
-from nautobot.ipam.models import IPAddress, IPAddressToInterface, VLAN, VLANLocationAssignment, VRF
+from nautobot.ipam.models import IPAddress, VLAN, VLANLocationAssignment, VRF
 from nautobot.tenancy.forms import TenancyFilterForm, TenancyForm
 from nautobot.tenancy.models import Tenant, TenantGroup
 from nautobot.virtualization.models import Cluster, ClusterGroup, VirtualMachine
@@ -2118,6 +2118,12 @@ class PlatformFilterForm(NautobotFilterForm):
 
 
 class DeviceForm(LocatableModelFormMixin, NautobotModelForm, TenancyForm, LocalContextModelForm):
+    class PrimaryIPChoiceField(forms.ModelChoiceField):
+        def label_from_instance(self, obj):
+            if obj.relevant_interfaces:
+                return f"{obj.address} ({obj.relevant_interfaces[0]})"
+            return f"{obj.address} (NAT)"
+
     rack_group = DynamicModelChoiceField(
         queryset=RackGroup.objects.all(),
         required=False,
@@ -2160,6 +2166,18 @@ class DeviceForm(LocatableModelFormMixin, NautobotModelForm, TenancyForm, LocalC
         queryset=Platform.objects.all(),
         required=False,
         query_params={"manufacturer": ["$manufacturer", "null"]},
+    )
+    primary_ip4 = PrimaryIPChoiceField(
+        queryset=None,  # overridden in __init__, below
+        label="Primary IPv4",
+        widget=StaticSelect2(),
+        required=False,
+    )
+    primary_ip6 = PrimaryIPChoiceField(
+        queryset=None,  # overridden in __init__, below
+        label="Primary IPv6",
+        widget=StaticSelect2(),
+        required=False,
     )
     secrets_group = DynamicModelChoiceField(queryset=SecretsGroup.objects.all(), required=False)
     cluster_group = DynamicModelChoiceField(
@@ -2232,50 +2250,25 @@ class DeviceForm(LocatableModelFormMixin, NautobotModelForm, TenancyForm, LocalC
         }
         widgets = {
             "face": StaticSelect2(),
-            "primary_ip4": StaticSelect2(),
-            "primary_ip6": StaticSelect2(),
         }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
         if self.instance.present_in_database:
-            # Compile list of choices for primary IPv4 and IPv6 addresses
+            # Gather queryset of all interfaces belonging to this device or its installed modules
+            all_interfaces = self.instance.all_interfaces
+
+            # Compile queryset of choices for primary IPv4 and IPv6 addresses
             for ip_version in [4, 6]:
-                ip_choices = [(None, "---------")]
+                ip_queryset = (
+                    IPAddress.objects.filter(ip_version=ip_version)
+                    .filter(Q(interfaces__in=all_interfaces) | Q(nat_inside__interfaces__in=all_interfaces))
+                    .distinct()
+                    .prefetch_related(Prefetch("interfaces", queryset=all_interfaces, to_attr="relevant_interfaces"))
+                )
 
-                # Gather PKs of all interfaces belonging to this Device or a peer VirtualChassis member
-                interface_ids = self.instance.all_interfaces.values_list("pk", flat=True)
-
-                # Collect interface IPs
-                interface_ip_assignments = IPAddressToInterface.objects.filter(
-                    interface__in=interface_ids
-                ).select_related("ip_address")
-                if interface_ip_assignments.exists():
-                    ip_list = [
-                        (
-                            assignment.ip_address.id,
-                            f"{assignment.ip_address.address} ({assignment.interface})",
-                        )
-                        for assignment in interface_ip_assignments
-                        if assignment.ip_address.ip_version == ip_version
-                    ]
-                    ip_choices.append(("Interface IPs", ip_list))
-
-                    # Collect NAT IPs
-                    nat_ips = []
-                    for ip_assignment in interface_ip_assignments:
-                        if not ip_assignment.ip_address.nat_outside_list.exists():
-                            continue
-                        nat_ips.extend(
-                            [
-                                (ip.id, f"{ip.address} (NAT)")
-                                for ip in ip_assignment.ip_address.nat_outside_list.all()
-                                if ip.ip_version == ip_version
-                            ]
-                        )
-                    ip_choices.append(("NAT IPs", nat_ips))
-                self.fields[f"primary_ip{ip_version}"].choices = ip_choices
+                self.fields[f"primary_ip{ip_version}"].queryset = ip_queryset
 
             # If editing an existing device, exclude it from the list of occupied rack units. This ensures that a device
             # can be flipped from one face to another.
@@ -2296,9 +2289,9 @@ class DeviceForm(LocatableModelFormMixin, NautobotModelForm, TenancyForm, LocalC
 
         else:
             # An object that doesn't exist yet can't have any IPs assigned to it
-            self.fields["primary_ip4"].choices = []
+            self.fields["primary_ip4"].queryset = IPAddress.objects.none()
             self.fields["primary_ip4"].widget.attrs["readonly"] = True
-            self.fields["primary_ip6"].choices = []
+            self.fields["primary_ip6"].queryset = IPAddress.objects.none()
             self.fields["primary_ip6"].widget.attrs["readonly"] = True
 
         # Rack position
