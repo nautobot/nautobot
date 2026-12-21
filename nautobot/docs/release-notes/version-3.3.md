@@ -85,6 +85,125 @@ As in every Nautobot minor release, 3.3.0 includes updates to many of Nautobot's
 
 <!-- towncrier release notes start -->
 
+## v3.3.1 (2026-12-21)
+
+### Security in v3.3.1
+
+- [#GHSA-cvgw-xvrj-67m9](https://github.com/nautobot/nautobot/issues/GHSA-cvgw-xvrj-67m9) - Fixed user-authored Jinja2 templates being able to test password guesses against other users' accounts.
+- [#GHSA-gm4p-rj53-r7qg](https://github.com/nautobot/nautobot/issues/GHSA-gm4p-rj53-r7qg) - Fixed URL-type custom field values with a disallowed URL scheme being accepted through the REST API and rendered as clickable links.
+- [#GHSA-qvwj-3r39-6gv2](https://github.com/nautobot/nautobot/issues/GHSA-qvwj-3r39-6gv2) - Fixed Object Metadata values of URL-type Metadata Types with a disallowed URL scheme being accepted through the REST API and rendered as clickable links.
+- [#GHSA-48v6-mxrv-mg88](https://github.com/nautobot/nautobot/issues/GHSA-48v6-mxrv-mg88) - Fixed the Metadata Type name not being escaped in the help text of the Object Metadata value field.
+- [#GHSA-37vj-hj5p-776g](https://github.com/nautobot/nautobot/issues/GHSA-37vj-hj5p-776g) - Fixed user-authored Jinja2 templates being able to read the single sign-on provider tokens stored for other users.
+- [#GHSA-3xc2-mjcm-cm8f](https://github.com/nautobot/nautobot/issues/GHSA-3xc2-mjcm-cm8f) - Fixed user-authored Jinja2 templates being able to read or infer sensitive field values through query and model methods whose field arguments were not checked.
+- [#9918](https://github.com/nautobot/nautobot/issues/9918) - Fixed approval workflow stages being approvable or deniable out of sequence order through the REST API and UI.
+- [#9938](https://github.com/nautobot/nautobot/issues/9938) - Updated Device and VirtualMachine create/edit forms to omit primary-IP candidates that the user lacks permission to view.
+- [#9939](https://github.com/nautobot/nautobot/issues/9939) - Fixed the Text File secrets provider allowing a templated `path` to resolve outside its intended directory when an object attribute used in the template contained `..`.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the "Convert to contact/team record" form for Locations accepting a Status or Role that the user did not have permission to view.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the "Convert to contact/team record" form for Locations allowing users to create a Contact, Team or Contact Association outside their add permission constraints.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the Circuit Termination create form loading the parent Circuit from the URL without checking that the user had permission to view it.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the Rack Reservation create form loading the Rack from the `rack` query parameter without checking that the user had permission to view it.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed "select all" in the Static Assignment to Dynamic Groups form adding or removing group memberships for objects that the user did not have permission to view.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the Image Attachment create form attaching images to objects that the user did not have permission to view.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the Static Group Associations REST API returning associations outside the user's view permission constraints when filtered by `dynamic_group`.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the object notes REST API endpoint and the Notes tab listing notes that the user did not have permission to view.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the number on the Notes tab badge including notes that the user did not have permission to view.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the object notes REST API endpoint creating notes outside the user's add permission constraints.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the Virtual Chassis "Add Member" form adding Devices that the user did not have permission to change. Adding a member now requires the `dcim.change_device` permission as well as `dcim.change_virtualchassis`.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the Saved View edit, "Update Config" and delete actions ignoring the user's permission constraints when changing or deleting another user's Saved View.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the Saved Views REST API allowing users to create a global default Saved View outside their change permission constraints.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the Job run form pre-filling inputs from a Job Result that the user did not have permission to view.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the API token create, edit and delete forms accepting changes from users without the matching token permission. The UI now requires `users.add_token`, `users.change_token` and `users.delete_token` for these actions, as the REST API already did.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the API token create, edit and delete forms ignoring the user's token permission constraints, which the REST API already enforced.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the New Contact and New Team forms creating a Contact Association without the user's permission to add it, or for an object that the user did not have permission to view.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the approve and deny actions for approval workflow stages, in the UI and the REST API, accepting a decision from a user without change permission on the object under review.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the Saved Views REST API and the Saved View edit form allowing users to replace a list view's global default Saved View without permission to change that existing default.
+- [#9965](https://github.com/nautobot/nautobot/issues/9965) - Updated dependency `urllib3` to `>=2.8.1,<3.0.0` to mitigate multiple vulnerabilities.
+- [#9965](https://github.com/nautobot/nautobot/issues/9965) - Updated optional dependency `mysqlclient` to `>=2.3.2,<2.4` to mitigate GHSA-m9c3-99x3-77g6.
+- [#9965](https://github.com/nautobot/nautobot/issues/9965) - Updated development dependency `mkdocs-material` to `~9.8.3` to mitigate multiple vulnerabilities.
+
+### Added in v3.3.1
+
+- [#GHSA-37vj-hj5p-776g](https://github.com/nautobot/nautobot/issues/GHSA-37vj-hj5p-776g) - Added the `TEMPLATE_ALLOWED_APP_LABELS` setting to let user-authored Jinja2 templates reach the models of additional Django apps.
+- [#9757](https://github.com/nautobot/nautobot/issues/9757) - Added `nautobot.playwright.home_page.HomePage`.
+- [#9757](https://github.com/nautobot/nautobot/issues/9757) - Added the sidenav methods `expect_nav_tab()`, `expect_no_nav_tab()`, `expand_nav_tab()`, `collapse_nav_tab()`, `expect_nav_tab_expanded()`, `expect_nav_tab_collapsed()`, `expect_nav_group()`, `nav_item_link()` and `expect_nav_item()` to `nautobot.playwright.base_page.BasePage`.
+- [#9757](https://github.com/nautobot/nautobot/issues/9757) - Added `nautobot.playwright.base_page.BasePage.PANEL_TITLE`, which a page object overrides when its panels use another title element.
+- [#9757](https://github.com/nautobot/nautobot/issues/9757) - Added the `create_view_only_user` fixture to `nautobot.playwright.fixtures`.
+- [#9828](https://github.com/nautobot/nautobot/issues/9828) - Added `click_delete` to `nautobot.playwright.detail_page.DetailPage`.
+- [#9828](https://github.com/nautobot/nautobot/issues/9828) - Added `nautobot.playwright.object_delete_page.ObjectDeletePage` with `confirm_delete`.
+- [#9828](https://github.com/nautobot/nautobot/issues/9828) - Added `pick_choice`, `expect_panel_cell` and `expect_no_panel_cell` to `nautobot.playwright.base_page.BasePage`.
+- [#9830](https://github.com/nautobot/nautobot/issues/9830) - Added the `DetailPage` method `expect_tab_panel_to_contain` to `nautobot.playwright`.
+- [#9924](https://github.com/nautobot/nautobot/issues/9924) - Added `get_add_another_url` to `nautobot.apps.views`, for apps' views to redirect back to the same form after a "Create and Add Another" submission.
+- [#9933](https://github.com/nautobot/nautobot/issues/9933) - Added a `within` argument to `BasePage.select2_filter_search()` and `BasePage.select2_filter_pick()`, which finds the field only inside that locator.
+- [#9933](https://github.com/nautobot/nautobot/issues/9933) - Added `nautobot.playwright.embedded_modal.EmbeddedModal` and `ObjectFormPage.embedded_modal()` for the embedded create and search modal of a create form.
+- [#9933](https://github.com/nautobot/nautobot/issues/9933) - Added `BasePage.close_modal()`, which waits until a modal has finished hiding.
+- [#9937](https://github.com/nautobot/nautobot/issues/9937) - Added embedded search support to Job forms containing `ObjectVar` and `MultiObjectVar` inputs.
+- [#9946](https://github.com/nautobot/nautobot/issues/9946) - Added `multiply` template filter to `nautobot.apps.templatetags`.
+- [#9946](https://github.com/nautobot/nautobot/issues/9946) - Added `Show Device Full Names` and `Show Images` toggle buttons to the Rack Reservation detail view.
+
+### Changed in v3.3.1
+
+- [#GHSA-gm4p-rj53-r7qg](https://github.com/nautobot/nautobot/issues/GHSA-gm4p-rj53-r7qg) - Changed URL-type custom field values to only permit URL schemes listed in the `ALLOWED_URL_SCHEMES` setting (relative URLs are still allowed) on all write paths, including the REST API and CSV import.
+- [#GHSA-gm4p-rj53-r7qg](https://github.com/nautobot/nautobot/issues/GHSA-gm4p-rj53-r7qg) - Changed the `hyperlinked_field` template filter to render a value as plain text instead of a link when the link's URL scheme is not listed in the `ALLOWED_URL_SCHEMES` setting.
+- [#GHSA-37vj-hj5p-776g](https://github.com/nautobot/nautobot/issues/GHSA-37vj-hj5p-776g) - Changed user-authored Jinja2 templates to only reach the models of an allowlist of apps, which include select Django apps, Nautobot, and any installed Apps.
+- [#9924](https://github.com/nautobot/nautobot/issues/9924) - Changed the message returned when failing to parse a CSV, JSON, or YAML import to reduce exposure of internal implementation details; JSON and YAML syntax errors are still reported with their line and column.
+- [#9924](https://github.com/nautobot/nautobot/issues/9924) - Changed the REST API error response for an invalid relationship association to report its messages under the `relationships` key.
+- [#9924](https://github.com/nautobot/nautobot/issues/9924) - Changed the REST API's HTTP 500 response to no longer include the message of the unhandled exception.
+- [#9924](https://github.com/nautobot/nautobot/issues/9924) - Changed the Jinja template rendering REST API to report errors raised outside of Jinja itself, such as by a filter, with a generic message.
+- [#9946](https://github.com/nautobot/nautobot/issues/9946) - Changed the Rack Elevation list view to load rack elevation SVGs as they are scrolled into view, instead of loading them all simultaneously when the page is first rendered.
+- [#9946](https://github.com/nautobot/nautobot/issues/9946) - Changed rack elevation rendering in the UI to request SVGs from `/dcim/racks/<id>/elevation/` instead of `/api/dcim/racks/<id>/elevation/`. The API endpoint is still supported, but the UI no longer calls it.
+
+### Fixed in v3.3.1
+
+- [#9743](https://github.com/nautobot/nautobot/issues/9743) - Fixed missing tooltip on custom link and job buttons that fail to render, caused by Bootstrap disabling pointer events on disabled buttons.
+- [#9878](https://github.com/nautobot/nautobot/issues/9878) - Fixed `invalidate_cache()` not clearing the matching entries of the current `request_cache()` scope, which could make objects saved later in the same request miss a newly created custom field.
+- [#9924](https://github.com/nautobot/nautobot/issues/9924) - Fixed potential JavaScript exceptions on the Device "LLDP Neighbors" tab with unusual interface names, or with neighbors reported on interfaces that aren't listed.
+- [#9924](https://github.com/nautobot/nautobot/issues/9924) - Fixed some view redirection cases flagged by CodeQL as possible open redirects.
+- [#9924](https://github.com/nautobot/nautobot/issues/9924) - Fixed unhandled exceptions in REST API requests not being logged with their traceback unless `django_structlog` was enabled.
+- [#9924](https://github.com/nautobot/nautobot/issues/9924) - Fixed various cases where exception handling might result in excessive information being revealed to users about internal implementation details.
+- [#9928](https://github.com/nautobot/nautobot/issues/9928) - Fixed the `ETag` header of the cached OpenAPI schema (`/api/swagger/`), which is now derived from the schema, so that it changes when the schema changes and only then.
+- [#9930](https://github.com/nautobot/nautobot/issues/9930) - Fixed `ListPage.navigate()` and the Edit Selected selector for a list page whose `LIST_PATH` includes a query string.
+- [#9946](https://github.com/nautobot/nautobot/issues/9946) - Fixed incorrect positioning of rack elevation SVGs on the Rack detail view.
+- [#9946](https://github.com/nautobot/nautobot/issues/9946) - Fixed the "Show Images" toggle on rack elevation views, which lost its setting when the page was refreshed and did not apply its setting to downloaded SVGs.
+- [#9952](https://github.com/nautobot/nautobot/issues/9952) - Fixed contact associations tab bulk edit functionality.
+- [#9958](https://github.com/nautobot/nautobot/issues/9958) - Fixed JSON and YAML exports writing an empty relation as a dict of nulls, which the import could not read, when the related model's natural key has only lookups through other relations.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the New Contact and New Team forms returning a server error and saving the new Contact or Team without its association when the association failed validation or the object type did not support contacts.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Fixed the Import Objects job stopping with an unhandled error, instead of reporting a failed row, when saving a row raised a validation error.
+- [#9963](https://github.com/nautobot/nautobot/issues/9963) - Fixed object create and edit forms scrolling the page when the mouse moved onto a "+" or filter button next to a field, after the page had been scrolled down.
+
+### Dependencies in v3.3.1
+
+- [#9964](https://github.com/nautobot/nautobot/issues/9964) - Updated NPM dependency `fuse.js` to `^7.5.0`.
+- [#9964](https://github.com/nautobot/nautobot/issues/9964) - Updated NPM dependency `jquery` to `^3.8.0`.
+- [#9964](https://github.com/nautobot/nautobot/issues/9964) - Updated NPM dependency `redoc` to `2.5.4`.
+- [#9965](https://github.com/nautobot/nautobot/issues/9965) - Updated dependency `kubernetes` to `>=37.0.3,<38`.
+- [#9965](https://github.com/nautobot/nautobot/issues/9965) - Updated dependency `Markdown` to `>=3.11.4,<3.12`.
+- [#9965](https://github.com/nautobot/nautobot/issues/9965) - Updated dependency `pyuwsgi` to `>=2.0.31,<2.1`.
+- [#9965](https://github.com/nautobot/nautobot/issues/9965) - Updated dependency `PyYAML` to `>=6.0.5,<6.1`.
+- [#9965](https://github.com/nautobot/nautobot/issues/9965) - Updated dependency `regex` to `>=2026.12.10`.
+
+### Documentation in v3.3.1
+
+- [#9889](https://github.com/nautobot/nautobot/issues/9889) - Documented that object permissions are not enforced when rendering user-authored Jinja2 templates such as Custom Links, Computed Fields, Export Templates and Job Buttons, and added guidance on granting permission to author them.
+- [#9944](https://github.com/nautobot/nautobot/issues/9944) - Fixed the v3.3.0 release date and moved the `REST_API_MAX_DEPTH` upgrade action under Administrators in the 3.3 release notes.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Corrected the API tokens section of the permissions guide to state that creating, editing and deleting your own API tokens requires the matching token permission in the UI, as it already did in the REST API.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Corrected the permissions guide, which stated that the API Tokens page displays token keys in clear text; since Nautobot 3.3.0, the page shows only the last 12 characters of each key.
+
+### Housekeeping in v3.3.1
+
+- [#9757](https://github.com/nautobot/nautobot/issues/9757) - Replaced the Selenium home page and navigation menu tests with their Playwright equivalents.
+- [#9828](https://github.com/nautobot/nautobot/issues/9828) - Replaced the Selenium custom field tests with their Playwright equivalents.
+- [#9873](https://github.com/nautobot/nautobot/issues/9873) - Replaced the Swagger UI Selenium test with a Playwright test.
+- [#9920](https://github.com/nautobot/nautobot/issues/9920) - Corrected release-note file structure to avoid needing to manually fix it up for markdownlint each time towncrier runs.
+- [#9926](https://github.com/nautobot/nautobot/issues/9926) - Enhanced the `prepare-release` GitHub action to allow manual specification of the new release version string when needed.
+- [#9934](https://github.com/nautobot/nautobot/issues/9934) - Updated the pull request template to add an attestation section for AI-assisted pull requests, and new sections for impact, manual testing, alternatives considered, and technical details.
+- [#9962](https://github.com/nautobot/nautobot/issues/9962) - Added checks to the generic `NotesURLViewTestCase` API test that the notes endpoint enforces `extras.add_note` and `extras.view_note` permission constraints.
+- [#9964](https://github.com/nautobot/nautobot/issues/9964) - Updated NPM development dependency `autoprefixer` to `^10.7.1`.
+- [#9964](https://github.com/nautobot/nautobot/issues/9964) - Updated NPM development dependency `axe-core` to `^4.14.1`.
+- [#9964](https://github.com/nautobot/nautobot/issues/9964) - Updated NPM development dependency `postcss` to `^8.5.35`.
+- [#9964](https://github.com/nautobot/nautobot/issues/9964) - Updated NPM development dependency `prettier` to `^3.10.3`.
+- [#9965](https://github.com/nautobot/nautobot/issues/9965) - Updated development dependency `pymarkdownlnt` to `~0.9.43`.
+- [#9965](https://github.com/nautobot/nautobot/issues/9965) - Updated development dependency `ruff` to `~0.17.8`.
+
 ## v3.3.0 (2026-12-07)
 
 No significant changes.
