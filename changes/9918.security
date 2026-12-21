@@ -1,1 +1,0 @@
-Fixed approval workflow stages being approvable or deniable out of sequence order through the REST API and UI.
