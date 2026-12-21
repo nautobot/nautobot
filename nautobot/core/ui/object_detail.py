@@ -3236,6 +3236,7 @@ class BulkDeleteObjectsModalButton(_JobModalButton):
                 selection cannot be resolved to a queryset. The label is only cosmetic, so a payload that
                 the Job would reject returns the static label instead of raising an exception.
         """
+        try:
             content_type = ContentType.objects.get(pk=request.POST["content_type"])
             queryset = get_bulk_queryset_from_view(
                 user=request.user,

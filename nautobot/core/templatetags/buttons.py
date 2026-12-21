@@ -214,7 +214,6 @@ def bulk_action_trigger_attrs(context, model, button_id):
     `filter_query_params`, `saved_view_id`). Inputs that the Job ignores for the current selection are
     left out of the form and out of the request.
     """
-    """
     button = registry["job_modal_buttons"].get(button_id)
     request = context["request"]
     if button is None:
