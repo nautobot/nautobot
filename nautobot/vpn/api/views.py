@@ -47,6 +47,14 @@ class VPNProfilePhase2PolicyAssignmentViewSet(ModelViewSet):  # pylint: disable=
     filterset_class = filters.VPNProfilePhase2PolicyAssignmentFilterSet
 
 
+class VPNGroupViewSet(NautobotModelViewSet):  # pylint: disable=too-many-ancestors
+    """VPNGroup viewset."""
+
+    queryset = models.VPNGroup.objects.all()
+    serializer_class = serializers.VPNGroupSerializer
+    filterset_class = filters.VPNGroupFilterSet
+
+
 class VPNViewSet(NautobotModelViewSet):  # pylint: disable=too-many-ancestors
     """VPN viewset."""
 

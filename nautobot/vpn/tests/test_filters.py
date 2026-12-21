@@ -3,8 +3,10 @@
 from django.contrib.contenttypes.models import ContentType
 
 from nautobot.core.testing.filters import FilterTestCases
+from nautobot.dcim.models import Location, LocationType
 from nautobot.extras.models import Status
 from nautobot.ipam.models import IPAddress
+from nautobot.tenancy.models import Tenant, TenantGroup
 from nautobot.vpn import choices, factory as vpn_factory, filters, models
 
 
@@ -90,6 +92,77 @@ class VPNPhase2PolicyFilterTestCase(FilterTestCases.FilterTestCase):
             self.filterset({"pfs_group": "14"}, self.queryset).qs,
             self.queryset.filter(pfs_group__contains=["14"]),
             ordered=False,
+        )
+
+
+class VPNGroupFilterTestCase(FilterTestCases.FilterTestCase, FilterTestCases.TenancyFilterTestCaseMixin):
+    """VPNGroupFilterSet Test Case."""
+
+    queryset = models.VPNGroup.objects.all()
+    filterset = filters.VPNGroupFilterSet
+    tenancy_related_name = "vpn_groups"
+    generic_filter_tests = (
+        ("name",),
+        ("description",),
+        ("range",),
+        ("service_type",),
+        # NOTE: no generic logic to test TreeNodeMultipleChoiceFilter yet, so `location` has its own test below.
+    )
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        location_status = Status.objects.get_for_model(Location).first()
+        region_type = LocationType.objects.create(name="VPN Group Filter Region")
+        site_type = LocationType.objects.create(name="VPN Group Filter Site", parent=region_type)
+        for location_type in (region_type, site_type):
+            location_type.content_types.add(ContentType.objects.get_for_model(models.VPNGroup))
+        region = Location.objects.create(
+            name="VPN Group Filter Region", location_type=region_type, status=location_status
+        )
+        site = Location.objects.create(
+            name="VPN Group Filter Site", location_type=site_type, parent=region, status=location_status
+        )
+        cls.locations = (region, site)
+
+        tenants = [
+            Tenant.objects.create(
+                name=f"VPN Group Filter Tenant {suffix}",
+                tenant_group=TenantGroup.objects.create(name=f"VPN Group Filter Tenant Group {suffix}"),
+            )
+            for suffix in ("A", "B")
+        ]
+
+        models.VPNGroup.objects.create(
+            name="VPN Group Filter 1",
+            description="Fabric A",
+            location=region,
+            service_type=choices.VPNServiceTypeChoices.TYPE_VXLAN,
+            range="100-199",
+            tenant=tenants[0],
+        )
+        models.VPNGroup.objects.create(
+            name="VPN Group Filter 2",
+            description="Fabric B",
+            location=site,
+            service_type=choices.VPNServiceTypeChoices.TYPE_VXLAN_EVPN,
+            range="200-299,400",
+            tenant=tenants[1],
+        )
+        models.VPNGroup.objects.create(name="VPN Group Filter 3", range="300-399")
+
+    def test_location(self):
+        """Filtering by a location also matches the VPN groups at its child locations."""
+        region, site = self.locations
+        for value in (region.pk, region.name):
+            with self.subTest(location=value):
+                self.assertQuerysetEqualAndNotEmpty(
+                    self.filterset({"location": [value]}, self.queryset).qs,
+                    self.queryset.filter(location__in=[region, site]),
+                )
+        self.assertQuerysetEqualAndNotEmpty(
+            self.filterset({"location": [site.pk]}, self.queryset).qs,
+            self.queryset.filter(location=site),
         )
 
 

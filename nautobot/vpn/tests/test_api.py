@@ -7,6 +7,7 @@ from nautobot.core.testing.api import APIViewTestCases
 from nautobot.dcim.models import Interface
 from nautobot.extras.models import Status
 from nautobot.ipam.models import VLAN, VLANGroup
+from nautobot.tenancy.models import Tenant
 from nautobot.virtualization.models import VMInterface
 from nautobot.vpn import choices, models
 
@@ -334,6 +335,47 @@ class VPNProfilePhase2PolicyAssignmentAPITest(APIViewTestCases.APIViewTestCase):
         cls.update_data = {
             "weight": 500,
         }
+
+
+class VPNGroupAPITest(APIViewTestCases.APIViewTestCase):
+    """VPNGroup API tests."""
+
+    model = models.VPNGroup
+    choices_fields = ("service_type",)
+
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+
+        cls.create_data = [
+            {
+                "name": "VPN Group API Test 1",
+                "service_type": choices.VPNServiceTypeChoices.TYPE_VXLAN_EVPN,
+                "range": "10000-10999",
+            },
+            {
+                "name": "VPN Group API Test 2",
+                "description": "Fabric B",
+                "range": "20000-20999,30000",
+                "tenant": Tenant.objects.first().pk,
+            },
+            {
+                "name": "VPN Group API Test 3",
+                "range": "1-16777214",
+            },
+        ]
+        cls.bulk_update_data = {
+            "description": "Bulk updated",
+            "service_type": choices.VPNServiceTypeChoices.TYPE_VXLAN,
+        }
+
+    def test_range_is_required_and_within_vni_bounds(self):
+        self.add_permissions("vpn.add_vpngroup")
+        for data in ({"name": "No Range"}, {"name": "Out Of Bounds", "range": "0-10"}):
+            with self.subTest(data=data):
+                response = self.client.post(self._get_list_url(), data, format="json", **self.header)
+                self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+                self.assertIn("range", response.data)
 
 
 class VPNAPITest(APIViewTestCases.APIViewTestCase):

@@ -532,8 +532,10 @@ class VPNTerminationModelTestCase(VPNTerminationFixtureMixin, ModelTestCases.Bas
         self.assertFalse(models.VPNTermination.objects.filter(pk=termination_pk).exists())
 
 
-class VPNGroupModelTestCase(TestCase):
-    """Behavioral tests for VPNGroup."""
+class VPNGroupModelTestCase(ModelTestCases.BaseModelTestCase):
+    """Generic and behavioral tests for VPNGroup."""
+
+    model = models.VPNGroup
 
     def test_range_is_required(self):
         group = models.VPNGroup(name="No Range Group")

@@ -14,6 +14,11 @@ from nautobot.core.forms.fields import (
 )
 from nautobot.core.forms.widgets import APISelect, StaticSelect2, StaticSelect2Multiple
 from nautobot.dcim.choices import InterfaceTypeChoices
+from nautobot.dcim.form_mixins import (
+    LocatableModelBulkEditFormMixin,
+    LocatableModelFilterFormMixin,
+    LocatableModelFormMixin,
+)
 from nautobot.dcim.models import Device, Interface
 from nautobot.extras.forms import (
     NautobotBulkEditForm,
@@ -394,6 +399,85 @@ class VPNPhase2PolicyFilterForm(NautobotFilterForm, TenancyFilterForm):  # pylin
         "pfs_group",
         "tenant",
         "tenant_group",
+        "tags",
+    ]
+
+
+class VPNGroupForm(LocatableModelFormMixin, NautobotModelForm, TenancyForm):  # pylint: disable=too-many-ancestors
+    """Form for creating and updating VPNGroup."""
+
+    service_type = forms.ChoiceField(
+        required=False,
+        choices=add_blank_choice(choices.VPNServiceTypeChoices),
+        widget=StaticSelect2,
+        label="Service Type",
+    )
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.VPNGroup
+        fields = [
+            "name",
+            "description",
+            "location",
+            "service_type",
+            "range",
+            "tenant_group",
+            "tenant",
+            "tags",
+        ]
+
+
+class VPNGroupBulkEditForm(LocatableModelBulkEditFormMixin, TagsBulkEditFormMixin, NautobotBulkEditForm):  # pylint: disable=too-many-ancestors
+    """VPNGroup bulk edit form."""
+
+    pk = forms.ModelMultipleChoiceField(queryset=models.VPNGroup.objects.all(), widget=forms.MultipleHiddenInput)
+    description = forms.CharField(required=False, label="Description")
+    service_type = forms.ChoiceField(
+        required=False,
+        choices=add_blank_choice(choices.VPNServiceTypeChoices),
+        widget=StaticSelect2,
+        label="Service Type",
+    )
+    range = forms.CharField(required=False, label="Range")
+    tenant = DynamicModelChoiceField(
+        queryset=Tenant.objects.all(),
+        required=False,
+        label="Tenant",
+    )
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.VPNGroup
+        nullable_fields = [
+            "description",
+            "location",
+            "service_type",
+            "tenant",
+        ]
+
+
+class VPNGroupFilterForm(NautobotFilterForm, LocatableModelFilterFormMixin, TenancyFilterForm):  # pylint: disable=too-many-ancestors
+    """Filter form for VPNGroup."""
+
+    model = models.VPNGroup
+
+    q = forms.CharField(required=False, label="Search")
+    service_type = forms.MultipleChoiceField(
+        choices=choices.VPNServiceTypeChoices,
+        required=False,
+        widget=StaticSelect2Multiple(),
+    )
+    tags = TagFilterField(model)
+
+    field_order = [
+        "q",
+        "location",
+        "service_type",
+        "tenant_group",
+        "tenant",
         "tags",
     ]
 

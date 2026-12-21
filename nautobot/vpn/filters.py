@@ -2,6 +2,7 @@
 
 from nautobot.core.filters import BaseFilterSet, MultiValueCharFilter, NaturalKeyOrPKMultipleChoiceFilter, SearchFilter
 from nautobot.core.utils.data import is_uuid
+from nautobot.dcim.filter_mixins import LocatableModelFilterSetMixin
 from nautobot.dcim.models import Device, Interface
 from nautobot.extras.filter_mixins import RoleModelFilterSetMixin, StatusModelFilterSetMixin
 from nautobot.extras.filters import NautobotFilterSet
@@ -132,6 +133,23 @@ class VPNProfilePhase2PolicyAssignmentFilterSet(BaseFilterSet):
 
     class Meta:
         model = models.VPNProfilePhase2PolicyAssignment
+        fields = "__all__"
+
+
+class VPNGroupFilterSet(LocatableModelFilterSetMixin, TenancyModelFilterSetMixin, NautobotFilterSet):  # pylint: disable=too-many-ancestors
+    """Filter for VPNGroup."""
+
+    q = SearchFilter(
+        filter_predicates={
+            "name": "icontains",
+            "description": "icontains",
+        }
+    )
+
+    class Meta:
+        """Meta attributes for filter."""
+
+        model = models.VPNGroup
         fields = "__all__"
 
 

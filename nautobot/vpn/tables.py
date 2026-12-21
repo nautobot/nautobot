@@ -222,6 +222,44 @@ class VPNProfilePhase2PolicyAssignmentTable(BaseTable):
         )
 
 
+class VPNGroupTable(BaseTable):
+    # pylint: disable=too-few-public-methods
+    """Table for VPNGroup list view."""
+
+    pk = ToggleColumn()
+    name = tables.Column(linkify=True)
+    location = tables.Column(linkify=True)
+    tenant = TenantColumn()
+    tags = TagColumn(url_name="vpn:vpngroup_list")
+    actions = ButtonsColumn(models.VPNGroup)
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.VPNGroup
+        fields = (
+            "pk",
+            "name",
+            "description",
+            "service_type",
+            "range",
+            "location",
+            "tenant",
+            "tags",
+            "actions",
+        )
+        default_columns = (
+            "pk",
+            "name",
+            "service_type",
+            "range",
+            "location",
+            "tenant",
+            "description",
+            "actions",
+        )
+
+
 class VPNTable(StatusTableMixin, RoleTableMixin, BaseTable):
     # pylint: disable=too-few-public-methods
     """Table for VPN list view."""

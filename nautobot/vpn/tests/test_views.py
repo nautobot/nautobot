@@ -5,9 +5,10 @@ from django.test import override_settings
 from django.urls import reverse
 
 from nautobot.core.testing.views import ViewTestCases
-from nautobot.dcim.models import Interface
+from nautobot.dcim.models import Interface, Location
 from nautobot.extras.models import DynamicGroup, Status
 from nautobot.ipam.models import Prefix, VLAN, VLANGroup
+from nautobot.tenancy.models import Tenant
 from nautobot.virtualization.models import Cluster, ClusterType, VirtualMachine, VMInterface
 from nautobot.vpn import choices, models
 
@@ -181,6 +182,40 @@ class VPNPhase2PolicyViewTestCase(ViewTestCases.PrimaryObjectViewTestCase):
             "integrity_algorithm": choices.IntegrityAlgorithmChoices.sha1,
             "pfs_group": choices.DhGroupChoices.group5,
             "lifetime": 15,
+        }
+
+
+class VPNGroupViewTestCase(ViewTestCases.PrimaryObjectViewTestCase):
+    # pylint: disable=too-many-ancestors
+    """Test the VPNGroup views."""
+
+    model = models.VPNGroup
+
+    @classmethod
+    def setUpTestData(cls):
+        """Set up test data."""
+        super().setUpTestData()
+
+        cls.form_data = {
+            "name": "VPN Group View Test",
+            "description": "Fabric A",
+            "location": Location.objects.get_for_model(models.VPNGroup).first().pk,
+            "service_type": choices.VPNServiceTypeChoices.TYPE_VXLAN_EVPN,
+            "range": "10000-19999",
+            "tenant": Tenant.objects.first().pk,
+        }
+
+        cls.update_data = {
+            "name": "VPN Group View Test Updated",
+            "description": "Fabric B",
+            "service_type": choices.VPNServiceTypeChoices.TYPE_VXLAN,
+            "range": "10000-19999,30000",
+        }
+
+        cls.bulk_edit_data = {
+            "description": "Bulk updated",
+            "service_type": choices.VPNServiceTypeChoices.TYPE_VXLAN_EVPN,
+            "range": "1-100000",
         }
 
 

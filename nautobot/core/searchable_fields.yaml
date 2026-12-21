@@ -904,6 +904,11 @@ vpn:
     - description
     - id
     - name
+    name: VPN Group
+  - fields:
+    - description
+    - id
+    - name
     name: VPN Phase 1 Policy
   - fields:
     - description

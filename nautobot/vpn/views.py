@@ -287,6 +287,29 @@ class VPNPhase2PolicyUIViewSet(NautobotUIViewSet):
     )
 
 
+class VPNGroupUIViewSet(NautobotUIViewSet):
+    """ViewSet for VPNGroup."""
+
+    bulk_update_form_class = forms.VPNGroupBulkEditForm
+    filterset_class = filters.VPNGroupFilterSet
+    filterset_form_class = forms.VPNGroupFilterForm
+    form_class = forms.VPNGroupForm
+    lookup_field = "pk"
+    queryset = models.VPNGroup.objects.all()
+    serializer_class = serializers.VPNGroupSerializer
+    table_class = tables.VPNGroupTable
+
+    object_detail_content = ObjectDetailContent(
+        panels=[
+            ObjectFieldsPanel(
+                weight=100,
+                section=SectionChoices.LEFT_HALF,
+                fields="__all__",
+            ),
+        ],
+    )
+
+
 class VPNUIViewSet(NautobotUIViewSet):
     """ViewSet for VPN."""
 
