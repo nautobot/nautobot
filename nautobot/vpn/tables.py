@@ -1,5 +1,6 @@
 """Tables for the vpn models."""
 
+from django.db.models import F
 from django.utils.html import format_html
 import django_tables2 as tables
 
@@ -241,6 +242,18 @@ class VPNTable(StatusTableMixin, RoleTableMixin, BaseTable):
     tenant = TenantColumn()
     actions = ButtonsColumn(models.VPN)
     tags = TagColumn(url_name="vpn:vpn_list")
+
+    def order_vpn_id(self, queryset, is_descending):
+        """Sort numeric identifiers by value, followed by the others as text.
+
+        Empty values of vpn_id_numeric are put last explicitly, because PostgreSQL and MySQL disagree on where NULLs go.
+        """
+        vpn_id_numeric = F("vpn_id_numeric")
+        queryset = queryset.order_by(
+            vpn_id_numeric.desc(nulls_last=True) if is_descending else vpn_id_numeric.asc(nulls_last=True),
+            "-vpn_id" if is_descending else "vpn_id",
+        )
+        return (queryset, True)
 
     class Meta(BaseTable.Meta):
         """Meta attributes."""
