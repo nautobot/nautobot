@@ -3070,7 +3070,8 @@ class _JobModalButton(Button):
             hx_vals["_schedule_type"] = JobExecutionType.TYPE_IMMEDIATELY
         hx_vals["job_modal_button"] = self.button_id
         if not self.button_id:
-            # Unregistered, so the run view has nothing to resolve the label from and takes this one.
+            # Without a `button_id`, the button is not in the registry, so the run view cannot ask it for the label.
+            # Send the label in hx-vals instead; the run view uses that value.
             hx_vals["run_button_label"] = self.run_button_label
         hx_vals["advanced_fields"] = self.advanced_fields
         hx_vals["hidden_fields"] = self.hidden_fields
