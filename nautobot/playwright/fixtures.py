@@ -24,6 +24,7 @@ development API token.
 
 import os
 import time
+from uuid import uuid4
 
 from celery.states import READY_STATES
 import pytest
@@ -206,6 +207,39 @@ def create_object(api):
         pytest.fail("Test data teardown failed:\n" + "\n".join(failures))
 
 
+@pytest.fixture
+def create_view_only_user(create_object):
+    """Return a callable that creates a user with the `view` permission on the given object types. Teardown deletes the user.
+
+        user = create_view_only_user("dcim.location", "circuits.circuit")
+        log_in(page, user["username"], user["password"])
+
+    The user is not staff or a superuser and belongs to no group. It gets one object permission, with the
+    `view` action on exactly *object_types*. Log in as it in a test whose browser context starts logged out,
+    with `@pytest.mark.browser_context_args(storage_state=None)`. The `api` fixture still authenticates as
+    the admin.
+
+    Each user gets a new random password that passes Django's password validators.
+    On teardown, `create_object` deletes the permission and then the user. Deleting the user also deletes the
+    user's saved config.
+    """
+
+    def _create(*object_types):
+        username = unique_name()
+        password = f"Pw-{uuid4().hex}-Zz9!"
+        user = create_object("users/users/", username=username, password=password)
+        create_object(
+            "users/permissions/",
+            name=username,
+            object_types=list(object_types),
+            actions=["view"],
+            users=[user["id"]],
+        )
+        return {"username": username, "password": password, "user": user}
+
+    return _create
+
+
 @pytest.fixture(scope="session")
 def api_count(api):
     """Callable returning the API object count for an endpoint and filter params.
@@ -307,6 +341,20 @@ def restore_page_size(api):
         response = api.patch("/api/users/config/", data={"pagination": pagination})
         if not response.ok:
             pytest.fail(f"PATCH /api/users/config/ returned {response.status}: {response.text()}")
+
+
+@pytest.fixture(scope="session")
+def require_celery_worker(api):
+    """Fail the test up front unless a Celery worker is running to execute the jobs it starts from the UI.
+
+    Without a worker, a job such as Refresh Members or a bulk edit is queued but never runs,
+    and the test would otherwise fail only after its poll times out.
+    """
+    response = api.get("/api/status/")
+    if not response.ok:
+        pytest.fail(f"GET /api/status/ returned {response.status}: {response.text()[:200]}")
+    if not response.json()["celery-workers-running"]:
+        pytest.fail("No Celery worker is running, so jobs started from the UI would never run.")
 
 
 @pytest.fixture

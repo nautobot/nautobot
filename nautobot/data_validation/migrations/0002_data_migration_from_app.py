@@ -157,7 +157,7 @@ INSERT INTO data_validation_datacompliance (
     validated_attribute_value,
     valid,
     message
-FROM nautobot_data_validation_engine_datacompliance;"""  # ruff: ignore[hardcoded-sql-expression]
+FROM nautobot_data_validation_engine_datacompliance;"""  # ruff: ignore[suspicious-sql-string-construction]
         )
         with contextlib.suppress(ContentType.DoesNotExist):
             old_ct = ContentType.objects.get(app_label="nautobot_data_validation_engine", model="datacompliance")
@@ -289,7 +289,7 @@ INSERT INTO nautobot_data_validation_engine_datacompliance (
     validated_attribute_value,
     valid,
     message
-FROM data_validation_datacompliance;"""  # ruff: ignore[hardcoded-sql-expression]
+FROM data_validation_datacompliance;"""  # ruff: ignore[suspicious-sql-string-construction]
         )
         new_ct, _ = ContentType.objects.get_or_create(
             app_label="nautobot_data_validation_engine", model="datacompliance"

@@ -140,6 +140,7 @@ $spacers: (
   16: $spacer * 1,
   20: $spacer * 1.25,
   24: $spacer * 1.5,
+  30: $spacer * 1.875,
 );
 
 /* Body */
@@ -1947,6 +1948,18 @@ $nb-toast-variants: (
   }
 }
 
+/* Tooltips */
+/*
+ * Bootstrap adds each tooltip to `<body>`, which is a grid, before Popper positions it. Without an absolute position,
+ * the new tooltip is laid out for a moment as a grid item at the top of the page. On a page that is scrolled down, the
+ * browser's scroll anchoring then scrolls the page by the tooltip's height, so the content moves on every hover.
+ */
+.tooltip {
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  position: absolute;
+}
+
 /* Alerts */
 .alert:is(.alert-primary, .alert-info) a {
   text-decoration: underline;
@@ -2997,6 +3010,29 @@ ul.nb-tree-hierarchy {
   .nb-trace-end {
     margin-top: 3rem; /* 48px */
     text-align: center;
+  }
+}
+
+/* Rack elevations */
+.nb-rack-elevation-container {
+  margin-left: map.get($spacers, 30);  /* 30px */
+  text-align: center;
+
+  .nb-rack-elevation {
+    margin-left: -#{map.get($spacers, 30)};
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    .nb-rack-elevation-placeholder {
+      display: flex;
+      margin-left: map.get($spacers, 30);
+      align-items: center;
+      justify-content: center;
+      background-color: var(--#{$prefix}secondary-bg);
+      border: $border-width solid var(--#{$prefix}border-color);
+      border-radius: $border-radius;
+    }
   }
 }
 

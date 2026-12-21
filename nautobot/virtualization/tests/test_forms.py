@@ -1,5 +1,6 @@
 from constance.test import override_config
 from django.db import connection
+from django.db.models import Q
 from django.test.utils import CaptureQueriesContext
 
 from nautobot.core.testing import TestCase
@@ -48,20 +49,25 @@ class VirtualMachineFormTestCase(TestCase):
             query_counts.append(len(queries))
         self.assertEqual(query_counts[0], query_counts[1])
 
-    def test_primary_ip_choices(self):
+    def test_primary_ip_queryset(self):
         virtual_machine = self._virtual_machine_with_interface_ips("VM with IPs", 2)
         form = VirtualMachineForm(instance=virtual_machine)
-        ipv4_choices = form.fields["primary_ip4"].choices
-        self.assertEqual(ipv4_choices[0], (None, "—"))
-        self.assertEqual(ipv4_choices[1][0], "Interface IPs")
-        self.assertCountEqual([label for _, label in ipv4_choices[1][1]], ["10.0.0.1/16 (eth1)", "10.0.0.2/16 (eth2)"])
-        self.assertEqual(ipv4_choices[2][0], "NAT IPs")
-        self.assertCountEqual([label for _, label in ipv4_choices[2][1]], ["10.0.1.1/16 (NAT)", "10.0.1.2/16 (NAT)"])
-        ipv6_choices = form.fields["primary_ip6"].choices
-        self.assertCountEqual(
-            [label for _, label in ipv6_choices[1][1]], ["2001:db8::1/64 (eth1)", "2001:db8::2/64 (eth2)"]
+        ipv4_queryset = form.fields["primary_ip4"].queryset
+        self.assertQuerySetEqual(
+            ipv4_queryset,
+            IPAddress.objects.filter(ip_version=4).filter(
+                Q(vm_interfaces__in=virtual_machine.interfaces.all())
+                | Q(nat_inside__vm_interfaces__in=virtual_machine.interfaces.all())
+            ),
         )
-        self.assertEqual(ipv6_choices[2], ("NAT IPs", []))
+        ipv6_queryset = form.fields["primary_ip6"].queryset
+        self.assertQuerySetEqual(
+            ipv6_queryset,
+            IPAddress.objects.filter(ip_version=6).filter(
+                Q(vm_interfaces__in=virtual_machine.interfaces.all())
+                | Q(nat_inside__vm_interfaces__in=virtual_machine.interfaces.all())
+            ),
+        )
 
     @override_config(PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT=False)
     def test_create_virtual_machine_with_unassigned_primary_ip(self):
@@ -87,3 +93,21 @@ class VirtualMachineFormTestCase(TestCase):
         virtual_machine = form.save()
         virtual_machine.refresh_from_db()
         self.assertEqual(virtual_machine.primary_ip4, ip)
+
+    @override_config(PRIMARY_IP_REQUIRES_INTERFACE_ASSIGNMENT=False)
+    def test_unassigned_primary_ip_rejects_ip_assigned_to_vm_interface(self):
+        other_vm = self._virtual_machine_with_interface_ips("Other VM", 1)
+        other_interface = other_vm.interfaces.get(name="eth1")
+        for field_name, ip_version in (("unassigned_primary_ip4", 4), ("unassigned_primary_ip6", 6)):
+            with self.subTest(field_name=field_name):
+                ip = other_interface.ip_addresses.get(ip_version=ip_version)
+                form = VirtualMachineForm(
+                    data={
+                        "name": "Primary IP Test VM",
+                        "status": self.vm_status.pk,
+                        "cluster": self.cluster.pk,
+                        field_name: ip.pk,
+                    }
+                )
+                self.assertFalse(form.is_valid())
+                self.assertIn(field_name, form.errors)

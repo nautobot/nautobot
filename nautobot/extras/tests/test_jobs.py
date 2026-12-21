@@ -266,6 +266,16 @@ class JobTest(TestCase):
         for field_name, field in form.fields.items():
             self.assertFalse(field.disabled, msg=f"Field '{field_name}' should not be disabled")
 
+    def test_as_form_object_vars_embedded_actions(self):
+        """Object variables offer embedded search, but not embedded create, except in a Job modal, which offers neither."""
+        job_class = get_job("object_vars.TestObjectVars")
+        for as_job_modal, expected_search in ((False, True), (True, False)):
+            form = job_class.as_form(as_job_modal=as_job_modal)
+            for field_name in ("role", "roles"):
+                with self.subTest(as_job_modal=as_job_modal, field_name=field_name):
+                    self.assertIs(form.fields[field_name].embedded_search, expected_search)
+                    self.assertIs(form.fields[field_name].embedded_create, False)
+
     def test_submodule_in_jobs_root(self):
         """
         Test that a subdirectory/submodule in JOBS_ROOT can contain Jobs.

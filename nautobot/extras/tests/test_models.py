@@ -3295,6 +3295,29 @@ class ObjectMetadataTest(ModelTestCases.BaseModelTestCase):
         self.assertIn('href="https://example.com"', rendered)
         self.assertIn(">https://example.com<", rendered)
 
+    def test_url_value_scheme_validation(self):
+        """A URL metadata value must use a scheme in `ALLOWED_URL_SCHEMES` or be relative."""
+        om = self._make_om(MetadataTypeDataTypeChoices.TYPE_URL)
+        for value in ["javascript:alert(1)", "  JavaScript:alert(1)", "data:text/html,hello"]:
+            with self.subTest(value=value):
+                with self.assertRaisesMessage(ValidationError, "URL scheme"):
+                    om.value = value
+                    om.validated_save()
+
+        for value in ["https://example.com/", "/dcim/locations/", "mailto:a@example.com"]:
+            with self.subTest(value=value):
+                om.value = value
+                om.validated_save()
+                om.refresh_from_db()
+                self.assertEqual(om.value, value)
+
+    def test_get_value_display_url_with_disallowed_scheme_renders_text(self):
+        """A stored URL value whose scheme is not allowed (e.g. saved before validation existed) is not a link."""
+        om = self._make_om(MetadataTypeDataTypeChoices.TYPE_URL, value="javascript:alert('xss')")
+        rendered = om.get_value_display()
+        self.assertNotIn("<a", rendered)
+        self.assertEqual(rendered, "javascript:alert(&#x27;xss&#x27;)")
+
     def test_get_value_display_markdown_renders_html(self):
         om = self._make_om(MetadataTypeDataTypeChoices.TYPE_MARKDOWN, value="**bold**")
         rendered = om.get_value_display()
@@ -4493,6 +4516,19 @@ class SecretTest(ModelTestCases.BaseModelTestCase):
         finally:
             os.remove(path)
             os.rmdir(os.path.dirname(path))
+
+    def test_text_file_templated_path_traversal_rejected(self):
+        """A templated path that renders with `..` from the object's attributes is rejected."""
+        for name in ["..", "../etc", "nyc/../.."]:
+            with self.subTest(name=name):
+                self.location.name = name
+                with self.assertRaises(SecretParametersError) as handler:
+                    self.text_file_secret_templated.get_value(obj=self.location)
+                self.assertEqual(
+                    str(handler.exception),
+                    f'SecretParametersError: Secret "{self.text_file_secret_templated}" '
+                    '(provider "TextFileSecretsProvider"): Rendered path is invalid: Illegal character sequence in path',
+                )
 
     def test_unknown_provider(self):
         """An unknown/unsupported provider raises an exception."""

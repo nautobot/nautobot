@@ -25,7 +25,7 @@ class ComputedFieldsTestCase:
         device.navigate(created_device["device"]["id"])
 
         for text in (created_computed_field["label"], created_computed_field["expected_value"]):
-            device.expect_tab_to_contain("main", text)
+            device.expect_tab_panel_to_contain("main", "Computed Fields", text)
             device.expect_tab_not_to_contain("advanced", text)
 
     @pytest.mark.behavioral
@@ -41,7 +41,7 @@ class ComputedFieldsTestCase:
         device.open_tab("advanced")
 
         for text in (created_advanced_ui_computed_field["label"], created_advanced_ui_computed_field["expected_value"]):
-            device.expect_tab_to_contain("advanced", text)
+            device.expect_tab_panel_to_contain("advanced", "Computed Fields", text)
             device.expect_tab_not_to_contain("main", text)
 
     @pytest.mark.behavioral
