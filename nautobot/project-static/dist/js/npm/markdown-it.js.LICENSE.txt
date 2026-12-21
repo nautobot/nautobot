@@ -1,1 +1,1 @@
-/*! markdown-it 15.0.3 https://github.com/markdown-it/markdown-it @license MIT */
+/*! markdown-it 15.2.0 https://github.com/markdown-it/markdown-it @license MIT */
