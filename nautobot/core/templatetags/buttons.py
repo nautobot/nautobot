@@ -195,8 +195,9 @@ PAGE_SOURCED_JOB_INPUTS = {
 }
 
 
-def _disabled_trigger_attrs(title):
+def _disabled_trigger_attrs(button_id, title):
     return {
+        "data-nb-job-modal-button-id": button_id,
         "disabled": "true",
         # Store permanent disabled state in a separate attribute, otherwise the `#select_all` handler could enable it.
         "data-nb-keep-disabled": "true",
@@ -214,7 +215,7 @@ def bulk_action_trigger_attrs(context, model, button_id):
     button = registry["job_modal_buttons"].get(button_id)
     request = context["request"]
     if button is None:
-        return _disabled_trigger_attrs("This action is not available.")
+        return _disabled_trigger_attrs(button_id, "This action is not available.")
     saved_view_id = request.GET.get("saved_view", "")
     trigger = button.build_trigger_context(
         user=context["user"],
@@ -225,7 +226,7 @@ def bulk_action_trigger_attrs(context, model, button_id):
         },
     )
     if trigger["disabled"]:
-        return _disabled_trigger_attrs(trigger["disabled_title"])
+        return _disabled_trigger_attrs(button_id, trigger["disabled_title"])
 
     hx_vals_entries = ["..." + json.dumps(trigger["hx_vals"])]
     for field, js_expression in PAGE_SOURCED_JOB_INPUTS.items():
@@ -254,6 +255,7 @@ def bulk_action_trigger_attrs(context, model, button_id):
     )
 
     return {
+        "data-nb-job-modal-button-id": button_id,
         "data-bs-toggle": "modal",
         "data-bs-target": "#nautobot-generic-modal",
         "hx-post": trigger["url"],

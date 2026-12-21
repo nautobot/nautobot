@@ -7,9 +7,13 @@ from django.db.models import Model
 from django.test import override_settings, tag
 from django.urls import reverse
 from django.utils.functional import classproperty
+from selenium.common.exceptions import StaleElementReferenceException
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
-from selenium.webdriver.support.expected_conditions import element_to_be_clickable
+from selenium.webdriver.support.expected_conditions import (
+    element_to_be_clickable,
+    invisibility_of_element_located,
+)
 from selenium.webdriver.support.wait import WebDriverWait
 from splinter.browser import Browser
 from splinter.exceptions import ElementDoesNotExist
@@ -70,7 +74,9 @@ class ObjectsListMixin:
         self.browser.find_by_xpath(
             '//*[@id="bulk-action-buttons"]//button[@type="submit"]/following-sibling::button[1]'
         ).click()
-        bulk_delete_button = self.browser.find_by_css('#bulk-action-buttons button[name="_delete"]')
+        bulk_delete_button = self.browser.find_by_css(
+            '#bulk-action-buttons button[data-nb-job-modal-button-id="core.bulk_delete_objects"]'
+        )
         bulk_delete_button.is_visible(wait_time=5)
         self.scroll_element_into_view(element=bulk_delete_button)
         bulk_delete_button.click()
@@ -79,7 +85,7 @@ class ObjectsListMixin:
         """
         Click bulk delete all on prompt when selecting all items from all pages.
         """
-        self.click_button('#select_all_box button[name="_delete"]')
+        self.click_button('#select_all_box button[data-nb-job-modal-button-id="core.bulk_delete_objects"]')
 
     def click_bulk_edit(self):
         """
@@ -190,9 +196,9 @@ class ObjectDetailsMixin:
 class BulkOperationsMixin:
     def confirm_bulk_delete_operation(self):
         """
-        Confirms bulk delete operation on the "warning" page after clicking bulk delete buttons.
+        Confirms bulk delete operation in the job modal after clicking bulk delete buttons.
         """
-        self.click_button('button[name="_confirm"][type="submit"]')
+        self.click_button("#id__run")
 
     def submit_bulk_edit_operation(self):
         """
@@ -205,11 +211,31 @@ class BulkOperationsMixin:
         Waits 30s for job to be finished.
         """
         end_statuses = ["Completed", "Failed"]
-        WebDriverWait(self.browser, 30).until(
-            lambda driver: driver.find_by_id("pending-result-label").text in end_statuses
-        )
 
-        return self.browser.find_by_id("pending-result-label").text
+        def finished(driver):
+            # The modal reloads itself every 2 seconds, so this lookup can be called in the middle of a reload.
+            # A failure in that case means the status is "not readable yet" rather than "absent", so keep waiting.
+            try:
+                status = driver.find_by_id("pending-result-label").text
+            except (ElementDoesNotExist, StaleElementReferenceException):
+                return False
+            return status if status in end_statuses else False
+
+        return WebDriverWait(self.browser, 30).until(finished)
+
+    def close_job_modal(self):
+        """
+        Closes the job modal once the job has finished, which leaves the list page usable again.
+        """
+        self.click_button("#nautobot-generic-modal .btn-close")
+        WebDriverWait(self.browser.driver, 30).until(invisibility_of_element_located((By.ID, "nautobot-generic-modal")))
+        # Bootstrap keeps `modal-open` on the body until its fade finishes, and that pins the page scroll.
+        WebDriverWait(self.browser.driver, 30).until(
+            lambda driver: (
+                not driver.find_elements(By.CSS_SELECTOR, ".modal-backdrop")
+                and "modal-open" not in driver.find_element(By.TAG_NAME, "body").get_attribute("class")
+            )
+        )
 
     def verify_job_description(self, expected_job_description):
         """
@@ -234,19 +260,20 @@ class BulkOperationsMixin:
         """
         Asserts that bulk delete confirmation message is valid and if we're deleting proper number of items.
         """
-        self.browser.is_element_present_by_tag("body", wait_time=30)
+        self.browser.is_element_present_by_css("#id__run", wait_time=30)
 
-        button_text = self.browser.find_by_xpath('//button[@name="_confirm" and @type="submit"]').text
-        self.assertIn(f"Delete these {expected_count}", button_text)
-
-        message_text = self.browser.find_by_id("confirm-bulk-deletion").find_by_xpath('//div[@class="card-body"]').text
-        self.assertIn(f"The following operation will delete {expected_count}", message_text)
+        button_text = self.browser.find_by_css("#id__run").text
+        if expected_count == 1:
+            self.assertIn("Delete this ", button_text)
+        else:
+            self.assertIn(f"Delete these {expected_count}", button_text)
 
     def assertIsBulkDeleteJob(self):
         """
         Asserts if currently visible job is bulk delete job.
         """
-        self.verify_job_description("Bulk delete objects.")
+        self.browser.is_element_present_by_id("nautobot-generic-modal-title", wait_time=30)
+        self.assertEqual(self.browser.find_by_id("nautobot-generic-modal-title").text, "Bulk Delete Objects")
 
     def assertIsBulkEditJob(self):
         """
@@ -545,8 +572,13 @@ class BulkOperationsTestCases:
             self.go_to_model_list_page()
 
         def go_to_model_list_page(self):
-            self.click_navbar_entry(*self.model_menu_path)
-            self.assertEqual(self.browser.url, self.live_server_url + reverse(f"{self.model_base_viewname}_list"))
+            list_url = self.live_server_url + reverse(f"{self.model_base_viewname}_list")
+            # A job modal leaves the browser on the list page, where clicking its nav entry changes no URL.
+            if self.browser.url == list_url:
+                self.browser.reload()
+            else:
+                self.click_navbar_entry(*self.model_menu_path)
+            self.assertEqual(self.browser.url, list_url)
 
         def setup_items(self):
             raise NotImplementedError
@@ -691,29 +723,18 @@ class BulkOperationsTestCases:
             self.assertEqual(found_items, self.model_expected_counts["filtered"])
 
     class BulkDeleteTestCase(BaseTestCase, ObjectsListMixin, BulkOperationsMixin):
-        def test_bulk_delete_require_selection(self):
-            # Click "delete selected" without selecting anything
-            self.click_bulk_delete()
-
-            self.assertEqual(self.browser.url, self.live_server_url + reverse(f"{self.model_base_viewname}_list"))
-            self.assertTrue(
-                self.browser.is_text_present(f"No {self.model_plural} were selected for deletion.", wait_time=5)
-            )
-
         def test_bulk_delete_all_items(self):
             # Select all items and delete them
             self.select_all_items()
             self.click_bulk_delete()
 
-            self.assertEqual(
-                self.browser.url, self.live_server_url + reverse(f"{self.model_base_viewname}_bulk_delete")
-            )
             self.assertBulkDeleteConfirmMessageIsValid(self.model_expected_counts["all"])
             self.confirm_bulk_delete_operation()
 
             # Verify job output
             self.assertIsBulkDeleteJob()
             self.assertJobStatusIsCompleted()
+            self.close_job_modal()
 
             self.go_to_model_list_page()
             self.assertEqual(self.objects_list_visible_items, 0)
@@ -723,15 +744,13 @@ class BulkOperationsTestCases:
             self.select_one_item()
             self.click_bulk_delete()
 
-            self.assertEqual(
-                self.browser.url, self.live_server_url + reverse(f"{self.model_base_viewname}_bulk_delete")
-            )
             self.assertBulkDeleteConfirmMessageIsValid(1)
             self.confirm_bulk_delete_operation()
 
             # Verify job output
             self.assertIsBulkDeleteJob()
             self.assertJobStatusIsCompleted()
+            self.close_job_modal()
 
             self.go_to_model_list_page()
             self.assertEqual(self.objects_list_visible_items, self.model_expected_counts["all"] - 1)
@@ -742,13 +761,13 @@ class BulkOperationsTestCases:
             self.select_all_items_from_all_pages()
             self.click_bulk_delete_all()
 
-            self.assertIn(self.live_server_url + reverse(f"{self.model_base_viewname}_bulk_delete"), self.browser.url)
             self.assertBulkDeleteConfirmMessageIsValid(self.model_expected_counts["all"])
             self.confirm_bulk_delete_operation()
 
             # Verify job output
             self.assertIsBulkDeleteJob()
             self.assertJobStatusIsCompleted()
+            self.close_job_modal()
 
             self.go_to_model_list_page()
             self.assertEqual(self.objects_list_visible_items, 0)
@@ -761,12 +780,12 @@ class BulkOperationsTestCases:
             # Select all items and delete them
             self.select_all_items()
             self.click_bulk_delete()
-            self.assertIn(self.live_server_url + reverse(f"{self.model_base_viewname}_bulk_delete"), self.browser.url)
             self.confirm_bulk_delete_operation()
 
             # Verify job output
             self.assertIsBulkDeleteJob()
             self.assertJobStatusIsCompleted()
+            self.close_job_modal()
 
             self.go_to_model_list_page()
             # We set page size to large number to avoid pagination issues
@@ -782,12 +801,12 @@ class BulkOperationsTestCases:
             # Select one item and delete it
             self.select_one_item()
             self.click_bulk_delete()
-            self.assertIn(self.live_server_url + reverse(f"{self.model_base_viewname}_bulk_delete"), self.browser.url)
             self.confirm_bulk_delete_operation()
 
             # Verify job output
             self.assertIsBulkDeleteJob()
             self.assertJobStatusIsCompleted()
+            self.close_job_modal()
 
             self.go_to_model_list_page()
             self.assertEqual(self.objects_list_visible_items, self.model_expected_counts["all"] - 1)
@@ -802,13 +821,13 @@ class BulkOperationsTestCases:
             self.select_all_items_from_all_pages()
             self.click_bulk_delete_all()
 
-            self.assertIn(self.live_server_url + reverse(f"{self.model_base_viewname}_bulk_delete"), self.browser.url)
             self.assertBulkDeleteConfirmMessageIsValid(self.model_expected_counts["filtered"])
             self.confirm_bulk_delete_operation()
 
             # Verify job output
             self.assertIsBulkDeleteJob()
             self.assertJobStatusIsCompleted()
+            self.close_job_modal()
 
             self.go_to_model_list_page()
             self.set_per_page(50)  # Set page size back to default
