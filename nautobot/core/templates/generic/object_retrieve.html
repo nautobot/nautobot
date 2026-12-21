@@ -124,7 +124,7 @@
             {% if perms.extras.view_note %}
                 {% if active_tab != 'notes' and object.get_notes_url or active_tab == 'notes' %}
                     <li role="presentation"{% if active_tab == 'notes' %} class="active"{% endif %}>
-                        <a href="{{ object.get_notes_url }}">Notes {% badge object.notes.count %}</a>
+                        {% with viewable_notes=object.notes|viewable_by:request.user %}<a href="{{ object.get_notes_url }}">Notes {% badge viewable_notes.count %}</a>{% endwith %}
                     </li>
                 {% endif %}
             {% endif %}

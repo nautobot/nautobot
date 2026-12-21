@@ -699,6 +699,31 @@ class ImportObjectsTestCase(TransactionTestCase):
             self.assertTrue(Status.objects.filter(name="test_status4").exists())
             self.assertEqual(log_successes[4].message, "Created 4 status object(s) from 5 row(s) of data")
 
+    def test_row_rejected_while_saving_is_reported_and_later_rows_still_import(self):
+        self.add_permissions("extras.add_savedview", "extras.view_savedview")
+        self.add_permissions("extras.change_savedview", constraints={"name__startswith": "Team"})
+        csv_data = "\n".join(
+            ["name,view,is_global_default", "Mine,dcim:location_list,true", "Team view,dcim:location_list,false"]
+        )
+        job_result = create_job_result_and_run_job(
+            "nautobot.core.jobs",
+            "ImportObjects",
+            username=self.user.username,
+            content_type=ContentType.objects.get_for_model(SavedView).pk,
+            csv_data=csv_data,
+            roll_back_if_error=False,
+        )
+        self.assertJobResultStatus(job_result, JobResultStatusChoices.STATUS_FAILURE)
+        self.assertTrue(
+            JobLogEntry.objects.filter(
+                job_result=job_result,
+                log_level=LogLevelChoices.LOG_ERROR,
+                message__startswith="Row 1: `is_global_default`",
+            ).exists()
+        )
+        self.assertFalse(SavedView.objects.filter(name="Mine").exists())
+        self.assertTrue(SavedView.objects.filter(name="Team view").exists())
+
     def test_csv_import_contact_assignment(self):
         self.add_permissions(
             "dcim.view_locationtype",

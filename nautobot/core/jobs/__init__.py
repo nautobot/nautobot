@@ -326,6 +326,14 @@ class ImportObjects(Job):
                         self.user,
                     )
                     validation_failed = True
+                except drf_exceptions.ValidationError as exc:
+                    # A serializer's `create()` may reject a row that passed `is_valid()`, for example on a
+                    # permission check that needs the saved object. Report it the same way as `is_valid()` errors.
+                    validation_failed = True
+                    errors = exc.detail if isinstance(exc.detail, dict) else {"non_field_errors": exc.detail}
+                    for field, errs in errors.items():
+                        for err in errs if isinstance(errs, list) else [errs]:
+                            self.logger.error("Row %d: `%s`: `%s`", row, field, err)
             else:
                 validation_failed = True
                 for field, errs in serializer.errors.items():

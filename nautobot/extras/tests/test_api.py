@@ -2995,6 +2995,56 @@ class SavedViewTest(APIViewTestCases.APIViewTestCase):
         # A global default view is implicitly shared with all users.
         self.assertTrue(instance.is_shared)
 
+    def test_create_global_default_honors_change_permission_constraints(self):
+        current_default = self.saved_views[0]
+        current_default.name = "Team default"
+        current_default.is_global_default = True
+        current_default.validated_save()
+        self.add_permissions("extras.add_savedview")
+        self.add_permissions("extras.change_savedview", constraints={"name__startswith": "Team"})
+
+        # The current default is inside the constraint, so the first case fails only on the new Saved View.
+        for name, expected_status in (
+            ("My default", status.HTTP_400_BAD_REQUEST),
+            ("Team replacement", status.HTTP_201_CREATED),
+        ):
+            with self.subTest(name=name):
+                data = {"name": name, "view": current_default.view, "config": {}, "is_global_default": True}
+                response = self.client.post(self._get_list_url(), data, format="json", **self.header)
+                self.assertHttpStatus(response, expected_status)
+                created = expected_status == status.HTTP_201_CREATED
+                self.assertEqual(SavedView.objects.filter(name=name, is_global_default=True).exists(), created)
+                current_default.refresh_from_db()
+                self.assertEqual(current_default.is_global_default, not created)
+
+    def test_setting_global_default_requires_change_permission_on_the_current_default(self):
+        current_default = SavedView.objects.create(
+            owner=User.objects.create(username="Default owner"),
+            name="Admin default",
+            view="circuits:circuit_list",
+            is_global_default=True,
+        )
+        own_view = self.saved_views[0]
+        self.add_permissions("extras.add_savedview")
+        self.add_permissions("extras.change_savedview", constraints={"owner": "$user"})
+
+        with self.subTest("create"):
+            data = {"name": "My default", "view": current_default.view, "config": {}, "is_global_default": True}
+            response = self.client.post(self._get_list_url(), data, format="json", **self.header)
+            self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+            self.assertFalse(SavedView.objects.filter(name="My default").exists())
+
+        with self.subTest("update"):
+            response = self.client.patch(
+                self._get_detail_url(own_view), {"is_global_default": True}, format="json", **self.header
+            )
+            self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+            own_view.refresh_from_db()
+            self.assertFalse(own_view.is_global_default)
+
+        current_default.refresh_from_db()
+        self.assertTrue(current_default.is_global_default)
+
     def test_set_global_default_with_change_permission(self):
         self.add_permissions("extras.change_savedview")
         instance = self.saved_views[0]
@@ -5157,6 +5207,14 @@ class StaticGroupAssociationTest(APIViewTestCases.APIViewTestCase):
             if record["id"] == str(sga1.id):
                 found_sga1 = True
         self.assertTrue(found_sga1)
+
+    def test_dynamic_group_filter_honors_view_constraints(self):
+        permitted_sga = StaticGroupAssociation.objects.filter(dynamic_group=self.dg1).first()
+        self.add_permissions("extras.view_staticgroupassociation", constraints={"pk": str(permitted_sga.pk)})
+
+        response = self.client.get(f"{self._get_list_url()}?dynamic_group={self.dg1.pk}", **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual([record["id"] for record in response.data["results"]], [str(permitted_sga.pk)])
 
     def test_changes_to_hidden_groups_not_permitted(self):
         """Test that the REST API cannot create/update/delete hidden associations."""
