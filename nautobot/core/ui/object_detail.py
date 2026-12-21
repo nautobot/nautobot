@@ -2900,8 +2900,9 @@ class _JobModalButton(Button):
 
     class_path = None
     advanced_fields = ()
-    # Fields the launching context already answers, and that the modal therefore does not render at all.
-    # Unlike `advanced_fields`, which only collapses a field out of the way, these leave the form entirely.
+    # Fields whose values the launching context already supplies. The modal does not render these fields.
+    # `advanced_fields` only moves a field into the collapsed Advanced Settings section; these fields are
+    # removed from the form.
     hidden_fields = ()
     # Fields the launching context decides, and so are not the user's to change once the modal is open.
     # Only ever applied in the modal, and only to a field the trigger actually supplied a value for; the
