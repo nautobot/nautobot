@@ -77,6 +77,19 @@ class RewriteLinksTestCase(unittest.TestCase):
         self.assertEqual(grn.rewrite_links(source, PAGE, BASE_URL), expected)
 
 
+class FixAdvisoryLinksTestCase(unittest.TestCase):
+    def test_advisory_issue_links_point_to_the_advisory(self):
+        source = (
+            "- [#GHSA-37vj-hj5p-776g](https://github.com/nautobot/nautobot/issues/GHSA-37vj-hj5p-776g), "
+            "[#1234](https://github.com/nautobot/nautobot/issues/1234) - Fixed a thing."
+        )
+        expected = (
+            "- [GHSA-37vj-hj5p-776g](https://github.com/nautobot/nautobot/security/advisories/GHSA-37vj-hj5p-776g), "
+            "[#1234](https://github.com/nautobot/nautobot/issues/1234) - Fixed a thing."
+        )
+        self.assertEqual(grn.fix_advisory_links(source), expected)
+
+
 class ConvertAdmonitionsTestCase(unittest.TestCase):
     def test_admonition_becomes_github_alert(self):
         source = textwrap.dedent("""\
@@ -219,6 +232,18 @@ class GenerateTestCase(unittest.TestCase):
             notes,
             "## v3.4.0rc1 (2027-01-01)\n\n"
             "- See [docs](https://docs.nautobot.com/projects/core/en/v3.4.0rc1/user-guide/other/).",
+        )
+
+    def test_patch_release_links_security_advisories(self):
+        draft = (
+            "## v3.4.1 (2027-02-01)\n\n### Security in v3.4.1\n\n"
+            "- [#GHSA-37vj-hj5p-776g](https://github.com/nautobot/nautobot/issues/GHSA-37vj-hj5p-776g) - Fixed it.\n"
+        )
+        notes = grn.generate("3.4.1", self.docs_dir, START_STRING, towncrier_draft=draft)
+        self.assertIn(
+            "- [GHSA-37vj-hj5p-776g](https://github.com/nautobot/nautobot/security/advisories/GHSA-37vj-hj5p-776g)"
+            " - Fixed it.",
+            notes,
         )
 
     def test_patch_release_without_draft_is_an_error(self):

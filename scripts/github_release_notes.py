@@ -3,7 +3,8 @@
 - For a final X.Y.0 release, the body is the release overview from `nautobot/docs/release-notes/version-X.Y.md`,
   meaning everything above the towncrier start string, without the page's title.
 - For any other release (patch releases and all prereleases), the body is the `towncrier build --draft` output,
-  read from the file given with `--towncrier-draft`.
+  read from the file given with `--towncrier-draft`. Towncrier links change fragments named after a security advisory
+  (`GHSA-xxxx-xxxx-xxxx`) as if they were issues, so the script rewrites those links to point to the advisory.
 
 In both cases, the script rewrites the documentation-relative links (such as `../user-guide/foo.md#bar`) into
 absolute links to the version-specific documentation on docs.nautobot.com. It also converts mkdocs admonitions
@@ -61,6 +62,11 @@ URL_SCHEME_RE = re.compile(r"^[a-zA-Z][a-zA-Z0-9+.-]*:")
 DATA_TABLE_RE = re.compile(r"^(?P<indent>[ \t]*)\{data-table[ \t]+[^}]+\}[ \t]*$", re.MULTILINE)
 COMMENT_LINE_RE = re.compile(r"^[ \t]*<!--[\s\S]*?-->[ \t]*$", re.MULTILINE)
 SUMMARY_CODE_RE = re.compile(r"`([^`]+)`")
+# A towncrier issue link (per `issue_format` in pyproject.toml) for a change fragment named after a security advisory.
+ADVISORY_ISSUE_LINK_RE = re.compile(
+    r"\[#(?P<ghsa>GHSA(?:-[0-9a-z]{4}){3})\]\(https://github\.com/nautobot/nautobot/issues/(?P=ghsa)\)"
+)
+ADVISORY_URL = "https://github.com/nautobot/nautobot/security/advisories/{ghsa}"
 
 
 def is_overview_release(version):
@@ -246,6 +252,14 @@ def extract_overview(text, start_string):
     return re.sub(r"\n{3,}", "\n\n", overview)
 
 
+def fix_advisory_links(text):
+    """Rewrite towncrier's issue links for `GHSA-xxxx-xxxx-xxxx` fragments into links to the security advisory."""
+    return ADVISORY_ISSUE_LINK_RE.sub(
+        lambda m: f"[{m.group('ghsa')}]({ADVISORY_URL.format(ghsa=m.group('ghsa'))})",
+        text,
+    )
+
+
 def to_github_markdown(text, page_path, base_url):
     """Convert Markdown from the docs page `page_path` into Markdown for a GitHub release or PR description."""
     text = convert_admonitions(text)
@@ -275,7 +289,7 @@ def generate(version, docs_dir, start_string, towncrier_draft=None):
 
     if towncrier_draft is None:
         raise ValueError(f"Version {version} is not a final X.Y.0 release, so --towncrier-draft is required")
-    return to_github_markdown(towncrier_draft.strip(), page_path, base_url)
+    return to_github_markdown(fix_advisory_links(towncrier_draft.strip()), page_path, base_url)
 
 
 def main(argv=None):
