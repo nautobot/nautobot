@@ -51,7 +51,7 @@ const KNOWN_ERRORS = [
   },
 ];
 
-/** Describe an error without its line and column, which can change when the CSS changes. */
+/** Return a string that identifies an error. The string leaves out the line and column, because they change when the CSS changes. */
 const describeError = (error, css) => {
   if (error.name === 'SyntaxMatchError' && error.property) {
     return `${error.property}: ${error.css}`;
@@ -86,7 +86,7 @@ for (const key of new Set([...expectedCounts.keys(), ...actualCounts.keys()])) {
   const expected = expectedCounts.get(key) ?? 0;
   const actual = actualCounts.get(key) ?? 0;
   if (actual !== expected) {
-    // An inline SVG can make the value very long.
+    // Cut the key to 160 characters in the message, because an inline SVG in a CSS value can make it very long.
     const text = key.length > 160 ? `${key.slice(0, 160)}...` : key;
     problems.push(`found ${actual}, expected ${expected}: ${text}`);
   }
