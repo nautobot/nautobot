@@ -7,7 +7,7 @@ from django.test import TestCase
 from nautobot.core.testing.models import ModelTestCases
 from nautobot.dcim.choices import InterfaceTypeChoices
 from nautobot.dcim.factory import DeviceFactory
-from nautobot.dcim.models import Device, Interface, Module
+from nautobot.dcim.models import Device, Interface, Location, LocationType, Module
 from nautobot.extras.models import Status
 from nautobot.ipam.models import IPAddress, VLAN, VLANGroup
 from nautobot.tenancy.factory import TenantFactory
@@ -530,3 +530,47 @@ class VPNTerminationModelTestCase(VPNTerminationFixtureMixin, ModelTestCases.Bas
 
         vpn.delete()
         self.assertFalse(models.VPNTermination.objects.filter(pk=termination_pk).exists())
+
+
+class VPNGroupModelTestCase(TestCase):
+    """Behavioral tests for VPNGroup."""
+
+    def test_range_is_required(self):
+        group = models.VPNGroup(name="No Range Group")
+        with self.assertRaises(ValidationError) as context:
+            group.full_clean()
+        self.assertIn("range", context.exception.message_dict)
+
+    def test_range_accepts_the_full_vni_range(self):
+        models.VPNGroup(name="Full Range Group", range="1-16777214").full_clean()
+
+    def test_range_outside_vni_bounds_is_rejected(self):
+        for vpn_range in ("0-100", "16777000-16777215"):
+            with self.subTest(range=vpn_range):
+                group = models.VPNGroup(name=f"Out Of Bounds Group {vpn_range}", range=vpn_range)
+                with self.assertRaises(ValidationError) as context:
+                    group.full_clean()
+                self.assertIn("range", context.exception.message_dict)
+
+    def test_range_is_normalized(self):
+        group = models.VPNGroup(name="Normalized Range Group", range="300-399, 100-199,200-299")
+        group.full_clean()
+        self.assertEqual(group.range, "100-399")
+
+    def test_location_type_must_allow_vpn_groups(self):
+        location_type = LocationType.objects.create(name="VPN Group Test Location Type")
+        location = Location.objects.create(
+            name="VPN Group Test Location",
+            location_type=location_type,
+            status=Status.objects.get_for_model(Location).first(),
+        )
+        group = models.VPNGroup(name="Located Group", range="1-100", location=location)
+        with self.assertRaises(ValidationError) as context:
+            group.full_clean()
+        self.assertIn("location", context.exception.message_dict)
+
+        location_type.content_types.add(ContentType.objects.get_for_model(models.VPNGroup))
+        group.full_clean()
+
+    def test_str(self):
+        self.assertEqual(str(models.VPNGroup(name="Group A", range="1-10")), "Group A")
