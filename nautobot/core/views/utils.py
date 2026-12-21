@@ -38,6 +38,13 @@ logger = logging.getLogger(__name__)
 
 METRICS_CACHE_KEY = "nautobot_app_metrics_cache"
 OVERVIEW_TEMPLATE = "components/htmx/overview.html"
+# For each bulk action, the view type to pass to get_view_for_model() and the `action` value to set on
+# that view before calling its alter_queryset(). For any other action, the model's list view is used
+# ("List", "list").
+BULK_VIEW_SCOPE_BY_ACTION = {
+    "delete": ("BulkDelete", "bulk_destroy"),
+    "change": ("BulkEdit", "bulk_update"),
+}
 always_generated_metrics = [
     "nautobot_app_metrics_processing_ms"  # Always generate this metric to track the processing time of Nautobot App metrics, improved with caching.
 ]
@@ -677,7 +684,18 @@ def generate_latest_with_cache(registry=REGISTRY):
 
 
 def get_bulk_queryset_from_view(
-    user, content_type, filter_query_params, pk_list, saved_view_id, action, delete_all=None, edit_all=None, log=None
+    user,
+    content_type,
+    filter_query_params,
+    pk_list,
+    saved_view_id,
+    action,
+    delete_all=None,
+    edit_all=None,
+    log=None,
+    is_all=None,
+    view_type=None,
+    view_action=None,
 ):
     """
     Return a queryset for bulk operations based on the provided parameters.
@@ -688,10 +706,20 @@ def get_bulk_queryset_from_view(
         filter_query_params: A dictionary of filter parameters to apply to the queryset as produced by convert_querydict_to_dict(request.GET).
         pk_list: A list of primary keys to include, when not using a filter.
         saved_view_id: (Optional) UUID of a saved view to apply additional filters from.
-        action: The action being performed, either "delete" or "change".
+        action: The permission that the user must have on the objects, such as "view", "change" or "delete".
         delete_all: Boolean indicating whether a "delete" action applies to all (filtered) objects rather than pk_list.
+            Retained for backward compatibility. New callers should pass `is_all` instead.
         edit_all: Boolean indicating whether a "change" action applies to all (filtered) objects rather than pk_list.
+            Retained for backward compatibility. New callers should pass `is_all` instead.
         log: (Optional) Logger to use; defaults to this module's logger.
+        is_all: Boolean indicating whether the action applies to all (filtered) objects rather than pk_list. Takes
+            precedence over `delete_all` and `edit_all`.
+        view_type: (Optional) The view type to pass to `get_view_for_model`, for example "List" or
+            "BulkEdit". If not given, the value for `action` in `BULK_VIEW_SCOPE_BY_ACTION` is used, or "List"
+            for any other action.
+        view_action: (Optional) The `action` value to set on that view before calling its `alter_queryset()`,
+            for example "list" or "bulk_update". If not given, the value for `action` in
+            `BULK_VIEW_SCOPE_BY_ACTION` is used, or "list" for any other action.
 
     Returns:
         A Django queryset representing the objects to be affected by the bulk operation.
@@ -710,26 +738,26 @@ def get_bulk_queryset_from_view(
     if not log:
         log = logger
 
-    action_valid = (action == "delete" and delete_all is not None) or (action == "change" and edit_all is not None)
-    if not action_valid:
-        raise RuntimeError(
-            f"Invalid parameters *_all param for action {action}, got: delete_all={delete_all}, edit_all={edit_all}"
-        )
+    if is_all is None:
+        if action == "delete":
+            is_all = delete_all
+        elif action == "change":
+            is_all = edit_all
+        if is_all is None:
+            raise RuntimeError(
+                f"No scope given for action {action}, got: delete_all={delete_all}, edit_all={edit_all}, is_all=None"
+            )
 
-    view_name = None
-    is_all = None
-    # Based on action_valid one of these must be True
-    if action == "delete":
-        view_name = "BulkDelete"
-        is_all = delete_all
-    elif action == "change":
-        view_name = "BulkEdit"
-        is_all = edit_all
+    default_view_type, default_view_action = BULK_VIEW_SCOPE_BY_ACTION.get(action, ("List", "list"))
+    if view_type is None:
+        view_type = default_view_type
+    if view_action is None:
+        view_action = default_view_action
 
     # The view_class is determined from model on purpose, as view_class the view as a param, will not work
     # with a job. It is better to be consistent with each with sending the same params that will
     # always be available from to the confirmation page and to the job.
-    view_class = get_view_for_model(model, view_type=view_name)
+    view_class = get_view_for_model(model, view_type=view_type)
 
     if not view_class:
         raise RuntimeError(f"No view found for model {model} to determine base queryset.")
@@ -749,8 +777,9 @@ def get_bulk_queryset_from_view(
         """Instantiate the given view and return its alter_queryset() result using the synthetic request."""
         scoping_view = scoping_view_class()
         scoping_view.request = synthetic_request
-        # Map to the permission-bearing UI action so the view's get_action()/restrict() line up with `action`.
-        scoping_view.action = "bulk_destroy" if action == "delete" else "bulk_update"
+        # Set the UI action that get_action() maps to the permission in `action` (for example "bulk_destroy"
+        # maps to "delete"), so that the view's alter_queryset() restricts by the same permission.
+        scoping_view.action = view_action
         scoping_view.kwargs = {}
         return scoping_view.alter_queryset(synthetic_request)
 
@@ -758,7 +787,7 @@ def get_bulk_queryset_from_view(
         # Case: NautobotUIViewSet
         queryset = scoped_queryset(view_class)
     else:
-        # Case: Legacy bulk views (BulkDeleteView/BulkEditView)
+        # Case: a view without alter_queryset(), such as a legacy BulkDeleteView/BulkEditView
         list_view_class = get_view_for_model(model, view_type="List")
         if list_view_class is not None and hasattr(list_view_class, "alter_queryset"):
             # Case: Legacy list view (ObjectListView) with alter_queryset

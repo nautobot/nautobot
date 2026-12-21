@@ -429,6 +429,52 @@ class GetBulkQuerysetFromViewTestCase(TestCase):
         )
         self.assertQuerySetEqual(qs, VRF.objects.filter(name=self.vrfs[2].name), ordered=False)
 
+    def test_action_other_than_delete_or_change(self):
+        """An action with no bulk view uses the list view's alter_queryset() and restricts by its own permission."""
+        vrf = self.vrfs[2]
+        self.user.is_superuser = False
+        self.user.save()
+        self.add_permissions("ipam.view_vrf", constraints={"name": vrf.name})
+
+        qs = get_bulk_queryset_from_view(
+            user=self.user,
+            content_type=self.content_type,
+            filter_query_params={},
+            pk_list=[],
+            saved_view_id=None,
+            action="view",
+            is_all=True,
+        )
+        self.assertQuerySetEqual(qs, [vrf], ordered=False)
+
+    def test_is_all_false_and_no_pk_list(self):
+        """For an action that has no bulk view, return no objects when `is_all` is False and `pk_list` is empty."""
+        qs = get_bulk_queryset_from_view(
+            user=self.user,
+            content_type=self.content_type,
+            filter_query_params={},
+            pk_list=[],
+            saved_view_id=None,
+            action="view",
+            is_all=False,
+        )
+        self.assertEqual(qs.count(), 0)
+
+    def test_is_all_takes_precedence_over_edit_all(self):
+        """Given both `edit_all` and `is_all`, `is_all` is the flag the function acts on."""
+        vrf = self.vrfs[2]
+        qs = get_bulk_queryset_from_view(
+            user=self.user,
+            content_type=self.content_type,
+            edit_all=True,
+            is_all=False,
+            filter_query_params={},
+            pk_list=[vrf.pk],
+            saved_view_id=None,
+            action="change",
+        )
+        self.assertQuerySetEqual(qs, [vrf], ordered=False)
+
     def test_querydict_ignores(self):
         """is_all and not saved_view_id: Return queryset filtered by filter_query_params (name)"""
         filter_query_params = {"name": [self.vrfs[7].name], "per_page": [10]}
@@ -476,6 +522,18 @@ class GetBulkQuerysetFromViewTestCase(TestCase):
                 pk_list=[],
                 saved_view_id=None,
                 action="change",  # edit_all is missing
+            )
+
+    def test_runtime_error_when_scope_missing_for_other_action(self):
+        """Raise RuntimeError when `is_all` is not passed for an action that has no `*_all` parameter."""
+        with self.assertRaises(RuntimeError):
+            get_bulk_queryset_from_view(
+                user=self.user,
+                content_type=self.content_type,
+                filter_query_params={},
+                pk_list=[],
+                saved_view_id=None,
+                action="view",
             )
 
     def test_is_all_and_saved_view__with_no_filter_params(self):
@@ -645,6 +703,39 @@ class GetBulkQuerysetFromViewScopingTestCase(TestCase):
                 action="delete",
             )
         self.assertQuerySetEqual(qs, self.visible, ordered=False)
+
+    def test_view_type_and_view_action_override_the_defaults(self):
+        """Explicit `view_type` and `view_action` override what would be otherwise selected from `action`."""
+        from example_app.models import ExampleModel
+
+        scoped_with = {}
+
+        class FakeScopingView:
+            queryset = ExampleModel.objects.all()
+            action = None  # set by get_bulk_queryset_from_view() before scoping
+
+            def alter_queryset(self, request):
+                scoped_with["view_action"] = self.action
+                return self.queryset
+
+        def fake_get_view_for_model(_model, view_type=""):
+            scoped_with["view_type"] = view_type
+            return FakeScopingView
+
+        with mock.patch("nautobot.core.views.utils.get_view_for_model", side_effect=fake_get_view_for_model):
+            get_bulk_queryset_from_view(
+                user=self.user,
+                content_type=self.content_type,
+                filter_query_params={},
+                pk_list=[],
+                saved_view_id=None,
+                action="delete",
+                is_all=True,
+                view_type="List",
+                view_action="list",
+            )
+
+        self.assertEqual(scoped_with, {"view_type": "List", "view_action": "list"})
 
 
 class HasOverviewTestCase(TestCase):
