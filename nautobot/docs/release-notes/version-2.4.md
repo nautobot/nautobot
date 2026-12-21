@@ -281,6 +281,38 @@ As Python 3.8 has reached end-of-life, Nautobot 2.4 requires a minimum of Python
 
 <!-- towncrier release notes start -->
 
+## v2.4.49 (2026-12-21)
+
+### Security in v2.4.49
+
+- [GHSA-cvgw-xvrj-67m9](https://github.com/nautobot/nautobot/security/advisories/GHSA-cvgw-xvrj-67m9) - Fixed user-authored Jinja2 templates being able to test password guesses against other users' accounts.
+- [GHSA-gm4p-rj53-r7qg](https://github.com/nautobot/nautobot/security/advisories/GHSA-gm4p-rj53-r7qg) - Fixed URL-type custom field values with a disallowed URL scheme being accepted through the REST API and rendered as clickable links.
+- [GHSA-37vj-hj5p-776g](https://github.com/nautobot/nautobot/security/advisories/GHSA-37vj-hj5p-776g) - Fixed user-authored Jinja2 templates being able to read the single sign-on provider tokens stored for other users.
+- [GHSA-3xc2-mjcm-cm8f](https://github.com/nautobot/nautobot/security/advisories/GHSA-3xc2-mjcm-cm8f) - Fixed user-authored Jinja2 templates being able to read or infer sensitive field values through query and model methods whose field arguments were not checked.
+- [#9938](https://github.com/nautobot/nautobot/issues/9938) - Updated Device and Virtual Machine edit forms to omit primary IP candidates that the user lacks permission to view.
+- [#9974](https://github.com/nautobot/nautobot/issues/9974) - Updated dependency `urllib3` to `~2.8.1` to mitigate multiple vulnerabilities.
+- [#9974](https://github.com/nautobot/nautobot/issues/9974) - Updated optional dependency `mysqlclient` to `~2.3.2` to mitigate GHSA-m9c3-99x3-77g6.
+- [#9974](https://github.com/nautobot/nautobot/issues/9974) - Updated development dependency `mkdocs-material` to `~9.8.3` to mitigate multiple vulnerabilities.
+
+### Added in v2.4.49
+
+- [GHSA-37vj-hj5p-776g](https://github.com/nautobot/nautobot/security/advisories/GHSA-37vj-hj5p-776g) - Added the `TEMPLATE_ALLOWED_APP_LABELS` setting to let user-authored Jinja2 templates reach the models of additional Django apps.
+
+### Changed in v2.4.49
+
+- [GHSA-gm4p-rj53-r7qg](https://github.com/nautobot/nautobot/security/advisories/GHSA-gm4p-rj53-r7qg) - Changed URL-type custom field values to only permit URL schemes listed in the `ALLOWED_URL_SCHEMES` setting (relative URLs are still allowed) on all write paths, including the REST API and CSV import.
+- [GHSA-gm4p-rj53-r7qg](https://github.com/nautobot/nautobot/security/advisories/GHSA-gm4p-rj53-r7qg) - Changed the `hyperlinked_field` template filter to render a value as plain text instead of a link when the link's URL scheme is not listed in the `ALLOWED_URL_SCHEMES` setting.
+- [GHSA-37vj-hj5p-776g](https://github.com/nautobot/nautobot/security/advisories/GHSA-37vj-hj5p-776g) - Changed user-authored Jinja2 templates to only reach the models of an allowlist of apps, which include select Django apps, Nautobot, and any installed Apps.
+
+### Fixed in v2.4.49
+
+- [#9844](https://github.com/nautobot/nautobot/issues/9844) - Fixed cluster edits failing when a host device belongs to a descendant of the cluster location.
+- [#9866](https://github.com/nautobot/nautobot/issues/9866) - Fixed the Device and Virtual Machine edit forms running extra database queries for every interface IP assignment when building the primary IP choices.
+
+### Housekeeping in v2.4.49
+
+- [#9921](https://github.com/nautobot/nautobot/issues/9921) - Corrected release-note file structure to avoid needing to manually fix it up for markdownlint each time towncrier runs.
+
 ## v2.4.48 (2026-12-02)
 
 ### Security in v2.4.48
