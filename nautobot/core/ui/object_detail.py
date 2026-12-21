@@ -3026,13 +3026,13 @@ class _JobModalButton(Button):
         return None
 
     def get_run_button_label(self, request):
-        """The text for the button that submits the Job form in the modal.
+        """Return the text for the button that submits the Job form in the modal.
 
         Args:
-            request (HttpRequest): The request that is opening the modal, carrying the inputs the trigger posted.
+            request (HttpRequest): The request that opens the modal. It contains the inputs that the trigger posted.
 
         Returns:
-            (str): `run_button_label` unless a subclass derives one from what the user selected.
+            (str): `run_button_label`, unless a subclass computes a label from the user's selection.
         """
         return self.run_button_label
 
