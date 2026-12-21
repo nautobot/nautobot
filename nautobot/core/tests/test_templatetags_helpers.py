@@ -55,6 +55,32 @@ class NautobotTemplatetagsHelperTest(TestCase):
             f'<a href="/dcim/locations/{location.pk}/" title="An important location">{location!s}</a>',
         )
 
+    def test_hyperlinked_field(self):
+        self.assertEqual(helpers.hyperlinked_field(None), helpers.placeholder(None))
+        for hyperlink in ["https://example.com/a?b=c", "/dcim/locations/", "mailto:admin@example.com"]:
+            with self.subTest(hyperlink=hyperlink):
+                self.assertEqual(
+                    helpers.hyperlinked_field("Text", hyperlink), format_html('<a href="{}">Text</a>', hyperlink)
+                )
+        self.assertEqual(
+            helpers.hyperlinked_field("https://example.com/"),
+            '<a href="https://example.com/">https://example.com/</a>',
+        )
+
+    def test_hyperlinked_field_disallowed_scheme_renders_text(self):
+        for hyperlink in [
+            "javascript:alert('xss')",
+            "  JavaScript:alert('xss')",
+            "\x01javascript:alert('xss')",
+            "data:text/html,<script>alert('xss')</script>",
+        ]:
+            with self.subTest(hyperlink=hyperlink):
+                rendered = helpers.hyperlinked_field(hyperlink)
+                self.assertNotIn("<a", rendered)
+                self.assertNotIn("<script>", rendered)
+                self.assertEqual(rendered, format_html("{}", hyperlink))
+                self.assertEqual(helpers.hyperlinked_field("Text", hyperlink), "Text")
+
     def test_hyperlinked_email(self):
         self.assertEqual(
             helpers.hyperlinked_email("admin@example.com"), '<a href="mailto:admin@example.com">admin@example.com</a>'

@@ -5363,6 +5363,30 @@ class ObjectMetadataTest(APIViewTestCases.APIViewTestCase):
         response = self.client.post(self._get_list_url(), data, format="json", **self.header)
         self.assertHttpStatus(response, status.HTTP_201_CREATED)
 
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_create_url_value_with_disallowed_scheme_is_rejected(self):
+        """The REST API applies the same URL scheme allow-list as the UI form."""
+        metadata_type = MetadataType.objects.create(
+            name="URL Metadata Type", data_type=MetadataTypeDataTypeChoices.TYPE_URL
+        )
+        metadata_type.content_types.set([ContentType.objects.get_for_model(Location)])
+        location = Location.objects.filter(associated_object_metadata__isnull=True).first()
+        data = {
+            "metadata_type": metadata_type.pk,
+            "scoped_fields": ["comments"],
+            "value": "javascript:alert(1)",
+            "assigned_object_type": "dcim.location",
+            "assigned_object_id": str(location.pk),
+        }
+        self.add_permissions("extras.add_objectmetadata")
+        response = self.client.post(self._get_list_url(), data, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(ObjectMetadata.objects.filter(metadata_type=metadata_type).exists())
+
+        data["value"] = "https://example.com/runbook"
+        response = self.client.post(self._get_list_url(), data, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_201_CREATED)
+
     @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
     def test_update_and_delete_do_not_require_view_permission_on_assigned_object(self):
         """Testing that update and delete do not require view permission on the assigned object."""

@@ -1092,7 +1092,7 @@ class CustomFieldColumn(django_tables2.Column):
         elif self.customfield.type == choices.CustomFieldTypeChoices.TYPE_SELECT and value is not None:
             value = format_html('<span class="badge bg-secondary">{}</span>', value)
         elif self.customfield.type == choices.CustomFieldTypeChoices.TYPE_URL and value:
-            value = format_html('<a href="{}">{}</a>', value, value)
+            value = helpers.hyperlinked_field(value)
         # else (TEXT, INTEGER, DATE) or None value -- no need to do special rendering
 
         return value
