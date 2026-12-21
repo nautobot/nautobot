@@ -1,9 +1,10 @@
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.db import models
 
 from nautobot.core.constants import CHARFIELD_MAX_LENGTH
 from nautobot.core.models import BaseModel
-from nautobot.core.models.fields import JSONArrayField
+from nautobot.core.models.fields import JSONArrayField, PositiveRangeNumberTextField
 from nautobot.core.models.generics import PrimaryModel
 from nautobot.extras.models import RoleField, StatusField
 from nautobot.extras.utils import extras_features
@@ -255,6 +256,65 @@ class VPNProfilePhase2PolicyAssignment(BaseModel):
 
     def __str__(self):
         return f"{self.vpn_profile}: {self.vpn_phase2_policy}"
+
+
+@extras_features(
+    "custom_links",
+    "custom_validators",
+    "export_templates",
+    "graphql",
+    "locations",
+    "webhooks",
+)
+class VPNGroup(PrimaryModel):  # pylint: disable=too-many-ancestors
+    """A pool of VPN identifiers, such as VXLAN VNIs, from which VPNs get their identifier."""
+
+    name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, unique=True)
+    description = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
+    location = models.ForeignKey(
+        to="dcim.Location",
+        on_delete=models.PROTECT,
+        related_name="vpn_groups",
+        blank=True,
+        null=True,
+    )
+    tenant = models.ForeignKey(
+        to="tenancy.Tenant",
+        on_delete=models.SET_NULL,
+        related_name="vpn_groups",
+        blank=True,
+        null=True,
+    )
+    service_type = models.CharField(
+        max_length=CHARFIELD_MAX_LENGTH,
+        choices=choices.VPNServiceTypeChoices,
+        blank=True,
+        help_text="Optional service type of the VPNs in this group, for example VXLAN-EVPN.",
+    )
+    range = PositiveRangeNumberTextField(
+        min_boundary=choices.VPNServiceTypeChoices.VXLAN_VNI_MIN,
+        max_boundary=choices.VPNServiceTypeChoices.VXLAN_VNI_MAX,
+        help_text="Permitted VPN ID range(s) as a comma-separated list, for example '10000-19999,30000'.",
+    )
+
+    clone_fields = ["description", "location", "tenant", "service_type", "range"]
+
+    class Meta:
+        ordering = ("name",)
+        verbose_name = "VPN group"
+        verbose_name_plural = "VPN groups"
+
+    def __str__(self):
+        return self.name
+
+    def clean(self):
+        super().clean()
+
+        if self.location is not None:
+            if ContentType.objects.get_for_model(self) not in self.location.location_type.content_types.all():
+                raise ValidationError(
+                    {"location": f'VPN groups may not associate to locations of type "{self.location.location_type}".'}
+                )
 
 
 def numeric_vpn_id(vpn_id):
