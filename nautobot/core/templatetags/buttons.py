@@ -208,9 +208,12 @@ def _disabled_trigger_attrs(button_id, title):
 def bulk_action_trigger_attrs(context, model, button_id):
     """Build the attributes that open a bulk action job modal for the current selection.
 
-    Which inputs the Job takes is read from the registered button `fixed_fields`: those naming a
-    selection are resolved in the browser at click time, the rest describe the launching view and are
-    resolved here. Inputs the Job ignores for the selection the user made are not rendered at all.
+    The `fixed_fields` of the registered button list the inputs that the Job takes. The browser computes
+    the inputs that describe the selection (`pk_list`, `delete_all`, `edit_all`) when the user clicks the
+    button. This function computes the inputs that describe the list view (`content_type`,
+    `filter_query_params`, `saved_view_id`). Inputs that the Job ignores for the current selection are
+    left out of the form and out of the request.
+    """
     """
     button = registry["job_modal_buttons"].get(button_id)
     request = context["request"]
