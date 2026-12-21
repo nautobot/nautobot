@@ -290,6 +290,9 @@ As Python 3.8 has reached end-of-life, Nautobot 2.4 requires a minimum of Python
 - [GHSA-37vj-hj5p-776g](https://github.com/nautobot/nautobot/security/advisories/GHSA-37vj-hj5p-776g) - Fixed user-authored Jinja2 templates being able to read the single sign-on provider tokens stored for other users.
 - [GHSA-3xc2-mjcm-cm8f](https://github.com/nautobot/nautobot/security/advisories/GHSA-3xc2-mjcm-cm8f) - Fixed user-authored Jinja2 templates being able to read or infer sensitive field values through query and model methods whose field arguments were not checked.
 - [#9938](https://github.com/nautobot/nautobot/issues/9938) - Updated Device and Virtual Machine edit forms to omit primary IP candidates that the user lacks permission to view.
+- [#9974](https://github.com/nautobot/nautobot/issues/9974) - Updated dependency `urllib3` to `~2.8.1` to mitigate multiple vulnerabilities.
+- [#9974](https://github.com/nautobot/nautobot/issues/9974) - Updated optional dependency `mysqlclient` to `~2.3.2` to mitigate GHSA-m9c3-99x3-77g6.
+- [#9974](https://github.com/nautobot/nautobot/issues/9974) - Updated development dependency `mkdocs-material` to `~9.8.3` to mitigate multiple vulnerabilities.
 
 ### Added in v2.4.49
 
