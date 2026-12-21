@@ -3223,17 +3223,19 @@ class BulkDeleteObjectsModalButton(_JobModalButton):
     fixed_fields = ("content_type", "pk_list", "delete_all", "filter_query_params", "saved_view_id")
 
     def get_run_button_label(self, request):
-        """Name the objects the Job would actually delete, counted the way the Job selects them.
+        """Return a label that states how many objects of which type the Job would delete.
+
+        The count uses `get_bulk_queryset_from_view()`, the same function that the Job uses to select the objects.
 
         Args:
-            request (HttpRequest): The request that is opening the modal, carrying the selection the trigger posted.
+            request (HttpRequest): The request that opens the modal. It contains the selection that the
+                trigger posted.
 
         Returns:
-            (str): A label naming the count and the model, or `run_button_label` when the posted selection
-                cannot be resolved. The label is cosmetic, so a payload the Job would reject falls back to
-                the static label instead of raising.
+            (str): A label that states the count and the model, or `run_button_label` when the posted
+                selection cannot be resolved to a queryset. The label is only cosmetic, so a payload that
+                the Job would reject returns the static label instead of raising an exception.
         """
-        try:
             content_type = ContentType.objects.get(pk=request.POST["content_type"])
             queryset = get_bulk_queryset_from_view(
                 user=request.user,
