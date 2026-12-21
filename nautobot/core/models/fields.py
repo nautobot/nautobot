@@ -440,7 +440,7 @@ class PositiveRangeNumberTextField(models.TextField):
 
     def deconstruct(self):
         """Include the boundaries so that migrations (and historical models) keep them."""
-        name, path, args, kwargs = super().deconstruct()
+        name, path, args, kwargs = super().deconstruct()  # pylint: disable=no-member # https://github.com/pylint-dev/pylint-django/issues/477
         if self.min_boundary != 0:
             kwargs["min_boundary"] = self.min_boundary
         if self.max_boundary is not None:
