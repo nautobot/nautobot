@@ -1,13 +1,16 @@
 from constance.test import override_config
 from django.conf import settings
+from django.template import Context, Template
 from django.templatetags.static import static
 from django.test import override_settings, TestCase
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy
+from social_django.models import UserSocialAuth
 
 from nautobot.core.templatetags import helpers
 from nautobot.dcim import models
 from nautobot.ipam.models import VLAN
+from nautobot.users.models import User
 
 from example_app.models import AnotherExampleModel, ExampleModel
 
@@ -375,6 +378,19 @@ class NautobotTemplatetagsHelperTest(TestCase):
             helpers.hyperlinked_object_target_new_tab(location, "foo"),
             f'<a href="/dcim/locations/{location.pk}/" title="An important location" target="_blank" rel="noreferrer">{location!s}</a>',
         )
+
+    def test_hyperlink_filters_can_display_objects_of_any_app_outside_jinja(self):
+        """Assert Python callers and Django templates can display an object of an app user-authored templates cannot reach.
+
+        Detail panels and tables use these filters for related objects, and an App may relate to a model of any app.
+        """
+        user = User.objects.create_user(username="hyperlink-any-app-testuser")
+        social = UserSocialAuth.objects.create(user=user, provider="test-provider", uid="test-uid")
+        for filter_name in ("hyperlinked_object", "hyperlinked_object_target_new_tab"):
+            with self.subTest(filter_name=filter_name):
+                self.assertEqual(getattr(helpers, filter_name)(social, "uid"), "test-uid")
+                template = Template(f"{{% load helpers %}}{{{{ social|{filter_name}:'uid' }}}}")
+                self.assertEqual(template.render(Context({"social": social})), "test-uid")
 
     def test_dbm(self):
         self.assertEqual(

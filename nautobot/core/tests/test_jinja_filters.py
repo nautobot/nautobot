@@ -1,5 +1,8 @@
+from datetime import timedelta
 import types
 
+from constance.models import Constance
+from django.apps import apps
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
 from django.db import connections
@@ -10,6 +13,7 @@ from django.test import override_settings, TestCase
 from jinja2.exceptions import SecurityError, TemplateAssertionError
 from netutils.utils import jinja2_convenience_function
 import regex
+from social_django.models import UserSocialAuth
 
 from nautobot.core.exceptions import SensitiveFieldError
 from nautobot.core.templating import (
@@ -395,6 +399,181 @@ class NautobotJinjaFilterTest(TestCase):
                         with self.assertRaises((SecurityError, SensitiveFieldError)):
                             data.render_jinja2(template_code=template_code, context=context)
 
+    def test_render_cannot_reach_social_auth_records(self):
+        """Assert a template cannot reach the records the single sign-on integration stores for a user.
+
+        These records hold the identity provider's access, refresh and ID tokens. They belong to a third-party
+        app and cannot declare `sensitive_fields`, so the sandbox refuses the model outright: as an object, as a
+        related manager or queryset, and as a step in a lookup path from another model.
+        """
+        user = users_models.User.objects.create_user(username="jinja-social-auth-testuser")
+        social = UserSocialAuth.objects.create(
+            user=user, provider="test-provider", uid="test-uid", extra_data={"access_token": "placeholder"}
+        )
+        note = extras_models.Note.objects.create(assigned_object=social, user=user, note="placeholder")
+        context = {
+            "user": user,
+            "social": social,
+            "note": note,
+            "location": dcim_models.Location.objects.first(),
+            "users": users_models.User.objects.all(),
+            # A bound method of an instance, as an App's context could supply one.
+            "social_value": social.serializable_value,
+            # A plain callable that returns a denied object, as an App's context could supply one.
+            "get_social": lambda: social,
+        }
+        for template_code in [
+            # Through the relation from a user.
+            "{{ user.social_auth.first().extra_data }}",
+            "{{ user.social_auth.first().access_token }}",
+            "{% for s in user.social_auth.all() %}{{ s.uid }}{% endfor %}",
+            "{{ user.social_auth.values_list('uid') | list }}",
+            "{{ user['social_auth'].first() }}",
+            "{{ (user|attr('social_auth')).first() }}",
+            # On an instance that reaches the template some other way, such as an App's context.
+            "{{ social.extra_data['access_token'] }}",
+            "{{ social.extra_data.get('access_token') }}",
+            "{{ social.user.username }}",
+            # As a step in a lookup path from another model.
+            "{{ users.filter(social_auth__uid__startswith='t').exists() }}",
+            "{{ users.exclude(social_auth__uid__startswith='t').exists() }}",
+            "{{ users.values_list('social_auth__uid') | list }}",
+            "{{ users.order_by('social_auth__uid') | list }}",
+            # `dates()` and `datetimes()` take their field path as a positional argument or by keyword.
+            "{{ users.dates('social_auth__created', 'day') | list }}",
+            "{{ users.dates(field_name='social_auth__created', kind='day') | list }}",
+            "{{ users.datetimes(field_name='social_auth__modified', kind='second') | list }}",
+            # Django's `get_next_by_<field>()` and `get_previous_by_<field>()` pass keyword arguments to a filter.
+            "{{ user.get_next_by_date_joined(social_auth__uid__startswith='t') }}",
+            "{{ user.get_previous_by_date_joined(social_auth__uid__startswith='t') }}",
+            "{{ user.serializable_value('get_next_by_date_joined')(social_auth__uid__startswith='t') }}",
+            # A manager method that takes its lookups as a dictionary rather than as keyword arguments.
+            "{{ location.tags.most_common(extra_filters={'content_types__object_permissions__users__social_auth__uid__startswith': 't'}) | list }}",
+            # As the return value of a call.
+            "{{ get_social() }}",
+            # Through a bound method of an instance handed to the template.
+            "{{ social_value('extra_data') }}",
+            # Through the hyperlink filters, which read the named attribute themselves.
+            "{{ social|hyperlinked_object('extra_data') }}",
+            "{{ social|hyperlinked_object_target_new_tab('extra_data') }}",
+            "{{ note|hyperlinked_object('assigned_object') }}",
+            "{{ note|hyperlinked_object_target_new_tab('assigned_object') }}",
+        ]:
+            with self.subTest(template_code=template_code):
+                with self.assertRaises(SecurityError):
+                    data.render_jinja2(template_code=template_code, context=context)
+
+        # Terminal access to a blocked attribute yields empty output, as for the other blocked types.
+        for template_code in [
+            "{{ user.social_auth }}",
+            "{{ user|attr('social_auth') }}",
+            "{{ social.extra_data }}",
+            "{{ social.access_token }}",
+            "{{ social|attr('extra_data') }}",
+        ]:
+            with self.subTest(template_code=template_code):
+                self.assertEqual(data.render_jinja2(template_code=template_code, context=context), "")
+
+        # The user itself, and lookups that do not pass through the denied model, keep working.
+        self.assertEqual(data.render_jinja2(template_code="{{ user.username }}", context=context), user.username)
+        self.assertEqual(
+            data.render_jinja2(
+                template_code="{{ users.filter(username=user.username).count() }}",
+                context=context,
+            ),
+            "1",
+        )
+
+    def test_render_cannot_reach_models_of_apps_outside_the_allowlist(self):
+        """Assert a template can reach only the models of Nautobot, its Apps, and Django's `auth` and `contenttypes`.
+
+        Any other installed app is refused outright, the same way as the single sign-on records, so a third-party app
+        added later is not exposed by default.
+        """
+        user = users_models.User.objects.create_user(username="jinja-allowlist-testuser")
+        user_content_type = ContentType.objects.get_for_model(users_models.User)
+        example_model = apps.get_model("example_app", "ExampleModel")
+        example_model.objects.create(name="jinja-allowlist-example")
+        context = {
+            "user": user,
+            "ct": user_content_type,
+            # A Constance instance can't be reached through any relation, but an App could hand one to a template.
+            "setting": Constance(key="JINJA_ALLOWLIST_TEST", value="placeholder"),
+            "users": users_models.User.objects.all(),
+            "examples": example_model.objects.all(),
+        }
+        for template_code in [
+            "{{ user.logentry_set.count() }}",
+            "{{ ct.logentry_set.count() }}",
+            "{{ setting.value.upper() }}",
+            "{{ users.filter(logentry__action_flag=1).exists() }}",
+        ]:
+            with self.subTest(template_code=template_code):
+                with self.assertRaises(SecurityError):
+                    data.render_jinja2(template_code=template_code, context=context)
+
+        self.assertEqual(data.render_jinja2(template_code="{{ setting.value }}", context=context), "")
+
+        # Models of Nautobot's own apps, of an installed App, and of `auth` and `contenttypes` stay reachable.
+        for template_code, expected in [
+            ("{{ user.username }}", user.username),
+            ("{{ user.groups.count() }}", "0"),
+            ("{{ ct.model }}", "user"),
+            ("{{ examples.filter(name='jinja-allowlist-example').count() }}", "1"),
+        ]:
+            with self.subTest(template_code=template_code):
+                self.assertEqual(data.render_jinja2(template_code=template_code, context=context), expected)
+
+    @override_settings(TEMPLATE_ALLOWED_APP_LABELS=["admin"])
+    def test_render_can_reach_models_of_additionally_allowed_apps(self):
+        """Assert `TEMPLATE_ALLOWED_APP_LABELS` makes an app's models reachable from a template."""
+        user = users_models.User.objects.create_user(username="jinja-additional-allowlist-testuser")
+        context = {"user": user, "users": users_models.User.objects.all()}
+        for template_code, expected in [
+            ("{{ user.logentry_set.count() }}", "0"),
+            ("{{ users.filter(logentry__action_flag=1).exists() }}", "False"),
+        ]:
+            with self.subTest(template_code=template_code):
+                self.assertEqual(data.render_jinja2(template_code=template_code, context=context), expected)
+
+    def test_render_cannot_call_user_password_methods(self):
+        """Assert a template cannot call the methods of a user object that operate on the stored password hash.
+
+        `User.password` itself is a sensitive field, but these are ordinary public methods: one would let a template
+        test password guesses against any user it can reach, others report on or derive a value from the stored
+        hash, and the rest change it.
+        """
+        password = "probe-password-value"  # noqa: S105  # hardcoded-password-string -- ok as this is test code only
+        user = users_models.User.objects.create_user(username="jinja-password-methods-testuser", password=password)
+        context = {"user": user}
+        for template_code in [
+            "{{ user.check_password('guess') }}",
+            "{{ user.set_password('replacement') }}",
+            "{{ user.set_unusable_password() }}",
+            "{{ user.has_usable_password() }}",
+            "{{ user.get_session_auth_hash() }}",
+            "{{ user.get_session_auth_fallback_hash() | list }}",
+            # Subscript syntax reaches `Environment.getitem()` rather than `getattr()`.
+            "{{ user['check_password']('guess') }}",
+            "{{ (user|attr('check_password'))('guess') }}",
+            # `serializable_value()` falls back to a plain `getattr()` for a name that is not a field, handing the
+            # bound method back without passing through the sandbox's attribute check.
+            "{{ user.serializable_value('check_password')('guess') }}",
+            "{{ user.serializable_value('set_password')('replacement') }}",
+        ]:
+            with self.subTest(template_code=template_code):
+                with self.assertRaises(SecurityError):
+                    data.render_jinja2(template_code=template_code, context=context)
+
+        # None of the refused calls ran, so the password is unchanged.
+        self.assertTrue(user.check_password(password))
+        self.assertTrue(user.has_usable_password())
+        # Other user methods keep working.
+        self.assertEqual(
+            data.render_jinja2(template_code="{{ user.get_username() }}", context=context),
+            user.username,
+        )
+
     def test_render_allows_reading_a_non_sensitive_field_by_name(self):
         """Assert the read-by-name denial is scoped to sensitive fields, so field introspection keeps working."""
         user = users_models.User.objects.create_user(username="jinja-read-by-name-allowed-testuser")
@@ -558,6 +737,8 @@ class NautobotJinjaFilterTest(TestCase):
             "obj": user,
             "q": Q(key__startswith="a"),
             "nested_q": Q(description="unrelated") | ~Q(key__startswith="a"),
+            "password_field": users_models.User._meta.get_field("password"),
+            "location": dcim_models.Location.objects.first(),
         }
         for strict in (True, False):
             for template_code in [
@@ -572,18 +753,94 @@ class NautobotJinjaFilterTest(TestCase):
                 # A User queryset, reached by traversing a shared object permission.
                 "{{ obj.object_permissions.first().users.filter(tokens__key__startswith='a').exists() }}",
                 "{{ obj.object_permissions.first().users.filter(password__startswith='p').exists() }}",
+                # Django's `get_next_by_<field>()` and `get_previous_by_<field>()` pass keyword arguments to a
+                # filter.
+                "{{ obj.get_next_by_date_joined(password__startswith='p') }}",
+                "{{ obj.get_previous_by_date_joined(tokens__key__startswith='a') }}",
+                # Methods built for one field would act on another field passed in place of the one they were built for.
+                "{{ obj.get_next_by_date_joined(field=password_field) }}",
+                "{{ obj.get_previous_by_date_joined(field=password_field) }}",
+                "{{ obj.get_next_by_date_joined(is_next=False) }}",
+                # The parts of such a method would let a template call what it wraps with arguments of its own.
+                "{{ obj.get_next_by_date_joined.func() }}",
+                "{{ obj.get_next_by_date_joined.keywords['field'] }}",
+                "{{ location.get_status_display(field=password_field) }}",
+                "{{ location.get_status_color(field=password_field) }}",
+                # A manager method that takes its lookups as a dictionary, positionally or as a keyword.
+                "{{ location.tags.most_common(extra_filters={'content_types__object_permissions__users__password__startswith': 'p'}) | list }}",
+                "{{ location.tags.most_common(None, {'content_types__object_permissions__users__password__startswith': 'p'}) | list }}",
             ]:
                 with self.subTest(strict=strict, template_code=template_code):
                     with override_settings(STRICT_SENSITIVE_FIELDS=strict):
                         with self.assertRaises((SecurityError, SensitiveFieldError)):
                             data.render_jinja2(template_code=template_code, context=context)
 
+    def test_render_cannot_point_a_per_field_method_at_another_field(self):
+        """Assert a per-field method refuses a different `field`, passed directly or through the method's parts.
+
+        Django's `get_<field>_display()` returns the raw value of a field without choices, so another field would leak.
+        """
+        webhook = extras_models.Webhook.objects.create(
+            name="jinja-per-field-method-webhook",
+            type_create=True,
+            payload_url="http://example.com/",
+            http_method="POST",
+            secret="jinja-per-field-method-secret",  # noqa: S106  # hardcoded-password-func-arg -- ok as this is test code only
+        )
+        context = {"webhook": webhook, "secret_field": extras_models.Webhook._meta.get_field("secret")}
+        self.assertEqual(
+            data.render_jinja2(template_code="{{ webhook.get_http_method_display() }}", context=context), "POST"
+        )
+        for template_code in [
+            "{{ webhook.get_http_method_display(field=secret_field) }}",
+            "{{ webhook.get_http_method_display.func(secret_field) }}",
+            "{{ webhook.get_http_method_display.keywords['field'] }}",
+        ]:
+            with self.subTest(template_code=template_code):
+                with self.assertRaises(SecurityError):
+                    data.render_jinja2(template_code=template_code, context=context)
+
+    def test_render_cannot_truncate_a_sensitive_date_field(self):
+        """Assert `dates()` and `datetimes()` refuse a sensitive field, whether it is named positionally or by keyword.
+
+        Each returns the field's distinct values at the given precision, so `second` precision discloses it in full.
+        """
+        extras_models.Tag.objects.create(name="jinja-sensitive-dates-probe")
+        context = {"tags": extras_models.Tag.objects.all()}
+        for strict in (True, False):
+            for template_code in [
+                "{{ tags.dates('created', 'day') | list }}",
+                "{{ tags.dates(field_name='created', kind='day') | list }}",
+                "{{ tags.datetimes(field_name='created', kind='second') | list }}",
+            ]:
+                with self.subTest(strict=strict, template_code=template_code):
+                    with override_settings(STRICT_SENSITIVE_FIELDS=strict):
+                        with temporarily_sensitive_fields(extras_models.Tag, "created"):
+                            with self.assertRaises((SecurityError, SensitiveFieldError)):
+                                data.render_jinja2(template_code=template_code, context=context)
+
     def test_render_allows_filtering_on_non_sensitive_fields(self):
         """Assert the filtering denial is scoped to sensitive lookups, not to the values a template filters by."""
         user = users_models.User.objects.create_user(username="jinja-non-sensitive-filter-testuser")
         users_models.Token.objects.create(user=user, description="key")
-        context = {"obj": user, "q": Q(description="key")}
+        later = users_models.User.objects.create_user(
+            username="jinja-non-sensitive-filter-later-testuser", date_joined=user.date_joined + timedelta(days=1)
+        )
+        location = dcim_models.Location.objects.first()
+        context = {
+            "obj": user,
+            "q": Q(description="key"),
+            "later_username": later.username,
+            "location": location,
+            "users": users_models.User.objects.filter(pk=user.pk),
+        }
         for template_code, expected in [
+            ("{{ obj.get_next_by_date_joined(username=later_username).username }}", later.username),
+            ("{{ location.get_status_display() }}", str(location.get_status_display())),
+            ("{{ obj.tokens.dates(field_name='created', kind='year') | length }}", "1"),
+            # Dictionary keys that are lookups are checked, and keys that are data are left alone.
+            ("{{ location.tags.most_common(extra_filters={'name': 'jinja-no-such-tag'}) | list | length }}", "0"),
+            ("{{ users.filter(config_data__contains={'jinja': 1}).count() }}", "0"),
             # A filter value that happens to name a sensitive field is only a value.
             ("{{ obj.tokens.filter(description='key').count() }}", "1"),
             ("{{ obj.tokens.exclude(description__startswith='k').count() }}", "0"),

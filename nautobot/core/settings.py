@@ -369,6 +369,12 @@ STRICT_FILTERING = is_truthy(os.getenv("NAUTOBOT_STRICT_FILTERING", "True"))
 # Whether the ORM refuses to return the value of a field listed in a model's `sensitive_fields`.
 STRICT_SENSITIVE_FIELDS = is_truthy(os.getenv("NAUTOBOT_STRICT_SENSITIVE_FIELDS", "False"))
 
+# Labels of Django apps whose models user-authored Jinja2 templates may reach. These are added to the built-in
+# allowlist (Nautobot's own apps, installed Apps, and Django's `auth` and `contenttypes`), which always applies.
+TEMPLATE_ALLOWED_APP_LABELS = []
+if "NAUTOBOT_TEMPLATE_ALLOWED_APP_LABELS" in os.environ and os.environ["NAUTOBOT_TEMPLATE_ALLOWED_APP_LABELS"] != "":
+    TEMPLATE_ALLOWED_APP_LABELS = os.environ["NAUTOBOT_TEMPLATE_ALLOWED_APP_LABELS"].split(_CONFIG_SETTING_SEPARATOR)
+
 #
 # Django REST framework (API)
 #
