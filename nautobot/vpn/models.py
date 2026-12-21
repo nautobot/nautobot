@@ -561,7 +561,8 @@ class VPN(PrimaryModel):  # pylint: disable=too-many-ancestors
 
     def _get_vpn_id_numeric(self):
         """Return the value of vpn_id_numeric for the current vpn_id."""
-        vpn_id_numeric = numeric_vpn_id(self.vpn_id)
+        # Use vpn_id as the database stores it: code that skips validation may set it as a number, which is saved as text.
+        vpn_id_numeric = numeric_vpn_id(str(self.vpn_id))
         if vpn_id_numeric is not None and vpn_id_numeric > models.BigIntegerField.MAX_BIGINT:
             # Non-VXLAN identifiers can be longer than the column allows; leave those out of numeric lookups.
             return None

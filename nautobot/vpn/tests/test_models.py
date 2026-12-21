@@ -406,6 +406,7 @@ class VPNOverlayModelTestCase(VPNTerminationFixtureMixin, TestCase):
             ("65000:100", None),
             ("9223372036854775807", 9223372036854775807),  # the largest value the column can hold
             ("9223372036854775808", None),  # too large for the column
+            (100, 100),  # set as a number in code; the database stores it as "100"
         ):
             with self.subTest(vpn_id=vpn_id):
                 vpn = models.VPN.objects.create(name=f"Numeric {vpn_id!r}", status=self.status, vpn_id=vpn_id)
@@ -630,9 +631,9 @@ class VPNGroupMembershipTestCase(TestCase):
 
     def test_database_rejects_duplicate_vpn_id_in_group(self):
         """The database enforces uniqueness by numeric value, even for code that skips validation."""
-        for vpn_id in ("10000", "010000"):
+        for vpn_id in ("10000", "010000", 10000):
             with self.subTest(vpn_id=vpn_id), self.assertRaises(IntegrityError), transaction.atomic():
-                models.VPN.objects.create(name=f"Duplicate {vpn_id}", vpn_group=self.vpn_group, vpn_id=vpn_id)
+                models.VPN.objects.create(name=f"Duplicate {vpn_id!r}", vpn_group=self.vpn_group, vpn_id=vpn_id)
 
     def test_service_type_must_match_the_group(self):
         evpn = choices.VPNServiceTypeChoices.TYPE_VXLAN_EVPN
