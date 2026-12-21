@@ -49,9 +49,6 @@ except ImportError:
     _MYSQLCLIENT_AVAILABLE = False
 
 
-_OTEL_RESOURCE_VARIABLES = ("OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES")
-
-
 def _db_instrumentor_for_engine(engine):
     """Return the DB instrumentor class matching `engine`, mirroring `instrument()` in opentelemetry.py.
 
@@ -87,6 +84,8 @@ def _fake_otel_config(**overrides):
         "OTEL_EXPORTER_OTLP_PROTOCOL": "grpc",
         "OTEL_EXPORTER_OTLP_INSECURE": False,
         "OTEL_PYTHON_LOG_CORRELATION": False,
+        "OTEL_SERVICE_NAME": "",
+        "OTEL_RESOURCE_ATTRIBUTES": {},
         "OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT": 8192,
         "NAUTOBOT_OTEL_EXTRA_INSTRUMENTORS": [],
         # Default to the live DB engine so instrument() exercises the branch (psycopg2 vs mysqlclient)
@@ -95,12 +94,6 @@ def _fake_otel_config(**overrides):
     }
     defaults.update(overrides)
     return SimpleNamespace(**defaults)
-
-
-def _otel_resource_env(**env):
-    """Patch the environment so that only the given OTEL resource variables are set."""
-    others = {key: value for key, value in os.environ.items() if key not in _OTEL_RESOURCE_VARIABLES}
-    return patch.dict(os.environ, {**others, **env}, clear=True)
 
 
 class OpenTelemetryTestMixin:
@@ -128,8 +121,8 @@ class InstrumentFunctionTest(OpenTelemetryTestMixin, testing.TestCase):
 
         self.assertIsInstance(otel_trace.get_tracer_provider(), TracerProvider)
 
-    def _provider_built_by_instrument(self, span_attr_limit=8192):
-        """Run instrument() with the given limit and return the TracerProvider it constructs.
+    def _provider_built_by_instrument(self, **overrides):
+        """Run instrument() with the given config overrides and return the TracerProvider it constructs.
 
         The global TracerProvider can only be set once per process (`set_tracer_provider` refuses to
         override an existing provider), so reading `get_tracer_provider()` after a second instrument()
@@ -141,10 +134,7 @@ class InstrumentFunctionTest(OpenTelemetryTestMixin, testing.TestCase):
         def _capture(provider):
             captured["provider"] = provider
 
-        with patch.dict(
-            "sys.modules",
-            {"nautobot_config": _fake_otel_config(OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT=span_attr_limit)},
-        ):
+        with patch.dict("sys.modules", {"nautobot_config": _fake_otel_config(**overrides)}):
             with patch(
                 "nautobot.core.cli.opentelemetry.trace.set_tracer_provider",
                 side_effect=_capture,
@@ -154,31 +144,44 @@ class InstrumentFunctionTest(OpenTelemetryTestMixin, testing.TestCase):
 
     def test_span_attribute_length_limit_applied(self):
         """instrument() should cap span attribute value length using OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT."""
-        provider = self._provider_built_by_instrument(8192)
+        provider = self._provider_built_by_instrument(OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT=8192)
         self.assertEqual(provider._span_limits.max_span_attribute_length, 8192)
 
     def test_span_attribute_length_limit_unlimited(self):
         """A None limit (empty env var) maps to SpanLimits.UNSET, leaving span attribute length unlimited."""
-        provider = self._provider_built_by_instrument(None)
+        provider = self._provider_built_by_instrument(OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT=None)
         self.assertIsNone(provider._span_limits.max_span_attribute_length)
 
     def test_resource_defaults(self):
-        """Without OTEL resource variables, the tracer provider reports only Nautobot's name and version."""
-        with _otel_resource_env():
-            provider = self._provider_built_by_instrument()
+        """By default, the tracer provider reports only Nautobot's name and version."""
+        provider = self._provider_built_by_instrument()
         self.assertEqual(provider.resource.attributes, {SERVICE_NAME: "nautobot", SERVICE_VERSION: __version__})
 
-    def test_resource_from_environment(self):
-        """OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES take precedence over Nautobot's defaults."""
-        with _otel_resource_env(
-            OTEL_SERVICE_NAME="nautobot-worker",
-            OTEL_RESOURCE_ATTRIBUTES="service.name=ignored,deployment.environment=dev",
-        ):
-            provider = self._provider_built_by_instrument()
+    def test_resource_without_settings(self):
+        """A nautobot_config that predates the resource settings still gets the defaults."""
+        config = _fake_otel_config()
+        del config.OTEL_SERVICE_NAME
+        del config.OTEL_RESOURCE_ATTRIBUTES
+        self.assertEqual(
+            otel_module._build_resource(config).attributes, {SERVICE_NAME: "nautobot", SERVICE_VERSION: __version__}
+        )
+
+    def test_resource_attributes_setting(self):
+        """OTEL_RESOURCE_ATTRIBUTES can add attributes and replace Nautobot's defaults."""
+        provider = self._provider_built_by_instrument(
+            OTEL_RESOURCE_ATTRIBUTES={"service.name": "from-attributes", "deployment.environment": "dev"}
+        )
         self.assertEqual(
             provider.resource.attributes,
-            {SERVICE_NAME: "nautobot-worker", SERVICE_VERSION: __version__, "deployment.environment": "dev"},
+            {SERVICE_NAME: "from-attributes", SERVICE_VERSION: __version__, "deployment.environment": "dev"},
         )
+
+    def test_service_name_setting(self):
+        """OTEL_SERVICE_NAME takes precedence over a service.name in OTEL_RESOURCE_ATTRIBUTES."""
+        provider = self._provider_built_by_instrument(
+            OTEL_SERVICE_NAME="nautobot-worker", OTEL_RESOURCE_ATTRIBUTES={"service.name": "from-attributes"}
+        )
+        self.assertEqual(provider.resource.attributes, {SERVICE_NAME: "nautobot-worker", SERVICE_VERSION: __version__})
 
     @unittest.skipUnless(_MYSQLCLIENT_AVAILABLE, "mysqlclient (MySQLdb) is not installed")
     def test_postgres_engine_instruments_psycopg2(self):
@@ -295,6 +298,37 @@ class OtelTraceContextFilterTest(OpenTelemetryTestMixin, testing.TestCase):
 
         OtelTraceContextFilter().filter(record)
         self.assertEqual(formatter.format(record), "[trace_id=0 span_id=0] hello")
+
+
+class ResourceSettingsTest(testing.TestCase):
+    """Verify how settings.py reads OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES from the environment."""
+
+    def _reload_settings(self, **env):
+        """Return the two settings as built from an environment that has only the given resource variables."""
+        others = {
+            key: value
+            for key, value in os.environ.items()
+            if key not in ("OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES")
+        }
+        try:
+            with patch.dict(os.environ, {**others, **env}, clear=True):
+                settings_module = importlib.reload(core_settings)
+                return settings_module.OTEL_SERVICE_NAME, settings_module.OTEL_RESOURCE_ATTRIBUTES
+        finally:
+            importlib.reload(core_settings)
+
+    def test_unset(self):
+        self.assertEqual(self._reload_settings(), ("", {}))
+
+    def test_service_name(self):
+        self.assertEqual(self._reload_settings(OTEL_SERVICE_NAME="nautobot-worker"), ("nautobot-worker", {}))
+
+    def test_resource_attributes(self):
+        """Values may be percent-encoded and may contain "="; pairs without a "=" are skipped, as in the OTEL SDK."""
+        _, attributes = self._reload_settings(
+            OTEL_RESOURCE_ATTRIBUTES="deployment.environment=dev, team = a%2Cb%20c ,query=x=y,invalid,"
+        )
+        self.assertEqual(attributes, {"deployment.environment": "dev", "team": "a,b c", "query": "x=y"})
 
 
 class DefaultLoggingCorrelationTest(OpenTelemetryTestMixin, testing.TestCase):
@@ -518,13 +552,14 @@ class InstrumentExporterBranchTest(OpenTelemetryTestMixin, testing.TestCase):
         mock_exporter.assert_called_once()
         mock_meter_provider.assert_called_once()
 
-    def test_meter_provider_resource_from_environment(self):
-        """The MeterProvider gets the same resource, including the OTEL resource variables, as the TracerProvider."""
+    def test_meter_provider_resource(self):
+        """The MeterProvider reports the same resource settings as the TracerProvider."""
         with patch("nautobot.core.cli.opentelemetry.MeterProvider") as mock_meter_provider:
-            with _otel_resource_env(
-                OTEL_SERVICE_NAME="nautobot-worker", OTEL_RESOURCE_ATTRIBUTES="deployment.environment=dev"
-            ):
-                self._install(OTEL_METRICS_EXPORTER=["console"])
+            self._install(
+                OTEL_METRICS_EXPORTER=["console"],
+                OTEL_SERVICE_NAME="nautobot-worker",
+                OTEL_RESOURCE_ATTRIBUTES={"deployment.environment": "dev"},
+            )
 
         self.assertEqual(
             mock_meter_provider.call_args.kwargs["resource"].attributes,

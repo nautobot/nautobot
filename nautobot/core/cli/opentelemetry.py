@@ -16,7 +16,7 @@ from opentelemetry.sdk.metrics.export import (
     ConsoleMetricExporter,
     PeriodicExportingMetricReader,
 )
-from opentelemetry.sdk.resources import OTELResourceDetector, Resource, SERVICE_NAME, SERVICE_VERSION
+from opentelemetry.sdk.resources import Resource, SERVICE_NAME, SERVICE_VERSION
 from opentelemetry.sdk.trace import SpanLimits, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter
 
@@ -40,14 +40,18 @@ _instrumented = False
 _exporters_installed = False
 
 
-def _build_resource():
+def _build_resource(config):
     """Return the resource describing this process, shared by the tracer and meter providers.
 
-    `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` take precedence over Nautobot's own defaults. This is why
-    they are merged on top here: with `Resource.create(attributes=...)` the attributes passed in would win instead.
+    Args:
+        config: Settings-like object exposing the OTEL_* attributes.
     """
-    defaults = Resource(attributes={SERVICE_NAME: "nautobot", SERVICE_VERSION: __version__})
-    return defaults.merge(OTELResourceDetector().detect())
+    attributes = {SERVICE_NAME: "nautobot", SERVICE_VERSION: __version__}
+    # getattr with a default so that a nautobot_config.py that predates these settings still works.
+    attributes.update(getattr(config, "OTEL_RESOURCE_ATTRIBUTES", {}))
+    if service_name := getattr(config, "OTEL_SERVICE_NAME", ""):
+        attributes[SERVICE_NAME] = service_name
+    return Resource(attributes=attributes)
 
 
 def instrument():
@@ -94,7 +98,7 @@ def instrument():
     if span_attr_limit is None:
         span_attr_limit = SpanLimits.UNSET
     span_limits = SpanLimits(max_span_attribute_length=span_attr_limit)
-    provider = TracerProvider(resource=_build_resource(), span_limits=span_limits)
+    provider = TracerProvider(resource=_build_resource(nautobot_config), span_limits=span_limits)
     trace.set_tracer_provider(provider)
 
     DjangoInstrumentor().instrument(tracer_provider=provider, is_sql_commentor_enabled=True)
@@ -263,7 +267,7 @@ def install_exporters(config=None):
         if "console" in config.OTEL_METRICS_EXPORTER:
             readers.append(PeriodicExportingMetricReader(ConsoleMetricExporter()))
         if readers:
-            meter_provider = MeterProvider(resource=_build_resource(), metric_readers=readers)
+            meter_provider = MeterProvider(resource=_build_resource(config), metric_readers=readers)
             metrics.set_meter_provider(meter_provider)
 
     _exporters_installed = True

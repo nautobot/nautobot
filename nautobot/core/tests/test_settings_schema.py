@@ -276,6 +276,9 @@ class SettingsJSONSchemaTestCase(TestCase):
             return json.loads(os.environ[env_var])
         elif setting_name == "NTC_SUPPORT_CONTRACT_EXPIRATION_DATE":
             return datetime.date.fromisoformat(os.environ[env_var])
+        elif setting_name == "OTEL_RESOURCE_ATTRIBUTES":
+            # OTEL_RESOURCE_ATTRIBUTES is expected to be a comma-separated string of key=value pairs
+            return dict(pair.split("=") for pair in os.environ[env_var].split(","))
         elif setting_type == "array":
             children_type = setting_schema.get("items", {}).get("type", "string")
             if children_type == "integer":
@@ -308,6 +311,9 @@ class SettingsJSONSchemaTestCase(TestCase):
             )
         elif setting_name == "NTC_SUPPORT_CONTRACT_EXPIRATION_DATE":
             os.environ[env_var] = self._get_fake_env_value("date")
+        elif setting_name == "OTEL_RESOURCE_ATTRIBUTES":
+            # OTEL_RESOURCE_ATTRIBUTES is expected to be a comma-separated string of key=value pairs
+            os.environ[env_var] = ",".join(f"{self._get_fake_env_value('string')}=value{i}" for i in range(3))
         elif setting_type == "array":
             children_type = setting_schema.get("items", {}).get("type", "string")
             os.environ[env_var] = ",".join(self._get_fake_env_value(children_type) for _ in range(3))

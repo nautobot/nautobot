@@ -6,6 +6,7 @@ import platform
 import re
 import sys
 import tempfile
+from urllib.parse import unquote as _unquote
 
 from django.contrib.messages import constants as messages
 import django.forms
@@ -1524,6 +1525,17 @@ OTEL_METRICS_EXPORTER = [
 OTEL_EXPORTER_OTLP_ENDPOINT = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
 OTEL_EXPORTER_OTLP_PROTOCOL = os.getenv("OTEL_EXPORTER_OTLP_PROTOCOL", "grpc")
 OTEL_EXPORTER_OTLP_INSECURE = is_truthy(os.getenv("OTEL_EXPORTER_OTLP_INSECURE", "False"))
+# Together with the Nautobot version, these identify this process in the exported traces and metrics. As in the
+# OTEL specification, OTEL_SERVICE_NAME takes precedence over a "service.name" in OTEL_RESOURCE_ATTRIBUTES, and is
+# empty by default so that the latter is honored too. If neither is set, the service name is "nautobot".
+OTEL_SERVICE_NAME = os.getenv("OTEL_SERVICE_NAME", "")
+OTEL_RESOURCE_ATTRIBUTES = {
+    key.strip(): _unquote(value.strip())
+    for key, separator, value in (
+        pair.partition("=") for pair in os.getenv("OTEL_RESOURCE_ATTRIBUTES", "").split(_CONFIG_SETTING_SEPARATOR)
+    )
+    if separator
+}
 # OTEL-SDK-standard env var: an empty value means "unlimited" (SDK sentinel _ENV_VALUE_UNSET == "").
 # Nautobot applies a protective default cap of 8192 chars; set the env var to "" to restore the
 # SDK's unlimited behavior. None flows through to SpanLimits(max_span_attribute_length=None).

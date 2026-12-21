@@ -176,14 +176,21 @@ Once those are set, you need to specify the OTLP endpoint via the `OTEL_EXPORTER
 
 ### Identifying Nautobot processes
 
-By default, every Nautobot process reports `service.name=nautobot` and its Nautobot version as `service.version`. To tell the web server, Celery workers, and Kubernetes Job pods apart, or to tell environments apart that send to the same collector, set the standard OpenTelemetry environment variables on each of them:
+By default, every Nautobot process reports `service.name=nautobot` and its Nautobot version as `service.version`. To tell the web server, Celery workers, and Kubernetes Job pods apart, or to tell environments apart that send to the same collector, set [`OTEL_SERVICE_NAME`](../configuration/settings.md#otel_service_name) and [`OTEL_RESOURCE_ATTRIBUTES`](../configuration/settings.md#otel_resource_attributes) for each of them. As environment variables:
 
 ```shell
-OTEL_SERVICE_NAME=nautobot-worker
-OTEL_RESOURCE_ATTRIBUTES=deployment.environment=production,service.namespace=nautobot
+OTEL_SERVICE_NAME="nautobot-worker"
+OTEL_RESOURCE_ATTRIBUTES="deployment.environment=production,service.namespace=nautobot"
 ```
 
-These are plain environment variables, not Nautobot settings. They apply to both traces and metrics, and take precedence over the defaults.
+Or in `nautobot_config.py`:
+
+```python
+OTEL_SERVICE_NAME = "nautobot-worker"
+OTEL_RESOURCE_ATTRIBUTES = {"deployment.environment": "production", "service.namespace": "nautobot"}
+```
+
+They apply to both traces and metrics, and take precedence over the defaults.
 
 ## Receiving OTLP Data
 
