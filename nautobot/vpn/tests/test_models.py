@@ -1,5 +1,7 @@
 """Test vpn models."""
 
+from itertools import islice
+
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
 from django.db import IntegrityError, transaction
@@ -697,6 +699,10 @@ class VPNGroupAvailabilityTestCase(TestCase):
         vpn_group = self.create_vpn_group("1-16777214", (1,))
         with self.assertNumQueries(1):
             self.assertEqual(vpn_group.free_vpn_id_intervals(), [(2, 16777214)])
+
+    def test_iter_available_vpn_ids(self):
+        vpn_group = self.create_vpn_group("1-3,10-16777214", (2, 10))
+        self.assertEqual(list(islice(vpn_group.iter_available_vpn_ids(), 4)), [1, 3, 11, 12])
 
     def test_get_next_available_vpn_id(self):
         vpn_group = self.create_vpn_group("5-6")

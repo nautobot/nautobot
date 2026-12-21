@@ -1,9 +1,11 @@
 """Unit tests for vpn."""
 
 from django.contrib.contenttypes.models import ContentType
+from django.test import override_settings
+from django.urls import reverse
 from rest_framework import status
 
-from nautobot.core.testing.api import APIViewTestCases
+from nautobot.core.testing.api import APITestCase, APIViewTestCases
 from nautobot.dcim.models import Interface
 from nautobot.extras.models import Status
 from nautobot.ipam.models import VLAN, VLANGroup
@@ -376,6 +378,187 @@ class VPNGroupAPITest(APIViewTestCases.APIViewTestCase):
                 response = self.client.post(self._get_list_url(), data, format="json", **self.header)
                 self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
                 self.assertIn("range", response.data)
+
+
+class VPNGroupAvailableVPNIdsAPITest(APITestCase):
+    """Listing the free VPN IDs of a VPN group, and creating VPNs that use them."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.vpn_group = models.VPNGroup.objects.create(
+            name="Allocation Group",
+            service_type=choices.VPNServiceTypeChoices.TYPE_VXLAN_EVPN,
+            range="10000-10004,10010-10012",
+        )
+        for vpn_id in ("10001", "10011"):
+            models.VPN.objects.create(
+                name=f"Allocation Group VPN {vpn_id}",
+                service_type=choices.VPNServiceTypeChoices.TYPE_VXLAN_EVPN,
+                vpn_group=cls.vpn_group,
+                vpn_id=vpn_id,
+            )
+        cls.unused_vpn_ids = [10000, 10002, 10003, 10004, 10010, 10012]
+        cls.url = reverse("vpn-api:vpngroup-available-vpn-ids", kwargs={"pk": cls.vpn_group.pk})
+
+    def test_list_available_vpn_ids(self):
+        self.add_permissions("vpn.view_vpngroup", "vpn.view_vpn")
+        response = self.client.get(self.url, **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual(response.data["results"], self.unused_vpn_ids)
+        self.assertEqual(response.data["count"], len(self.unused_vpn_ids))
+
+    @override_settings(PAGINATE_COUNT=2, MAX_PAGE_SIZE=4)
+    def test_list_available_vpn_ids_with_limit(self):
+        """`limit` works as on list endpoints: PAGINATE_COUNT if missing or invalid, and at most MAX_PAGE_SIZE."""
+        self.add_permissions("vpn.view_vpngroup", "vpn.view_vpn")
+        for query, expected_count in (
+            ({}, 2),
+            ({"limit": 3}, 3),
+            ({"limit": 10}, 4),
+            ({"limit": 0}, 4),
+            ({"limit": -1}, 2),
+            ({"limit": "abc"}, 2),
+        ):
+            with self.subTest(query=query):
+                response = self.client.get(self.url, query, **self.header)
+                self.assertHttpStatus(response, status.HTTP_200_OK)
+                self.assertEqual(response.data["results"], self.unused_vpn_ids[:expected_count])
+
+    @override_settings(PAGINATE_COUNT=2, MAX_PAGE_SIZE=0)
+    def test_list_available_vpn_ids_never_lists_the_whole_range(self):
+        """Without a MAX_PAGE_SIZE, `limit=0` means "all" on list endpoints, but a range can hold millions of IDs."""
+        self.add_permissions("vpn.view_vpngroup", "vpn.view_vpn")
+        response = self.client.get(self.url, {"limit": 0}, **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual(response.data["results"], self.unused_vpn_ids[:2])
+
+    def test_available_vpn_ids_permissions(self):
+        """Listing free IDs needs permission to view VPNs, and creating VPNs also needs permission to add them."""
+        self.add_permissions("vpn.view_vpngroup")
+        response = self.client.get(self.url, **self.header)
+        self.assertHttpStatus(response, status.HTTP_403_FORBIDDEN)
+
+        self.add_permissions("vpn.view_vpn")
+        response = self.client.post(self.url, {"name": "Unpermitted VPN"}, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_403_FORBIDDEN)
+
+    def test_available_vpn_ids_of_a_vpn_group_the_user_cannot_view(self):
+        self.add_permissions("vpn.view_vpn", "vpn.add_vpn")
+        self.add_permissions("vpn.view_vpngroup", constraints={"name": "Some Other VPN Group"})
+        response = self.client.get(self.url, **self.header)
+        self.assertHttpStatus(response, status.HTTP_404_NOT_FOUND)
+
+        response = self.client.post(self.url, {"name": "Hidden Group VPN"}, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_404_NOT_FOUND)
+        self.assertFalse(models.VPN.objects.filter(name="Hidden Group VPN").exists())
+
+    def test_create_single_available_vpn(self):
+        """A VPN posted without a `vpn_id` gets the lowest free ID, and the group's service type."""
+        self.add_permissions("vpn.view_vpngroup", "vpn.view_vpn", "vpn.add_vpn")
+        for vpn_id in self.unused_vpn_ids:
+            response = self.client.post(self.url, {"name": f"Single VPN {vpn_id}"}, format="json", **self.header)
+            self.assertHttpStatus(response, status.HTTP_201_CREATED)
+            self.assertEqual(response.data["count"], 1)
+            vpn = response.data["results"][0]
+            self.assertEqual(vpn["name"], f"Single VPN {vpn_id}")
+            self.assertEqual(vpn["vpn_id"], str(vpn_id))
+            self.assertEqual(vpn["vpn_group"]["id"], self.vpn_group.pk)
+            self.assertEqual(vpn["service_type"], self.vpn_group.service_type)
+
+        response = self.client.post(self.url, {"name": "One VPN Too Many"}, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_409_CONFLICT)
+        self.assertEqual(
+            response.data["detail"],
+            f"An insufficient number of VPN IDs are available within the VPN group {self.vpn_group} "
+            "(1 requested, 0 available).",
+        )
+
+    def test_create_multiple_available_vpns(self):
+        """A list of VPNs gets the lowest free IDs in order, or nothing is created if there aren't enough."""
+        self.add_permissions("vpn.view_vpngroup", "vpn.view_vpn", "vpn.add_vpn")
+        data = [{"name": f"Multiple VPN {i}"} for i in range(len(self.unused_vpn_ids) + 1)]
+
+        response = self.client.post(self.url, data, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_409_CONFLICT)
+        self.assertEqual(
+            response.data["detail"],
+            f"An insufficient number of VPN IDs are available within the VPN group {self.vpn_group} "
+            "(7 requested, 6 available).",
+        )
+        self.assertFalse(models.VPN.objects.filter(name__startswith="Multiple VPN").exists())
+
+        response = self.client.post(self.url, data[:-1], format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["count"], len(self.unused_vpn_ids))
+        self.assertEqual(
+            [(vpn["name"], vpn["vpn_id"]) for vpn in response.data["results"]],
+            [(f"Multiple VPN {i}", str(vpn_id)) for i, vpn_id in enumerate(self.unused_vpn_ids)],
+        )
+
+    def test_create_vpns_with_explicit_vpn_ids(self):
+        """Explicit IDs are kept, and the other VPNs get the lowest free IDs that weren't requested explicitly."""
+        self.add_permissions("vpn.view_vpngroup", "vpn.view_vpn", "vpn.add_vpn")
+        data = [
+            {"name": "Explicit VPN 10002", "vpn_id": "10002"},
+            {"name": "Automatic VPN 1"},
+            # Naming the VPN group again is redundant, but allowed.
+            {"name": "Explicit VPN 10000", "vpn_id": "10000", "vpn_group": self.vpn_group.pk},
+            {"name": "Automatic VPN 2"},
+        ]
+        response = self.client.post(self.url, data, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_201_CREATED)
+        self.assertEqual([vpn["vpn_id"] for vpn in response.data["results"]], ["10002", "10003", "10000", "10004"])
+
+    def test_create_invalid_vpns(self):
+        """Invalid requests create nothing."""
+        self.add_permissions("vpn.view_vpngroup", "vpn.view_vpn", "vpn.add_vpn")
+        other_vpn_group = models.VPNGroup.objects.create(name="Other Allocation Group", range="10000-10004")
+        for data, expected_status, expected_detail in (
+            (
+                [{"name": "Duplicate VPN 1", "vpn_id": "10002"}, {"name": "Duplicate VPN 2", "vpn_id": "10002"}],
+                status.HTTP_400_BAD_REQUEST,
+                "VPN IDs requested more than once: 10002.",
+            ),
+            (
+                [{"name": "Used ID VPN", "vpn_id": "10001"}, {"name": "Automatic VPN"}],
+                status.HTTP_409_CONFLICT,
+                f"VPN IDs already in use in VPN group {self.vpn_group}: 10001.",
+            ),
+            (
+                {"name": "Other Group VPN", "vpn_group": other_vpn_group.pk},
+                status.HTTP_400_BAD_REQUEST,
+                f"Only VPN group {self.vpn_group} is permitted.",
+            ),
+            (["10002"], status.HTTP_400_BAD_REQUEST, "Expected a VPN or a list of VPNs."),
+        ):
+            with self.subTest(data=data):
+                response = self.client.post(self.url, data, format="json", **self.header)
+                self.assertHttpStatus(response, expected_status)
+                self.assertEqual(response.data["detail"], expected_detail)
+                self.assertEqual(self.vpn_group.vpns.count(), 2)
+
+        # Each VPN is also validated as usual, for example its ID must be in the group's range.
+        data = [{"name": "Automatic VPN"}, {"name": "Out Of Range VPN", "vpn_id": "20000"}]
+        response = self.client.post(self.url, data, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("vpn_id", response.data[1])
+        self.assertEqual(self.vpn_group.vpns.count(), 2)
+
+    def test_create_available_vpns_with_permissions_constraint(self):
+        """If any VPN is outside the user's permission constraints, none are created."""
+        self.add_permissions("vpn.view_vpngroup", "vpn.view_vpn")
+        self.add_permissions("vpn.add_vpn", constraints={"description__startswith": "Allowed"})
+        data = [
+            {"name": "Allowed VPN", "description": "Allowed by the constraint"},
+            {"name": "Forbidden VPN", "description": "Not allowed by the constraint"},
+        ]
+        response = self.client.post(self.url, data, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_403_FORBIDDEN)
+        self.assertEqual(self.vpn_group.vpns.count(), 2)
+
+        response = self.client.post(self.url, data[:1], format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["results"][0]["vpn_id"], "10000")
 
 
 class VPNAPITest(APIViewTestCases.APIViewTestCase):
