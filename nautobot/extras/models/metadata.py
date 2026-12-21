@@ -26,8 +26,9 @@ from nautobot.core.models import BaseManager, BaseModel
 from nautobot.core.models.fields import JSONArrayField
 from nautobot.core.models.generics import PrimaryModel
 from nautobot.core.models.querysets import RestrictedQuerySet
+from nautobot.core.models.validators import validate_url_scheme
 from nautobot.core.settings_funcs import is_truthy
-from nautobot.core.templatetags.helpers import render_boolean, render_json, render_markdown
+from nautobot.core.templatetags.helpers import hyperlinked_field, render_boolean, render_json, render_markdown
 from nautobot.core.utils.cache import construct_cache_key
 from nautobot.extras.choices import MetadataTypeDataTypeChoices
 from nautobot.extras.models.change_logging import ChangeLoggedModel
@@ -333,7 +334,7 @@ class ObjectMetadata(ChangeLoggedModel, BaseModel):
             return None
 
         if data_type == MetadataTypeDataTypeChoices.TYPE_URL:
-            return format_html('<a href="{}">{}</a>', value, value)
+            return hyperlinked_field(value)
         if data_type == MetadataTypeDataTypeChoices.TYPE_MARKDOWN:
             return render_markdown(value)
         if data_type == MetadataTypeDataTypeChoices.TYPE_JSON:
@@ -397,6 +398,8 @@ class ObjectMetadata(ChangeLoggedModel, BaseModel):
             ):
                 if not isinstance(value, str):
                     raise ValidationError("Value must be a string")
+                if metadata_type_data_type == MetadataTypeDataTypeChoices.TYPE_URL:
+                    validate_url_scheme(value)
                 # TODO uncomment this when MetaDataType validation_minimum, validation_maximum and validation_regex fields are implemented
                 # if self.metadata_type.validation_minimum is not None and len(value) < self.metadata_type.validation_minimum:
                 #     raise ValidationError(f"Value must be at least {self.metadata_type.validation_minimum} characters in length")

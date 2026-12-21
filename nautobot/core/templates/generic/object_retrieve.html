@@ -105,7 +105,7 @@
                                 {% if active_tab == 'notes' %}aria-current="page"{% endif %}
                                 href="{{ object.get_notes_url }}"
                             >
-                                Notes{% badge object.notes.count True %}
+                                {% with viewable_notes=object.notes|viewable_by:request.user %}Notes{% badge viewable_notes.count True %}{% endwith %}
                             </a>
                         </li>
                     {% endif %}

@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
 from django.db.models import ProtectedError
 from django.forms import ValidationError as FormsValidationError
@@ -98,7 +99,12 @@ from nautobot.extras.models import (
     Webhook,
 )
 from nautobot.extras.secrets.exceptions import SecretError
-from nautobot.extras.utils import get_job_queue, get_worker_count
+from nautobot.extras.utils import (
+    get_job_queue,
+    get_object_under_review_permission_error,
+    get_worker_count,
+    user_can_change_object_under_review,
+)
 
 from . import serializers
 
@@ -142,13 +148,18 @@ class NotesViewSetMixin:
             data["assigned_object_type"] = f"{content_type.app_label}.{content_type.model}"
             serializer = serializers.NoteSerializer(data=data, context={"request": request})
 
-            # Create the new Note.
+            # Create the new Note, rolling it back if it doesn't satisfy the user's add constraints.
             serializer.is_valid(raise_exception=True)
-            serializer.save(user=request.user)
+            try:
+                with transaction.atomic():
+                    note = serializer.save(user=request.user)
+                    Note.objects.restrict(request.user, "add").get(pk=note.pk)
+            except ObjectDoesNotExist as err:
+                raise PermissionDenied() from err
             return Response(serializer.data, status=status.HTTP_201_CREATED)
 
         else:
-            notes = self.paginate_queryset(obj.notes)
+            notes = self.paginate_queryset(obj.notes.restrict(request.user, "view"))
             serializer = serializers.NoteSerializer(notes, many=True, context={"request": request})
 
         return self.get_paginated_response(serializer.data)
@@ -386,14 +397,6 @@ class ApprovalWorkflowStageViewSet(NautobotModelViewSet):
         """Checks that the stage is the workflow's current pending stage, so stages are decided in sequence order."""
         return stage.is_active_stage
 
-    def _has_change_permission(self, user, workflow):
-        """Checks whether the user has 'change' permission on the model under review."""
-        ct = workflow.object_under_review_content_type
-        model_name = ct.model
-        app_label = ct.app_label
-        change_perm = f"{app_label}.change_{model_name}"
-        return user.has_perm(change_perm)
-
     def _is_user_approver(self, user, stage):
         """Checks if the user belongs to the group allowed to approve the current stage."""
         approver_group = stage.approval_workflow_stage_definition.approver_group
@@ -418,12 +421,9 @@ class ApprovalWorkflowStageViewSet(NautobotModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         workflow = stage.approval_workflow
-        if not self._has_change_permission(user, workflow):
-            ct = workflow.object_under_review_content_type
-            model_name = ct.model
-            app_label = ct.app_label
+        if not user_can_change_object_under_review(user, workflow):
             return Response(
-                {"detail": f"You do not have 'change' permission on {app_label}.{model_name}."},
+                {"detail": get_object_under_review_permission_error(workflow)},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -711,7 +711,7 @@ class StaticGroupAssociationViewSet(NautobotModelViewSet):
             and "dynamic_group" in self.request.GET
             and self.action in ["list", "retrieve"]
         ):
-            self.queryset = StaticGroupAssociation.all_objects.all()
+            self.queryset = StaticGroupAssociation.all_objects.restrict(self.request.user, "view")
         return super().get_queryset()
 
 

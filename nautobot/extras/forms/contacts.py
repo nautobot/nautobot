@@ -4,6 +4,7 @@ from django.contrib.contenttypes.models import ContentType
 from nautobot.core.forms import DynamicModelChoiceField, DynamicModelMultipleChoiceField
 from nautobot.extras.models import Role, Status
 from nautobot.extras.models.contacts import Contact, ContactAssociation, Team
+from nautobot.extras.utils import FeatureQuery
 
 from .base import NautobotBulkEditForm, NautobotFilterForm, NautobotModelForm
 from .mixins import TagsBulkEditFormMixin
@@ -67,8 +68,10 @@ class ObjectNewContactForm(NautobotModelForm):
         required=False,
         label="Team(s)",
     )
-    associated_object_type = DynamicModelChoiceField(queryset=ContentType.objects.all(), required=True)
-    associated_object_id = forms.CharField(required=True)
+    associated_object_type = DynamicModelChoiceField(
+        queryset=ContentType.objects.filter(FeatureQuery("contacts").get_query()), required=True
+    )
+    associated_object_id = forms.UUIDField(required=True)
     role = DynamicModelChoiceField(
         queryset=Role.objects.all(),
         required=True,
@@ -113,8 +116,10 @@ class ObjectNewTeamForm(NautobotModelForm):
         required=False,
         label="Contact(s)",
     )
-    associated_object_type = DynamicModelChoiceField(queryset=ContentType.objects.all(), required=True)
-    associated_object_id = forms.CharField(required=True)
+    associated_object_type = DynamicModelChoiceField(
+        queryset=ContentType.objects.filter(FeatureQuery("contacts").get_query()), required=True
+    )
+    associated_object_id = forms.UUIDField(required=True)
     role = DynamicModelChoiceField(
         queryset=Role.objects.all(),
         required=True,
