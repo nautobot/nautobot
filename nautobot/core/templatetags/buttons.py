@@ -197,7 +197,6 @@ PAGE_SOURCED_JOB_INPUTS = {
 
 def _disabled_trigger_attrs(title):
     return {
-        "type": "button",
         "disabled": "true",
         # Store permanent disabled state in a separate attribute, otherwise the `#select_all` handler could enable it.
         "data-nb-keep-disabled": "true",
@@ -255,7 +254,6 @@ def bulk_action_trigger_attrs(context, model, button_id):
     )
 
     return {
-        "type": "button",
         "data-bs-toggle": "modal",
         "data-bs-target": "#nautobot-generic-modal",
         "hx-post": trigger["url"],
@@ -315,7 +313,7 @@ def consolidate_bulk_action_buttons(context):
                 "icon": "mdi mdi-trash-can-outline",
                 "btn_class": "btn btn-sm btn-danger",
                 "dropdown_class": "dropdown-item text-danger",
-                "attrs": bulk_action_trigger_attrs(context, model, "core.bulk_delete_objects"),
+                "attrs": {**bulk_action_trigger_attrs(context, model, "core.bulk_delete_objects"), "type": "button"},
                 "divider_after": True,
             }
         )

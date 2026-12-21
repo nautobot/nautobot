@@ -39,6 +39,7 @@
                         {% if bulk_delete_url and permissions.delete %}
                             <button class="btn btn-danger btn-sm"
                                     disabled
+                                    type="button"
                                     {% bulk_action_trigger content_type.model_class "core.bulk_delete_objects" %}>
                                 <span class="mdi mdi-trash-can-outline me-4" aria-hidden="true"></span>Delete All
                             </button>
