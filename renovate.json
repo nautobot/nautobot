@@ -1,9 +1,11 @@
 {
   "baseBranchPatterns": [
     "develop",
+    "ltm-2.4",
     "next"
   ],
   "enabledManagers": [
+    "github-actions",
     "npm",
     "poetry"
   ],
@@ -14,8 +16,8 @@
     "dependencies"
   ],
   "lockFileMaintenance": {
-    "description": "Update poetry.lock to keep transitive dependencies up-to-date once a week as well.",
-    "enabled": true
+    "description": "Disabled: poetry.lock is refreshed as part of the biweekly release process.",
+    "enabled": false
   },
   "packageRules": [
     {
@@ -25,14 +27,26 @@
       "matchBaseBranches": [
         "develop"
       ],
-      "groupName": "Python Dependency Patch Updates for Develop",
+      "groupName": "Python Dependency Minor/Patch Updates for Develop",
       "schedule": [
         "before 3am on Friday"
       ],
       "major": {
         "enabled": false
-      },
-      "minor": {
+      }
+    },
+    {
+      "matchManagers": [
+        "poetry"
+      ],
+      "matchBaseBranches": [
+        "ltm-2.4"
+      ],
+      "groupName": "Python Dependency Minor/Patch Updates for LTM 2.4",
+      "schedule": [
+        "before 3am on Friday"
+      ],
+      "major": {
         "enabled": false
       }
     },
@@ -43,10 +57,17 @@
       "matchBaseBranches": [
         "next"
       ],
-      "groupName": "Python Dependency Updates for Next",
+      "description": "Majors only on next; minor/patch updates reach next via develop->next merges.",
+      "groupName": "Python Dependency Major Updates for Next",
       "schedule": [
         "before 2am on Tuesday"
-      ]
+      ],
+      "minor": {
+        "enabled": false
+      },
+      "patch": {
+        "enabled": false
+      }
     },
     {
       "matchManagers": [
@@ -55,14 +76,11 @@
       "matchBaseBranches": [
         "develop"
       ],
-      "groupName": "NPM Dependency Patch Updates for Develop",
+      "groupName": "NPM Dependency Minor/Patch Updates for Develop",
       "schedule": [
         "before 3am on Friday"
       ],
       "major": {
-        "enabled": false
-      },
-      "minor": {
         "enabled": false
       }
     },
@@ -73,10 +91,61 @@
       "matchBaseBranches": [
         "next"
       ],
-      "groupName": "NPM Dependency Updates for Next",
+      "description": "Majors only on next; minor/patch updates reach next via develop->next merges.",
+      "groupName": "NPM Dependency Major Updates for Next",
       "schedule": [
         "before 2am on Tuesday"
+      ],
+      "minor": {
+        "enabled": false
+      },
+      "patch": {
+        "enabled": false
+      }
+    },
+    {
+      "description": "Packages where next is on a newer major version than develop, so minor/patch updates can't reach next via develop->next merges. Add package names here when a major update lands on next; clear this list at release time once develop catches up. Must come after the other next rules.",
+      "matchManagers": [
+        "npm",
+        "poetry"
+      ],
+      "matchBaseBranches": [
+        "next"
+      ],
+      "matchPackageNames": [],
+      "groupName": "Diverged Major Dependency Minor/Patch Updates for Next",
+      "schedule": [
+        "before 2am on Tuesday"
+      ],
+      "minor": {
+        "enabled": true
+      },
+      "patch": {
+        "enabled": true
+      }
+    },
+    {
+      "description": "GitHub Actions updates (including majors) on develop and ltm-2.4; next picks them up via develop->next merges.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchBaseBranches": [
+        "develop",
+        "ltm-2.4"
+      ],
+      "groupName": "GitHub Actions Updates",
+      "schedule": [
+        "before 3am on Friday"
       ]
+    },
+    {
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchBaseBranches": [
+        "next"
+      ],
+      "enabled": false
     }
   ],
   "rangeStrategy": "bump"
