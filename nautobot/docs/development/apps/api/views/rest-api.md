@@ -68,7 +68,7 @@ With these three components in place, we can request `/api/plugins/animal-sounds
 
 ## Additional and Opt-In Fields
 
-+++ 3.3.1
++++ 3.3.2
 
 `fields = "__all__"` does not select reverse relations, such as the Habitats that refer to an Animal. To include such a field, list it in `Meta.additional_fields`. The serializer adds these fields after the fields that `Meta.fields` selects. These fields are left out in the same cases as other fields. For example, a nested serializer leaves out to-many relations, and an export leaves out reverse foreign keys.
 
@@ -105,4 +105,4 @@ class AnimalSerializer(NautobotModelSerializer):
 List only the serializer's own fields. Nautobot adds the fields of the base classes automatically, such as `custom_fields` and the opt-in `computed_fields` of `NautobotModelSerializer`.
 
 !!! warning "Deprecated"
-    The `extend_field_names()` method of the serializer base classes is deprecated as of Nautobot 3.3.1. Instead of calling it from `get_field_names()`, list the fields in `Meta.additional_fields`, and in `Meta.opt_in_fields` if they are opt-in.
+    The `extend_field_names()` method of the serializer base classes is deprecated as of Nautobot 3.3.2. Instead of calling it from `get_field_names()`, list the fields in `Meta.additional_fields`, and in `Meta.opt_in_fields` if they are opt-in.
