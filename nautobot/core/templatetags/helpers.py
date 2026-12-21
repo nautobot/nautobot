@@ -31,7 +31,7 @@ from nautobot.apps.config import get_app_settings_or_config
 from nautobot.core import forms
 from nautobot.core.choices import NautobotEditionChoices
 from nautobot.core.constants import NAUTOBOT_STATIC_ASSETS, PAGINATE_COUNT_DEFAULT
-from nautobot.core.templating import deny_sensitive_field_attribute
+from nautobot.core.templating import deny_sensitive_field_attribute, is_template_denied_object
 from nautobot.core.utils import color, config, data, deprecation, logging as nautobot_logging, lookup
 from nautobot.core.utils.requests import add_nautobot_version_query_param_to_url
 
@@ -55,7 +55,6 @@ logger = logging.getLogger(__name__)
 #
 
 
-@library.filter()
 @register.filter()
 def hyperlinked_object(value, field="display"):
     """Render and link to a Django model instance, if any, or render a placeholder if not.
@@ -86,6 +85,16 @@ def hyperlinked_object(value, field="display"):
         '<a href="/dcim/locations/leaf/">Leaf</a>'
     """
     return _build_hyperlink(value, field)
+
+
+@library.filter(name="hyperlinked_object")
+def _jinja_hyperlinked_object(value, field="display"):
+    """The `hyperlinked_object` filter as user-authored Jinja templates see it.
+
+    Detail panels, tables and Django templates may display a related object of any app, but a user-authored
+    template may not display an object of an app it cannot reach.
+    """
+    return _build_hyperlink(value, field, deny_template_denied_objects=True)
 
 
 @library.filter()
@@ -1606,7 +1615,6 @@ def queryset_to_pks(obj):
     return ",".join(result)
 
 
-@library.filter()
 @register.filter()
 def hyperlinked_object_target_new_tab(value, field="display"):
     """Render and link to a Django model instance, if any, or render a placeholder if not.
@@ -1641,6 +1649,15 @@ def hyperlinked_object_target_new_tab(value, field="display"):
     return _build_hyperlink(value, field, target="_blank", rel="noreferrer")
 
 
+@library.filter(name="hyperlinked_object_target_new_tab")
+def _jinja_hyperlinked_object_target_new_tab(value, field="display"):
+    """The `hyperlinked_object_target_new_tab` filter as user-authored Jinja templates see it.
+
+    See `_jinja_hyperlinked_object()` for why it differs from the Django filter.
+    """
+    return _build_hyperlink(value, field, target="_blank", rel="noreferrer", deny_template_denied_objects=True)
+
+
 @register.filter()
 def get_object_link(value):
     """Function to retrieve just absolute url to the given model instance.
@@ -1660,7 +1677,7 @@ def get_object_link(value):
     return ""
 
 
-def _build_hyperlink(value, field="", target="", rel=""):
+def _build_hyperlink(value, field="", target="", rel="", deny_template_denied_objects=False):
     """Internal function used by filters to build hyperlinks.
 
     Args:
@@ -1668,6 +1685,8 @@ def _build_hyperlink(value, field="", target="", rel=""):
         field (Optional[str]): Name of the field to use for the display value. Defaults to "display".
         target (Optional[str]): Location to open the linked document.  Defaults to "" which is _self.
         rel (Optional[str]): Relationship between current document and linked document. Defaults to "".
+        deny_template_denied_objects (Optional[bool]): Refuse to display an object of an app that user-authored
+            templates cannot reach, as `value` or as the attribute named by `field`. Defaults to False.
 
     Returns:
         (str): String representation of the value (hyperlinked if it defines get_absolute_url()) or a placeholder.
@@ -1679,10 +1698,14 @@ def _build_hyperlink(value, field="", target="", rel=""):
     # so the same refusals of private attributes and sensitive fields have to be applied explicitly.
     if field.startswith("_"):
         raise SecurityError(f"{field} is a private attribute and cannot be accessed from a template.")
+    if deny_template_denied_objects and is_template_denied_object(value):
+        raise SecurityError(f"{type(value).__name__} objects cannot be accessed from a template.")
     deny_sensitive_field_attribute(value, field)
 
     attributes = {}
     display = getattr(value, field) if hasattr(value, field) else str(value)
+    if deny_template_denied_objects and is_template_denied_object(display):
+        raise SecurityError(f"{field} refers to an object that cannot be accessed from a template.")
     if hasattr(value, "get_absolute_url"):
         try:
             attributes["href"] = value.get_absolute_url()
