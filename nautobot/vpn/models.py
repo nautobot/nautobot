@@ -341,6 +341,11 @@ class VPNGroup(PrimaryModel):  # pylint: disable=too-many-ancestors
                 free_intervals.append((start, end))
         return free_intervals
 
+    def iter_available_vpn_ids(self):
+        """Yield the identifiers in the group's range that no VPN in the group uses, lowest first, one at a time."""
+        for start, end in self.free_vpn_id_intervals():
+            yield from range(start, end + 1)
+
     def get_next_available_vpn_id(self):
         """Return the lowest identifier in the group's range that no VPN in the group uses, or None if all are used."""
         free_intervals = self.free_vpn_id_intervals()
