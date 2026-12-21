@@ -1,15 +1,22 @@
 """Views for the vpn models."""
 
 import logging
+from urllib.parse import urlencode
 
 from django.core.exceptions import ValidationError
+from django.urls import reverse
+from django_tables2 import RequestConfig
 from rest_framework.decorators import action
 from rest_framework.response import Response
 
+from nautobot.core.choices import ButtonActionColorChoices
+from nautobot.core.forms.utils import format_numeric_range
 from nautobot.core.templatetags import helpers
 from nautobot.core.ui import object_detail
 from nautobot.core.ui.choices import SectionChoices
 from nautobot.core.ui.object_detail import ObjectDetailContent, ObjectFieldsPanel, ObjectsTablePanel
+from nautobot.core.views.paginator import EnhancedPaginator, get_paginate_count
+from nautobot.core.views.utils import get_obj_from_context
 from nautobot.core.views.viewsets import NautobotUIViewSet
 from nautobot.extras.tables import DynamicGroupTable
 from nautobot.ipam.tables import PrefixTable
@@ -287,6 +294,46 @@ class VPNPhase2PolicyUIViewSet(NautobotUIViewSet):
     )
 
 
+def vpn_add_url(vpn_group, vpn_id):
+    """Return a link to the form for adding a VPN with `vpn_id` to `vpn_group`, with the group's service type."""
+    params = {"vpn_group": vpn_group.pk, "vpn_id": vpn_id}
+    if vpn_group.service_type:
+        params["service_type"] = vpn_group.service_type
+    return f"{reverse('vpn:vpn_add')}?{urlencode(params)}"
+
+
+def add_available_vpn_ids(vpn_group, vpns, free_intervals):
+    """Return `vpns` with a record added for each block of available identifiers, all in identifier order."""
+    available = [
+        {
+            "vpn_id": start,
+            "available": end - start + 1,
+            "range": format_numeric_range([(start, end)]),
+            "add_url": vpn_add_url(vpn_group, start),
+        }
+        for start, end in free_intervals
+    ]
+    return sorted(
+        [*vpns, *available],
+        key=lambda record: (record.vpn_id_numeric or 0) if isinstance(record, models.VPN) else record["vpn_id"],
+    )
+
+
+class AddVPNButton(object_detail.Button):
+    """Button on a VPN group's page for adding a VPN with the group's next available identifier."""
+
+    def should_render(self, context):
+        if not super().should_render(context):
+            return False
+        return context.get("next_available_vpn_id") is not None
+
+    def get_link(self, context):
+        next_available_vpn_id = context.get("next_available_vpn_id")
+        if next_available_vpn_id is None:
+            return None
+        return vpn_add_url(get_obj_from_context(context), next_available_vpn_id)
+
+
 class VPNGroupUIViewSet(NautobotUIViewSet):
     """ViewSet for VPNGroup."""
 
@@ -309,12 +356,44 @@ class VPNGroupUIViewSet(NautobotUIViewSet):
             ObjectsTablePanel(
                 weight=200,
                 section=SectionChoices.FULL_WIDTH,
-                table_class=tables.VPNTable,
-                table_filter="vpn_group",
-                exclude_columns=["vpn_group"],
+                context_table_key="vpn_table",
+                related_field_name="vpn_group",
+                include_paginator=True,
+                enable_related_link=False,
+                add_button_route=None,
+            ),
+        ],
+        extra_buttons=[
+            AddVPNButton(
+                weight=100,
+                label="Add a VPN",
+                color=ButtonActionColorChoices.SUBMIT,
+                icon="mdi-plus-thick",
+                required_permissions=["vpn.add_vpn"],
             ),
         ],
     )
+
+    def get_extra_context(self, request, instance=None):
+        context = super().get_extra_context(request, instance)
+        if self.action == "retrieve":
+            # Worked out from every VPN in the group, so IDs used by VPNs the user can't view are not shown as free.
+            free_intervals = instance.free_vpn_id_intervals()
+            vpns = models.VPN.objects.restrict(request.user, "view").filter(vpn_group=instance)
+            vpn_table = tables.VPNGroupVPNTable(
+                vpns, data_transform_callback=lambda data: add_available_vpn_ids(instance, data, free_intervals)
+            )
+            RequestConfig(
+                request, paginate={"paginator_class": EnhancedPaginator, "per_page": get_paginate_count(request)}
+            ).configure(vpn_table)
+            context.update(
+                {
+                    "vpn_table": vpn_table,
+                    "badge_count_override": vpns.count(),
+                    "next_available_vpn_id": free_intervals[0][0] if free_intervals else None,
+                }
+            )
+        return context
 
 
 class VPNUIViewSet(NautobotUIViewSet):

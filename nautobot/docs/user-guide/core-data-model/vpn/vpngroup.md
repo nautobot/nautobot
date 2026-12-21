@@ -28,3 +28,9 @@ A [VPN](vpn.md) joins a group through its optional `vpn_group` field. While a VP
 The same identifier may still be used in other VPN groups, and by VPNs that are not in any group.
 
 A group's range can't be changed to leave out an identifier that one of its VPNs uses, and its service type can't be changed while it has VPNs of another service type. A VPN group can't be deleted while it still has VPNs.
+
+## Available Identifiers
+
+A VPN group's page lists its VPNs in identifier order, with a row for each block of identifiers that are still free, for example "8 IDs available (10002-10009)". Each of these rows opens the form for a new VPN with the group, the first identifier of the block and the group's service type already filled in. The **Add a VPN** button does the same with the group's lowest free identifier. This is a suggestion, not a reservation: if another VPN takes the identifier first, saving the form reports it as a duplicate.
+
+Free identifiers are worked out from the identifiers in use, without expanding the range, so large ranges such as `1-16777214` are handled efficiently. Identifiers used by VPNs that you don't have permission to view are not shown as free.

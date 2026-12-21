@@ -313,6 +313,39 @@ class VPNGroup(PrimaryModel):  # pylint: disable=too-many-ancestors
         """The group's range as sorted, inclusive `(start, end)` intervals, without expanding it."""
         return parse_numeric_range_to_intervals(self.range)
 
+    def free_vpn_id_intervals(self):
+        """
+        Return the identifiers in the group's range that no VPN in the group uses, as sorted, inclusive
+        `(start, end)` intervals.
+
+        This takes one query for the identifiers in use and never expands the range, so its cost grows with the number
+        of VPNs in the group, not with the size of the range.
+        """
+        used_ids = iter(
+            self.vpns.filter(vpn_id_numeric__isnull=False)
+            .order_by("vpn_id_numeric")
+            .values_list("vpn_id_numeric", flat=True)
+        )
+        used_id = next(used_ids, None)
+        free_intervals = []
+        for start, end in self.range_intervals:
+            # Skip any identifiers in use below this interval, such as ones outside the range.
+            while used_id is not None and used_id < start:
+                used_id = next(used_ids, None)
+            while used_id is not None and used_id <= end:
+                if start < used_id:
+                    free_intervals.append((start, used_id - 1))
+                start = used_id + 1
+                used_id = next(used_ids, None)
+            if start <= end:
+                free_intervals.append((start, end))
+        return free_intervals
+
+    def get_next_available_vpn_id(self):
+        """Return the lowest identifier in the group's range that no VPN in the group uses, or None if all are used."""
+        free_intervals = self.free_vpn_id_intervals()
+        return free_intervals[0][0] if free_intervals else None
+
     def clean(self):
         super().clean()
 

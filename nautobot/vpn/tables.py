@@ -10,6 +10,17 @@ from nautobot.tenancy.tables import TenantColumn
 
 from . import models
 
+VPN_ID_OR_AVAILABLE_VPN_IDS = """
+{% load helpers %}
+{% if record.present_in_database %}
+    {{ record.vpn_id|placeholder }}
+{% elif perms.vpn.add_vpn %}
+    <a href="{{ record.add_url }}" class="btn btn-xs btn-success">{{ record.available }} ID{{ record.available|pluralize }} available ({{ record.range }})</a>
+{% else %}
+    {{ record.available }} ID{{ record.available|pluralize }} available ({{ record.range }})
+{% endif %}
+"""
+
 
 class VPNProfileTable(RoleTableMixin, BaseTable):
     # pylint: disable=too-few-public-methods
@@ -331,6 +342,44 @@ class VPNTable(StatusTableMixin, RoleTableMixin, BaseTable):
             "actions",
         )
         order_by = ["name"]
+
+
+class VPNGroupVPNTable(VPNTable):
+    # pylint: disable=too-few-public-methods
+    """Table of the VPNs in a VPN group, which may include a row for each block of available identifiers."""
+
+    vpn_id = tables.TemplateColumn(template_code=VPN_ID_OR_AVAILABLE_VPN_IDS, verbose_name="Identifier")
+
+    class Meta(VPNTable.Meta):
+        """Meta attributes."""
+
+        fields = (
+            "vpn_id",
+            "name",
+            "service_type",
+            "status",
+            "role",
+            "tenant",
+            "vpn_profile",
+            "tunnel_count",
+            "termination_count",
+            "description",
+        )
+        default_columns = (
+            "vpn_id",
+            "name",
+            "service_type",
+            "status",
+            "role",
+            "tenant",
+            "description",
+        )
+        # Rows for available identifiers can't be selected, edited or sorted, and every VPN is in the same group.
+        exclude = ("pk", "actions", "vpn_group")
+        orderable = False
+        row_attrs = {
+            "class": lambda record: "" if isinstance(record, models.VPN) else "table-success",
+        }
 
 
 class VPNTunnelTable(StatusTableMixin, RoleTableMixin, BaseTable):
