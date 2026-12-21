@@ -229,6 +229,7 @@ class VPNGroupTable(BaseTable):
     pk = ToggleColumn()
     name = tables.Column(linkify=True)
     location = tables.Column(linkify=True)
+    vpn_count = LinkedCountColumn(viewname="vpn:vpn_list", url_params={"vpn_group": "pk"}, verbose_name="VPNs")
     tenant = TenantColumn()
     tags = TagColumn(url_name="vpn:vpngroup_list")
     actions = ButtonsColumn(models.VPNGroup)
@@ -243,6 +244,7 @@ class VPNGroupTable(BaseTable):
             "description",
             "service_type",
             "range",
+            "vpn_count",
             "location",
             "tenant",
             "tags",
@@ -253,6 +255,7 @@ class VPNGroupTable(BaseTable):
             "name",
             "service_type",
             "range",
+            "vpn_count",
             "location",
             "tenant",
             "description",
@@ -277,6 +280,7 @@ class VPNTable(StatusTableMixin, RoleTableMixin, BaseTable):
         url_params={"vpn": "pk"},
     )
     vpn_profile = tables.Column(linkify=True)
+    vpn_group = tables.Column(linkify=True)
     tenant = TenantColumn()
     actions = ButtonsColumn(models.VPN)
     tags = TagColumn(url_name="vpn:vpn_list")
@@ -304,6 +308,7 @@ class VPNTable(StatusTableMixin, RoleTableMixin, BaseTable):
             "tunnel_count",
             "termination_count",
             "vpn_profile",
+            "vpn_group",
             "vpn_id",
             "service_type",
             "status",
@@ -317,6 +322,7 @@ class VPNTable(StatusTableMixin, RoleTableMixin, BaseTable):
             "description",
             "tunnel_count",
             "termination_count",
+            "vpn_group",
             "vpn_id",
             "service_type",
             "status",

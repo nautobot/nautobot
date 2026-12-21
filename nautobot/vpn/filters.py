@@ -174,6 +174,11 @@ class VPNFilterSet(RoleModelFilterSetMixin, StatusModelFilterSetMixin, TenancyMo
         label="VPN Profile (name or ID)",
         to_field_name="name",
     )
+    vpn_group = NaturalKeyOrPKMultipleChoiceFilter(
+        queryset=models.VPNGroup.objects.all(),
+        label="VPN Group (name or ID)",
+        to_field_name="name",
+    )
 
     class Meta:
         """Meta attributes for filter."""

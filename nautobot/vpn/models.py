@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 
 from nautobot.core.constants import CHARFIELD_MAX_LENGTH
+from nautobot.core.forms.utils import compress_range, format_numeric_range, parse_numeric_range_to_intervals
 from nautobot.core.models import BaseModel
 from nautobot.core.models.fields import JSONArrayField, PositiveRangeNumberTextField
 from nautobot.core.models.generics import PrimaryModel
@@ -307,6 +308,11 @@ class VPNGroup(PrimaryModel):  # pylint: disable=too-many-ancestors
     def __str__(self):
         return self.name
 
+    @property
+    def range_intervals(self):
+        """The group's range as sorted, inclusive `(start, end)` intervals, without expanding it."""
+        return parse_numeric_range_to_intervals(self.range)
+
     def clean(self):
         super().clean()
 
@@ -315,6 +321,34 @@ class VPNGroup(PrimaryModel):  # pylint: disable=too-many-ancestors
                 raise ValidationError(
                     {"location": f'VPN groups may not associate to locations of type "{self.location.location_type}".'}
                 )
+
+        if self.present_in_database:
+            self._validate_existing_vpns()
+
+    def _validate_existing_vpns(self):
+        """The range and service type must still allow every VPN already in this group."""
+        try:
+            range_intervals = self.range_intervals
+        except (TypeError, ValueError):
+            # The range itself is invalid; clean_fields() has already reported that on the "range" field.
+            pass
+        else:
+            vpn_ids = self.vpns.filter(vpn_id_numeric__isnull=False).values_list("vpn_id_numeric", flat=True)
+            out_of_range_ids = [
+                vpn_id for vpn_id in vpn_ids if not any(start <= vpn_id <= end for start, end in range_intervals)
+            ]
+            if out_of_range_ids:
+                raise ValidationError(
+                    {
+                        "range": "VPN group range may not be re-sized due to existing VPNs "
+                        f"(IDs: {format_numeric_range(compress_range(out_of_range_ids))})."
+                    }
+                )
+
+        if self.service_type and self.vpns.exclude(service_type=self.service_type).exists():
+            raise ValidationError(
+                {"service_type": "VPN group service type may not be changed due to existing VPNs of another type."}
+            )
 
 
 def numeric_vpn_id(vpn_id):
@@ -342,9 +376,17 @@ class VPN(PrimaryModel):  # pylint: disable=too-many-ancestors
 
     name = models.CharField(max_length=CHARFIELD_MAX_LENGTH, unique=True)
     description = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True)
+    vpn_group = models.ForeignKey(
+        to="vpn.VPNGroup",
+        on_delete=models.PROTECT,
+        related_name="vpns",
+        blank=True,
+        null=True,
+        verbose_name="VPN group",
+    )
     vpn_id = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True, verbose_name="Identifier")
-    # Kept in sync with vpn_id by save(), for numeric filtering and ordering. Anything that bypasses save()
-    # (QuerySet.update(), bulk_create(), bulk_update(), raw SQL) leaves it stale.
+    # Kept in sync with vpn_id by save(), for numeric filtering and ordering, and for keeping identifiers unique within a
+    # VPN group. Anything that bypasses save() (QuerySet.update(), bulk_create(), bulk_update(), raw SQL) leaves it stale.
     vpn_id_numeric = models.PositiveBigIntegerField(
         null=True,
         blank=True,
@@ -389,6 +431,7 @@ class VPN(PrimaryModel):  # pylint: disable=too-many-ancestors
 
     clone_fields = [
         "description",
+        "vpn_group",
         "vpn_id",
         "vpn_profile",
         "role",
@@ -398,11 +441,23 @@ class VPN(PrimaryModel):  # pylint: disable=too-many-ancestors
         "extra_attributes",
     ]
 
+    # Without this, the natural key would come from the first unique constraint, (vpn_group, vpn_id_numeric).
+    natural_key_field_names = ["name"]
+
     class Meta:
         """Meta class for VPN."""
 
         ordering = ("name",)
         verbose_name = "VPN"
+        constraints = [
+            # No `condition`, because MySQL ignores conditions on constraints. NULLs never match each other, so VPNs
+            # outside a group, or without a numeric identifier, are not affected.
+            models.UniqueConstraint(
+                fields=["vpn_group", "vpn_id_numeric"],
+                name="vpn_vpn_unique_vpn_group_vpn_id_numeric",
+                violation_error_message="A VPN with this identifier already exists in this VPN group.",
+            ),
+        ]
 
     def __str__(self):
         """Stringify instance."""
@@ -417,6 +472,9 @@ class VPN(PrimaryModel):  # pylint: disable=too-many-ancestors
 
     def clean(self):
         super().clean()
+
+        # full_clean() checks the unique constraint on (vpn_group, vpn_id_numeric) after clean(), so set it here too.
+        self.vpn_id_numeric = self._get_vpn_id_numeric()
 
         if self.service_type in choices.VPNServiceTypeChoices.VXLAN_TYPES:
             if not self.vpn_id:
@@ -440,12 +498,39 @@ class VPN(PrimaryModel):  # pylint: disable=too-many-ancestors
                     }
                 )
 
-    def save(self, *args, **kwargs):
+        if self.vpn_group is not None:
+            vpn_id = numeric_vpn_id(self.vpn_id)
+            if vpn_id is None or str(vpn_id) != self.vpn_id:
+                raise ValidationError(
+                    {
+                        "vpn_id": "Identifier must be a number using only the digits 0-9, without leading zeros, "
+                        "for a VPN in a VPN group."
+                    }
+                )
+
+            if not any(start <= vpn_id <= end for start, end in self.vpn_group.range_intervals):
+                raise ValidationError(
+                    {"vpn_id": f"Identifier is not contained in VPN group range ({self.vpn_group.range})."}
+                )
+
+            if self.vpn_group.service_type and self.service_type != self.vpn_group.service_type:
+                raise ValidationError(
+                    {
+                        "service_type": f'Service type must be "{self.vpn_group.get_service_type_display()}" '
+                        f'to match VPN group "{self.vpn_group}".'
+                    }
+                )
+
+    def _get_vpn_id_numeric(self):
+        """Return the value of vpn_id_numeric for the current vpn_id."""
         vpn_id_numeric = numeric_vpn_id(self.vpn_id)
         if vpn_id_numeric is not None and vpn_id_numeric > models.BigIntegerField.MAX_BIGINT:
             # Non-VXLAN identifiers can be longer than the column allows; leave those out of numeric lookups.
-            vpn_id_numeric = None
-        self.vpn_id_numeric = vpn_id_numeric
+            return None
+        return vpn_id_numeric
+
+    def save(self, *args, **kwargs):
+        self.vpn_id_numeric = self._get_vpn_id_numeric()
         # With update_fields, Django saves only the fields listed, so save vpn_id_numeric along with vpn_id.
         update_fields = kwargs.get("update_fields")
         if update_fields is not None and "vpn_id" in update_fields:

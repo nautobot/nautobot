@@ -490,6 +490,11 @@ class VPNForm(NautobotModelForm, TenancyForm):  # pylint: disable=too-many-ances
         required=False,
         label="VPN Profile",
     )
+    vpn_group = DynamicModelChoiceField(
+        queryset=models.VPNGroup.objects.all(),
+        required=False,
+        label="VPN Group",
+    )
     service_type = forms.ChoiceField(
         required=False,
         choices=add_blank_choice(choices.VPNServiceTypeChoices),
@@ -509,6 +514,16 @@ class VPNForm(NautobotModelForm, TenancyForm):  # pylint: disable=too-many-ances
         model = models.VPN
         fields = "__all__"
 
+    def _get_validation_exclusions(self):
+        """
+        By default Django excludes "vpn_id_numeric" from model validation because it is not a form field.
+
+        This is wrong since we need it to be included in the check that identifiers are unique within a VPN group!
+        """
+        exclude = super()._get_validation_exclusions()
+        exclude.remove("vpn_id_numeric")
+        return exclude
+
 
 class VPNBulkEditForm(
     TagsBulkEditFormMixin, StatusModelBulkEditFormMixin, RoleModelBulkEditFormMixin, NautobotBulkEditForm
@@ -521,6 +536,11 @@ class VPNBulkEditForm(
         queryset=models.VPNProfile.objects.all(),
         required=False,
         label="VPN Profile",
+    )
+    vpn_group = DynamicModelChoiceField(
+        queryset=models.VPNGroup.objects.all(),
+        required=False,
+        label="VPN Group",
     )
     tenant = DynamicModelChoiceField(
         queryset=Tenant.objects.all(),
@@ -542,6 +562,7 @@ class VPNBulkEditForm(
         nullable_fields = [
             "description",
             "vpn_profile",
+            "vpn_group",
             "vpn_id",
             "service_type",
             "status",
@@ -559,6 +580,11 @@ class VPNFilterForm(NautobotFilterForm, RoleModelFilterFormMixin, TenancyFilterF
         queryset=models.VPNProfile.objects.all(),
         label="VPN Profile",
     )
+    vpn_group = DynamicModelMultipleChoiceField(
+        required=False,
+        queryset=models.VPNGroup.objects.all(),
+        label="VPN Group",
+    )
     service_type = forms.MultipleChoiceField(
         choices=choices.VPNServiceTypeChoices,
         required=False,
@@ -569,6 +595,7 @@ class VPNFilterForm(NautobotFilterForm, RoleModelFilterFormMixin, TenancyFilterF
 
     field_order = [
         "vpn_profile",
+        "vpn_group",
         "service_type",
         "role",
         "vpn_id",

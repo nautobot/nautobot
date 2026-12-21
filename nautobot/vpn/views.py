@@ -306,6 +306,13 @@ class VPNGroupUIViewSet(NautobotUIViewSet):
                 section=SectionChoices.LEFT_HALF,
                 fields="__all__",
             ),
+            ObjectsTablePanel(
+                weight=200,
+                section=SectionChoices.FULL_WIDTH,
+                table_class=tables.VPNTable,
+                table_filter="vpn_group",
+                exclude_columns=["vpn_group"],
+            ),
         ],
     )
 
@@ -332,7 +339,7 @@ class VPNUIViewSet(NautobotUIViewSet):
             ObjectFieldsPanel(
                 weight=150,
                 section=SectionChoices.RIGHT_HALF,
-                fields=["service_type", "status", "vpn_id", "extra_attributes"],
+                fields=["service_type", "status", "vpn_group", "vpn_id", "extra_attributes"],
             ),
             ObjectsTablePanel(
                 weight=200,

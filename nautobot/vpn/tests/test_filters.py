@@ -174,6 +174,8 @@ class VPNFilterTestCase(FilterTestCases.FilterTestCase):
     generic_filter_tests = (
         ("vpn_profile", "vpn_profile__id"),
         ("vpn_profile", "vpn_profile__name"),
+        ("vpn_group", "vpn_group__id"),
+        ("vpn_group", "vpn_group__name"),
         ("name",),
         ("description",),
         ("vpn_id",),
@@ -190,12 +192,14 @@ class VPNFilterTestCase(FilterTestCases.FilterTestCase):
         if not models.VPN.objects.filter(name="VPN Filter VXLAN").exists():
             models.VPN.objects.create(
                 name="VPN Filter VXLAN",
+                vpn_group=models.VPNGroup.objects.create(name="VPN Filter Group 1", range="18000-18999"),
                 service_type=choices.VPNServiceTypeChoices.TYPE_VXLAN,
                 status=active,
                 vpn_id="18001",
             )
             models.VPN.objects.create(
                 name="VPN Filter VPLS",
+                vpn_group=models.VPNGroup.objects.create(name="VPN Filter Group 2", range="18000-18999"),
                 service_type=choices.VPNServiceTypeChoices.TYPE_VPLS,
                 status=active,
                 vpn_id="18002",

@@ -54,9 +54,17 @@ When the VPN identifier (`vpn_id`) is written with the digits 0-9 only, such as 
 
 This lets you filter VPNs by a numeric range in the REST API and GraphQL, for example `/api/vpn/vpns/?vpn_id_numeric__gte=10000&vpn_id_numeric__lte=19999`. It also makes the Identifier column of the VPN list sort numbers by value (`9` before `10`), followed by any non-numeric identifiers.
 
+## VPN Group
+
++++ 3.4.0
+    The `vpn_group` field was added.
+
+A VPN can optionally belong to a [VPN group](vpngroup.md), which is a pool of identifiers such as VXLAN VNIs. The VPN must then use an identifier from the group's range that no other VPN in the group uses; see [Validation Rules](#validation-rules).
+
 ## Validation Rules
 
 The following validation rules apply to VPNs:
 
 - VXLAN-based service types (`vxlan`, `vxlan-evpn`) require the VPN identifier to be a numeric VNI (VXLAN Network Identifier) in the range 1 to 16,777,214, written with the digits 0-9 only (for example `100`, not `+100` or `1_000`).
+- A VPN in a [VPN group](vpngroup.md) must have an identifier written with the digits 0-9 and no leading zeros, inside the group's range and not used by another VPN in the group. If the group has a service type, the VPN must have the same service type.
 - Point-to-point service types (`vpws`, `evpn-vpws`, `epl`, `evpl`) limit [VPN Terminations](vpntermination.md) to a maximum of two per VPN.

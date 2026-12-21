@@ -218,6 +218,14 @@ class VPNGroupViewTestCase(ViewTestCases.PrimaryObjectViewTestCase):
             "range": "1-100000",
         }
 
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_detail_lists_member_vpns(self):
+        vpn_group = models.VPNGroup.objects.first()
+        first_id = vpn_group.range_intervals[0][0]
+        models.VPN.objects.create(name="VPN Group Member View Test", vpn_group=vpn_group, vpn_id=str(first_id))
+        response = self.client.get(vpn_group.get_absolute_url())
+        self.assertBodyContains(response, "VPN Group Member View Test")
+
 
 class VPNViewTestCase(ViewTestCases.PrimaryObjectViewTestCase):
     # pylint: disable=too-many-ancestors
