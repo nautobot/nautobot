@@ -387,6 +387,33 @@ class CustomFieldTest(ModelTestCases.BaseModelTestCase, TestCase):
         with self.assertRaisesMessage(ValidationError, "catastrophic backtracking"):
             location.validated_save()
 
+    def test_url_scheme_validation(self):
+        """A URL custom field value must use a scheme in `ALLOWED_URL_SCHEMES` or be relative."""
+        obj_type = ContentType.objects.get_for_model(Location)
+        cf = CustomField(type=CustomFieldTypeChoices.TYPE_URL, label="cf_test_url_scheme", required=False)
+        cf.validated_save()
+        cf.content_types.set([obj_type])
+        location = Location.objects.first()
+
+        for value in ["javascript:alert(1)", "  JavaScript:alert(1)", "data:text/html,hello"]:
+            with self.subTest(value=value):
+                location.cf[cf.key] = value
+                with self.assertRaisesMessage(ValidationError, "URL scheme"):
+                    location.validated_save()
+
+        for value in ["https://example.com/", "ssh://host.example.com", "/dcim/locations/", "mailto:a@example.com"]:
+            with self.subTest(value=value):
+                location.cf[cf.key] = value
+                location.validated_save()
+                location.refresh_from_db()
+                self.assertEqual(location.cf[cf.key], value)
+
+    def test_url_scheme_validation_of_default(self):
+        """A URL custom field cannot be given a default value with a disallowed scheme."""
+        cf = CustomField(type=CustomFieldTypeChoices.TYPE_URL, label="cf_test_url_default", default="javascript:1")
+        with self.assertRaisesMessage(ValidationError, "URL scheme"):
+            cf.validated_save()
+
     def test_json_regex_validation_is_time_bounded(self):
         """The JSON branch serializes the value before matching, and must be bounded too."""
         obj_type = ContentType.objects.get_for_model(Location)
@@ -991,6 +1018,14 @@ class CustomFieldDataAPITest(APITestCase):
                 self.assertEqual(location.cf[cf.key], data["custom_fields"][cf.key])
             else:
                 self.assertEqual(location.cf[cf.key], original_cfvs[cf.key])
+
+    def test_url_with_disallowed_scheme_is_rejected(self):
+        """The REST API applies the same URL scheme allow-list as the UI form."""
+        data = {"custom_fields": {self.cf_url.key: "javascript:alert(1)"}}
+        response = self.client.patch(self.detail_url, data, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        self.locations[1].refresh_from_db()
+        self.assertEqual(self.locations[1].cf[self.cf_url.key], "http://example.com/2")
 
     def test_integer_minimum_maximum_values_validation(self):
         self.cf_integer.validation_minimum = 10
@@ -2452,6 +2487,15 @@ class CustomFieldTableTest(TestCase):
 
             rendered_value = bound_row.get_cell(internal_col_name)  # pylint: disable=no-member
             self.assertEqual(rendered_value, col_expected_value)
+
+    def test_custom_field_table_render_url_with_disallowed_scheme(self):
+        """A stored URL value whose scheme is not allowed (e.g. saved before validation existed) renders as text."""
+        self.location._custom_field_data["url_field"] = "javascript:alert(1)"
+        self.location.save()  # bypass validation to simulate a pre-existing value
+        location_table = LocationTable(Location.objects.filter(pk=self.location.pk))
+        rendered_value = str(location_table.rows[0].get_cell("cf_url_field"))  # pylint: disable=no-member
+        self.assertNotIn("<a", rendered_value)
+        self.assertEqual(rendered_value, "javascript:alert(1)")
 
 
 class CustomFieldFilterFormTest(TestCase):

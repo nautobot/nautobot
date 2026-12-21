@@ -27,6 +27,7 @@ import yaml
 from nautobot.apps.config import get_app_settings_or_config
 from nautobot.core import forms
 from nautobot.core.constants import PAGINATE_COUNT_DEFAULT
+from nautobot.core.models.validators import url_scheme_is_allowed
 from nautobot.core.templating import deny_sensitive_field_attribute, is_template_denied_object
 from nautobot.core.utils import color, config, data, deprecation, logging as nautobot_logging, lookup
 from nautobot.core.utils.requests import add_nautobot_version_query_param_to_url
@@ -780,10 +781,12 @@ def dbm(value):
 @library.filter()
 @register.filter()
 def hyperlinked_field(value, hyperlink=None):
-    """Render a value as a hyperlink."""
+    """Render a value as a hyperlink, or as plain text if the link's scheme is not in `ALLOWED_URL_SCHEMES`."""
     if not value:
         return placeholder(value)
     hyperlink = hyperlink or value
+    if not url_scheme_is_allowed(hyperlink):
+        return escape(value)
     return format_html('<a href="{}">{}</a>', hyperlink, value)
 
 

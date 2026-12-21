@@ -3,6 +3,7 @@ from django.conf import settings
 from django.template import Context, Template
 from django.templatetags.static import static
 from django.test import override_settings, TestCase
+from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy
 from social_django.models import UserSocialAuth
@@ -46,6 +47,32 @@ class NautobotTemplatetagsHelperTest(TestCase):
             helpers.hyperlinked_object(location, "foo"),
             f'<a href="/dcim/locations/{location.pk}/" title="An important location">{location!s}</a>',
         )
+
+    def test_hyperlinked_field(self):
+        self.assertEqual(helpers.hyperlinked_field(None), helpers.placeholder(None))
+        for hyperlink in ["https://example.com/a?b=c", "/dcim/locations/", "mailto:admin@example.com"]:
+            with self.subTest(hyperlink=hyperlink):
+                self.assertEqual(
+                    helpers.hyperlinked_field("Text", hyperlink), format_html('<a href="{}">Text</a>', hyperlink)
+                )
+        self.assertEqual(
+            helpers.hyperlinked_field("https://example.com/"),
+            '<a href="https://example.com/">https://example.com/</a>',
+        )
+
+    def test_hyperlinked_field_disallowed_scheme_renders_text(self):
+        for hyperlink in [
+            "javascript:alert('xss')",
+            "  JavaScript:alert('xss')",
+            "\x01javascript:alert('xss')",
+            "data:text/html,<script>alert('xss')</script>",
+        ]:
+            with self.subTest(hyperlink=hyperlink):
+                rendered = helpers.hyperlinked_field(hyperlink)
+                self.assertNotIn("<a", rendered)
+                self.assertNotIn("<script>", rendered)
+                self.assertEqual(rendered, format_html("{}", hyperlink))
+                self.assertEqual(helpers.hyperlinked_field("Text", hyperlink), "Text")
 
     def test_hyperlinked_email(self):
         self.assertEqual(

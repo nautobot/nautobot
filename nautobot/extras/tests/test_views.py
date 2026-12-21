@@ -1011,6 +1011,35 @@ class CustomLinkRenderingTestCase(TestCase):
         self.assertNotIn("disallowed scheme", content, content)
 
 
+class CustomFieldRenderingTestCase(TestCase):
+    """Tests for the rendering of custom field values on object detail views."""
+
+    user_permissions = ["dcim.view_location"]
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.cf_url = CustomField.objects.create(type=CustomFieldTypeChoices.TYPE_URL, label="Doc Link")
+        cls.cf_url.content_types.set([ContentType.objects.get_for_model(Location)])
+        location_type = LocationType.objects.get(name="Campus")
+        status = Status.objects.get_for_model(Location).first()
+        cls.location = Location.objects.create(name="CF Render Location", location_type=location_type, status=status)
+
+    def test_url_custom_field_renders_link(self):
+        self.location._custom_field_data[self.cf_url.key] = "https://example.com/docs"
+        self.location.validated_save()
+        response = self.client.get(self.location.get_absolute_url())
+        self.assertBodyContains(response, '<a href="https://example.com/docs">https://example.com/docs</a>', html=True)
+
+    def test_url_custom_field_with_disallowed_scheme_renders_text(self):
+        """A stored URL value whose scheme is not allowed (e.g. saved before validation existed) is not a link."""
+        self.location._custom_field_data[self.cf_url.key] = "javascript:alert('cf-xss')"
+        self.location.save()  # bypass validation to simulate a pre-existing value
+        response = self.client.get(self.location.get_absolute_url())
+        content = extract_page_body(response.content.decode(response.charset))
+        self.assertIn("javascript:alert(&#x27;cf-xss&#x27;)", content, content)
+        self.assertNotIn('href="javascript:', content, content)
+
+
 class DynamicGroupTestCase(
     ViewTestCases.CreateObjectViewTestCase,
     ViewTestCases.DeleteObjectViewTestCase,
