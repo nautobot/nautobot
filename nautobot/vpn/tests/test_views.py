@@ -219,12 +219,29 @@ class VPNGroupViewTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         }
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
-    def test_detail_lists_member_vpns(self):
-        vpn_group = models.VPNGroup.objects.first()
-        first_id = vpn_group.range_intervals[0][0]
-        models.VPN.objects.create(name="VPN Group Member View Test", vpn_group=vpn_group, vpn_id=str(first_id))
+    def test_detail_lists_vpns_and_available_vpn_ids(self):
+        evpn = choices.VPNServiceTypeChoices.TYPE_VXLAN_EVPN
+        vpn_group = models.VPNGroup.objects.create(name="Detail View Group", range="10000-10009", service_type=evpn)
+        models.VPN.objects.create(name="Detail View VPN", vpn_group=vpn_group, vpn_id="10001", service_type=evpn)
+        self.add_permissions("vpn.add_vpn")
+
         response = self.client.get(vpn_group.get_absolute_url())
-        self.assertBodyContains(response, "VPN Group Member View Test")
+        self.assertBodyContains(response, "Detail View VPN")
+        self.assertBodyContains(response, "1 ID available (10000)")
+        self.assertBodyContains(response, "8 IDs available (10002-10009)")
+        # Both the first available-IDs row and the "Add a VPN" button add a VPN with the next available ID.
+        add_url = f"{reverse('vpn:vpn_add')}?vpn_group={vpn_group.pk}&amp;vpn_id=10000&amp;service_type={evpn}"
+        self.assertBodyContains(response, add_url, count=2)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_detail_of_full_group_has_no_add_vpn_link(self):
+        vpn_group = models.VPNGroup.objects.create(name="Full Group", range="10000")
+        models.VPN.objects.create(name="Full Group VPN", vpn_group=vpn_group, vpn_id="10000")
+        self.add_permissions("vpn.add_vpn")
+
+        response = self.client.get(vpn_group.get_absolute_url())
+        self.assertBodyContains(response, "Full Group VPN")
+        self.assertNotIn(f"vpn_group={vpn_group.pk}&amp;vpn_id=", response.content.decode())
 
 
 class VPNViewTestCase(ViewTestCases.PrimaryObjectViewTestCase):

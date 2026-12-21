@@ -665,3 +665,43 @@ class VPNGroupMembershipTestCase(TestCase):
 
         self.vpn_group.vpns.update(service_type=vxlan)
         self.vpn_group.full_clean()
+
+
+class VPNGroupAvailabilityTestCase(TestCase):
+    """Finding the identifiers in a VPN group that no VPN uses."""
+
+    def create_vpn_group(self, vpn_range, used_ids=()):
+        vpn_group = models.VPNGroup.objects.create(name=f"Availability {vpn_range} {used_ids}", range=vpn_range)
+        for vpn_id in used_ids:
+            models.VPN.objects.create(name=f"{vpn_group.name} VPN {vpn_id}", vpn_group=vpn_group, vpn_id=str(vpn_id))
+        return vpn_group
+
+    def test_free_vpn_id_intervals(self):
+        for vpn_range, used_ids, expected in (
+            ("1-10", (), [(1, 10)]),
+            ("1-10", (1, 5, 10), [(2, 4), (6, 9)]),
+            ("1-3", (1, 2, 3), []),
+            ("1-5,10-15", (5, 10), [(1, 4), (11, 15)]),
+            ("1-16777214", (100,), [(1, 99), (101, 16777214)]),
+        ):
+            with self.subTest(range=vpn_range, used_ids=used_ids):
+                vpn_group = self.create_vpn_group(vpn_range, used_ids)
+                self.assertEqual(vpn_group.free_vpn_id_intervals(), expected)
+
+    def test_free_vpn_id_intervals_ignore_ids_outside_the_range(self):
+        """A VPN saved without validation may have an identifier outside the range; it doesn't change the result."""
+        vpn_group = self.create_vpn_group("10-20", (5, 15, 25))
+        self.assertEqual(vpn_group.free_vpn_id_intervals(), [(10, 14), (16, 20)])
+
+    def test_free_vpn_id_intervals_take_one_query_whatever_the_range_size(self):
+        vpn_group = self.create_vpn_group("1-16777214", (1,))
+        with self.assertNumQueries(1):
+            self.assertEqual(vpn_group.free_vpn_id_intervals(), [(2, 16777214)])
+
+    def test_get_next_available_vpn_id(self):
+        vpn_group = self.create_vpn_group("5-6")
+        self.assertEqual(vpn_group.get_next_available_vpn_id(), 5)
+        models.VPN.objects.create(name="Next Available 5", vpn_group=vpn_group, vpn_id="5")
+        self.assertEqual(vpn_group.get_next_available_vpn_id(), 6)
+        models.VPN.objects.create(name="Next Available 6", vpn_group=vpn_group, vpn_id="6")
+        self.assertIsNone(vpn_group.get_next_available_vpn_id())
