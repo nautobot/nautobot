@@ -234,6 +234,14 @@ class VPNFormTest(FormTestCases.BaseFormTestCase):
         self.assertFalse(form.is_valid())
         self.assertIn("vpn_id", form.errors)
 
+    def test_vpn_id_must_be_unique_in_vpn_group(self):
+        """The form checks the group's unique constraint, although vpn_id_numeric is not one of its fields."""
+        vpn_group = models.VPNGroup.objects.create(name="Form Test Group", range="10000-10999")
+        models.VPN.objects.create(name="Form Test Member", vpn_group=vpn_group, vpn_id="10000")
+        form = self.form_class(data={"name": "Form Test Duplicate", "vpn_group": vpn_group.pk, "vpn_id": "10000"})
+        self.assertFalse(form.is_valid())
+        self.assertIn("A VPN with this identifier already exists in this VPN group.", form.non_field_errors())
+
 
 class VPNTunnelFormTest(FormTestCases.BaseFormTestCase):
     """Test the VPNTunnel form."""

@@ -1,7 +1,9 @@
 """Test vpn models."""
 
 from django.contrib.contenttypes.models import ContentType
-from django.core.exceptions import ValidationError
+from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
+from django.db import IntegrityError, transaction
+from django.db.models import ProtectedError
 from django.test import TestCase
 
 from nautobot.core.testing.models import ModelTestCases
@@ -576,3 +578,90 @@ class VPNGroupModelTestCase(ModelTestCases.BaseModelTestCase):
 
     def test_str(self):
         self.assertEqual(str(models.VPNGroup(name="Group A", range="1-10")), "Group A")
+
+
+class VPNGroupMembershipTestCase(TestCase):
+    """Rules for VPNs in a VPN group."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.vpn_group = models.VPNGroup.objects.create(name="Membership Group", range="10000-10999,20000")
+        for vpn_id in ("10000", "10001", "10002"):
+            models.VPN.objects.create(name=f"Member {vpn_id}", vpn_group=cls.vpn_group, vpn_id=vpn_id)
+
+    def new_vpn(self, vpn_id, **kwargs):
+        return models.VPN(name=f"New VPN {vpn_id!r}", vpn_group=self.vpn_group, vpn_id=vpn_id, **kwargs)
+
+    def assert_invalid(self, instance, field_name):
+        """Assert that full_clean() rejects `instance` with an error on `field_name`, and return those errors."""
+        with self.assertRaises(ValidationError) as context:
+            instance.full_clean()
+        self.assertIn(field_name, context.exception.message_dict)
+        return context.exception.message_dict[field_name]
+
+    def test_vpn_id_in_group_range_is_valid(self):
+        for vpn_id in ("10003", "10999", "20000"):
+            with self.subTest(vpn_id=vpn_id):
+                vpn = self.new_vpn(vpn_id)
+                vpn.full_clean()
+                self.assertEqual(vpn.vpn_id_numeric, int(vpn_id))
+
+    def test_vpn_id_must_be_digits_without_leading_zeros(self):
+        for vpn_id in ("", "abc", "65000:100", "+10003", " 10003", "010003"):
+            with self.subTest(vpn_id=vpn_id):
+                self.assert_invalid(self.new_vpn(vpn_id), "vpn_id")
+
+    def test_vpn_id_must_be_in_group_range(self):
+        for vpn_id in ("0", "9999", "11000", "19999", "20001", "99999999999999999999"):
+            with self.subTest(vpn_id=vpn_id):
+                errors = self.assert_invalid(self.new_vpn(vpn_id), "vpn_id")
+                self.assertEqual(errors, ["Identifier is not contained in VPN group range (10000-10999,20000)."])
+
+    def test_vpn_id_must_be_unique_in_group(self):
+        errors = self.assert_invalid(self.new_vpn("10000"), NON_FIELD_ERRORS)
+        self.assertEqual(errors, ["A VPN with this identifier already exists in this VPN group."])
+
+    def test_vpn_id_may_repeat_outside_the_group(self):
+        other_group = models.VPNGroup.objects.create(name="Other Group", range="10000-10999")
+        models.VPN(name="Other Group VPN", vpn_group=other_group, vpn_id="10000").full_clean()
+        models.VPN(name="Ungrouped VPN", vpn_id="10000").full_clean()
+
+    def test_database_rejects_duplicate_vpn_id_in_group(self):
+        """The database enforces uniqueness by numeric value, even for code that skips validation."""
+        for vpn_id in ("10000", "010000"):
+            with self.subTest(vpn_id=vpn_id), self.assertRaises(IntegrityError), transaction.atomic():
+                models.VPN.objects.create(name=f"Duplicate {vpn_id}", vpn_group=self.vpn_group, vpn_id=vpn_id)
+
+    def test_service_type_must_match_the_group(self):
+        evpn = choices.VPNServiceTypeChoices.TYPE_VXLAN_EVPN
+        evpn_group = models.VPNGroup.objects.create(name="EVPN Group", range="1-100", service_type=evpn)
+        for service_type in ("", choices.VPNServiceTypeChoices.TYPE_VXLAN):
+            with self.subTest(service_type=service_type):
+                vpn = models.VPN(name="EVPN Member", vpn_group=evpn_group, vpn_id="1", service_type=service_type)
+                self.assert_invalid(vpn, "service_type")
+        models.VPN(name="EVPN Member", vpn_group=evpn_group, vpn_id="1", service_type=evpn).full_clean()
+
+    def test_group_without_service_type_allows_any_service_type(self):
+        for service_type in ("", choices.VPNServiceTypeChoices.TYPE_VXLAN, choices.VPNServiceTypeChoices.TYPE_VPLS):
+            with self.subTest(service_type=service_type):
+                self.new_vpn("10003", service_type=service_type).full_clean()
+
+    def test_group_with_vpns_cannot_be_deleted(self):
+        with self.assertRaises(ProtectedError):
+            self.vpn_group.delete()
+
+    def test_group_range_must_keep_its_vpn_ids(self):
+        self.vpn_group.range = "10002-10999"
+        errors = self.assert_invalid(self.vpn_group, "range")
+        self.assertEqual(errors, ["VPN group range may not be re-sized due to existing VPNs (IDs: 10000-10001)."])
+
+        self.vpn_group.range = "10000-10002"
+        self.vpn_group.full_clean()
+
+    def test_group_service_type_must_match_its_vpns(self):
+        vxlan = choices.VPNServiceTypeChoices.TYPE_VXLAN
+        self.vpn_group.service_type = vxlan
+        self.assert_invalid(self.vpn_group, "service_type")
+
+        self.vpn_group.vpns.update(service_type=vxlan)
+        self.vpn_group.full_clean()

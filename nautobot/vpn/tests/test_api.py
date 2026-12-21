@@ -494,6 +494,15 @@ class VPNAPITest(APIViewTestCases.APIViewTestCase):
         self.assertHttpStatus(response, status.HTTP_201_CREATED)
         self.assertEqual(response.data["vpn_id_numeric"], 100)
 
+    def test_vpn_id_must_be_unique_in_vpn_group(self):
+        self.add_permissions("vpn.add_vpn")
+        vpn_group = models.VPNGroup.objects.create(name="API Test Group", range="10000-10999")
+        models.VPN.objects.create(name="API Test Member", vpn_group=vpn_group, vpn_id="10000")
+        data = {"name": "API Test Duplicate", "vpn_group": vpn_group.pk, "vpn_id": "10000"}
+        response = self.client.post(self._get_list_url(), data, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(models.VPN.objects.filter(name="API Test Duplicate").exists())
+
 
 class VPNTunnelAPITest(APIViewTestCases.APIViewTestCase):
     """VPNTunnel API tests."""
