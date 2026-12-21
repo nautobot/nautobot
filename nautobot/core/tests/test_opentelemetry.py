@@ -21,6 +21,7 @@ from opentelemetry.instrumentation.django import DjangoInstrumentor
 from opentelemetry.instrumentation.psycopg2 import Psycopg2Instrumentor
 from opentelemetry.instrumentation.requests import RequestsInstrumentor
 from opentelemetry.propagate import get_global_textmap, set_global_textmap
+from opentelemetry.sdk.resources import SERVICE_NAME, SERVICE_VERSION
 from opentelemetry.sdk.trace import SpanLimits, TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
@@ -29,6 +30,7 @@ import requests
 from silk.collector import DataCollector
 from silk.middleware import SilkyMiddleware
 
+from nautobot import __version__
 from nautobot.core import settings as core_settings, testing
 from nautobot.core.celery import install_otel_exporters, install_otel_exporters_beat
 import nautobot.core.cli.opentelemetry as otel_module
@@ -45,6 +47,9 @@ except ImportError:
     MySQLClientInstrumentor = None
 
     _MYSQLCLIENT_AVAILABLE = False
+
+
+_OTEL_RESOURCE_VARIABLES = ("OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES")
 
 
 def _db_instrumentor_for_engine(engine):
@@ -92,6 +97,12 @@ def _fake_otel_config(**overrides):
     return SimpleNamespace(**defaults)
 
 
+def _otel_resource_env(**env):
+    """Patch the environment so that only the given OTEL resource variables are set."""
+    others = {key: value for key, value in os.environ.items() if key not in _OTEL_RESOURCE_VARIABLES}
+    return patch.dict(os.environ, {**others, **env}, clear=True)
+
+
 class OpenTelemetryTestMixin:
     def setUp(self):
         otel_module.uninstall_exporters()
@@ -117,7 +128,7 @@ class InstrumentFunctionTest(OpenTelemetryTestMixin, testing.TestCase):
 
         self.assertIsInstance(otel_trace.get_tracer_provider(), TracerProvider)
 
-    def _provider_built_by_instrument(self, span_attr_limit):
+    def _provider_built_by_instrument(self, span_attr_limit=8192):
         """Run instrument() with the given limit and return the TracerProvider it constructs.
 
         The global TracerProvider can only be set once per process (`set_tracer_provider` refuses to
@@ -150,6 +161,24 @@ class InstrumentFunctionTest(OpenTelemetryTestMixin, testing.TestCase):
         """A None limit (empty env var) maps to SpanLimits.UNSET, leaving span attribute length unlimited."""
         provider = self._provider_built_by_instrument(None)
         self.assertIsNone(provider._span_limits.max_span_attribute_length)
+
+    def test_resource_defaults(self):
+        """Without OTEL resource variables, the tracer provider reports only Nautobot's name and version."""
+        with _otel_resource_env():
+            provider = self._provider_built_by_instrument()
+        self.assertEqual(provider.resource.attributes, {SERVICE_NAME: "nautobot", SERVICE_VERSION: __version__})
+
+    def test_resource_from_environment(self):
+        """OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES take precedence over Nautobot's defaults."""
+        with _otel_resource_env(
+            OTEL_SERVICE_NAME="nautobot-worker",
+            OTEL_RESOURCE_ATTRIBUTES="service.name=ignored,deployment.environment=dev",
+        ):
+            provider = self._provider_built_by_instrument()
+        self.assertEqual(
+            provider.resource.attributes,
+            {SERVICE_NAME: "nautobot-worker", SERVICE_VERSION: __version__, "deployment.environment": "dev"},
+        )
 
     @unittest.skipUnless(_MYSQLCLIENT_AVAILABLE, "mysqlclient (MySQLdb) is not installed")
     def test_postgres_engine_instruments_psycopg2(self):
@@ -488,6 +517,19 @@ class InstrumentExporterBranchTest(OpenTelemetryTestMixin, testing.TestCase):
 
         mock_exporter.assert_called_once()
         mock_meter_provider.assert_called_once()
+
+    def test_meter_provider_resource_from_environment(self):
+        """The MeterProvider gets the same resource, including the OTEL resource variables, as the TracerProvider."""
+        with patch("nautobot.core.cli.opentelemetry.MeterProvider") as mock_meter_provider:
+            with _otel_resource_env(
+                OTEL_SERVICE_NAME="nautobot-worker", OTEL_RESOURCE_ATTRIBUTES="deployment.environment=dev"
+            ):
+                self._install(OTEL_METRICS_EXPORTER=["console"])
+
+        self.assertEqual(
+            mock_meter_provider.call_args.kwargs["resource"].attributes,
+            {SERVICE_NAME: "nautobot-worker", SERVICE_VERSION: __version__, "deployment.environment": "dev"},
+        )
 
     def test_install_exporters_uses_otel_config_when_config_arg_omitted(self):
         """install_exporters() with no config= falls back to _otel_config() (the post-fork/CLI resolver)."""

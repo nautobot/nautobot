@@ -16,7 +16,7 @@ from opentelemetry.sdk.metrics.export import (
     ConsoleMetricExporter,
     PeriodicExportingMetricReader,
 )
-from opentelemetry.sdk.resources import Resource, SERVICE_NAME, SERVICE_VERSION
+from opentelemetry.sdk.resources import OTELResourceDetector, Resource, SERVICE_NAME, SERVICE_VERSION
 from opentelemetry.sdk.trace import SpanLimits, TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, ConsoleSpanExporter
 
@@ -38,6 +38,16 @@ _instrumented = False
 # calls (uWSGI @postfork + a non-forking fallback, or multiple Celery children in one process) don't
 # double-register span processors / meter providers. uninstall_exporters() resets it to False.
 _exporters_installed = False
+
+
+def _build_resource():
+    """Return the resource describing this process, shared by the tracer and meter providers.
+
+    `OTEL_SERVICE_NAME` and `OTEL_RESOURCE_ATTRIBUTES` take precedence over Nautobot's own defaults. This is why
+    they are merged on top here: with `Resource.create(attributes=...)` the attributes passed in would win instead.
+    """
+    defaults = Resource(attributes={SERVICE_NAME: "nautobot", SERVICE_VERSION: __version__})
+    return defaults.merge(OTELResourceDetector().detect())
 
 
 def instrument():
@@ -76,7 +86,6 @@ def instrument():
     # (e.g. OTEL_EXPORTER_OTLP_ENDPOINT), unlike the base nautobot.core.settings module.
     nautobot_config = sys.modules["nautobot_config"]
 
-    resource = Resource(attributes={SERVICE_NAME: "nautobot", SERVICE_VERSION: __version__})
     # Cap span attribute value length so large values (e.g. GraphQL queries) don't bloat spans. The OTEL
     # SDK is unbounded by default; OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT defaults to 8192 (see settings.py).
     # A None setting (empty env var) means "unlimited": map it to SpanLimits.UNSET, which deterministically
@@ -85,7 +94,7 @@ def instrument():
     if span_attr_limit is None:
         span_attr_limit = SpanLimits.UNSET
     span_limits = SpanLimits(max_span_attribute_length=span_attr_limit)
-    provider = TracerProvider(resource=resource, span_limits=span_limits)
+    provider = TracerProvider(resource=_build_resource(), span_limits=span_limits)
     trace.set_tracer_provider(provider)
 
     DjangoInstrumentor().instrument(tracer_provider=provider, is_sql_commentor_enabled=True)
@@ -254,8 +263,7 @@ def install_exporters(config=None):
         if "console" in config.OTEL_METRICS_EXPORTER:
             readers.append(PeriodicExportingMetricReader(ConsoleMetricExporter()))
         if readers:
-            resource = Resource(attributes={SERVICE_NAME: "nautobot", SERVICE_VERSION: __version__})
-            meter_provider = MeterProvider(resource=resource, metric_readers=readers)
+            meter_provider = MeterProvider(resource=_build_resource(), metric_readers=readers)
             metrics.set_meter_provider(meter_provider)
 
     _exporters_installed = True
