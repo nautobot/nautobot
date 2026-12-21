@@ -66,7 +66,7 @@ curl -X GET -H "Authorization: Token $TOKEN" \
 }
 ```
 
-The `limit` parameter works as it does on other endpoints: without it, `PAGINATE_COUNT` identifiers are returned, and it can't be more than `MAX_PAGE_SIZE`. As a range can hold millions of free identifiers, there is no way to list them all at once: `limit=0` returns `MAX_PAGE_SIZE` identifiers, or `PAGINATE_COUNT` if `MAX_PAGE_SIZE` is disabled. The results are not paginated. As on the group's page, identifiers used by VPNs that you don't have permission to view are not listed as free.
+The `limit` parameter works as it does on other endpoints: without it, `PAGINATE_COUNT` identifiers are returned, it can't be more than `MAX_PAGE_SIZE`, and `limit=0` returns that maximum. As a range can hold millions of free identifiers, the maximum is 1,000 even when `MAX_PAGE_SIZE` is disabled. The results are not paginated. As on the group's page, identifiers used by VPNs that you don't have permission to view are not listed as free.
 
 ### Creating VPNs with Available Identifiers
 
@@ -77,9 +77,10 @@ A `POST` request to the same endpoint creates VPNs in the group, much like a `PO
 * The VPN group is the one in the URL, so `vpn_group` can be left out. If it is given, it must be the same group.
 * If the group has a service type, it is used for each VPN that doesn't give one.
 * Either every VPN in the request is created, or none is:
-    * a `vpn_id` given more than once returns `400 Bad Request`,
+    * a `vpn_id` or `name` given more than once returns `400 Bad Request`,
     * a `vpn_id` already used by a VPN in the group returns `409 Conflict`,
-    * too few free identifiers for the VPNs without a `vpn_id` returns `409 Conflict`, and
+    * too few free identifiers for the VPNs without a `vpn_id` returns `409 Conflict`,
+    * a conflicting change saved by another request at the same time returns `409 Conflict`, and the request can be retried, and
     * each VPN is validated as usual, so for example a `vpn_id` outside the group's range returns `400 Bad Request`.
 
 Requests to this endpoint for the same VPN group are handled one at a time, so requests made in parallel never get the same identifier.

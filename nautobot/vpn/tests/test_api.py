@@ -1,10 +1,13 @@
 """Unit tests for vpn."""
 
+from unittest import mock
+
 from django.contrib.contenttypes.models import ContentType
 from django.test import override_settings
 from django.urls import reverse
 from rest_framework import status
 
+from nautobot.core.constants import MAX_PAGE_SIZE_DEFAULT
 from nautobot.core.testing.api import APITestCase, APIViewTestCases
 from nautobot.dcim.models import Interface
 from nautobot.extras.models import Status
@@ -12,6 +15,7 @@ from nautobot.ipam.models import VLAN, VLANGroup
 from nautobot.tenancy.models import Tenant
 from nautobot.virtualization.models import VMInterface
 from nautobot.vpn import choices, models
+from nautobot.vpn.api.views import VPNGroupViewSet
 
 
 class VPNProfileAPITest(APIViewTestCases.APIViewTestCase):
@@ -424,13 +428,17 @@ class VPNGroupAvailableVPNIdsAPITest(APITestCase):
                 self.assertHttpStatus(response, status.HTTP_200_OK)
                 self.assertEqual(response.data["results"], self.unused_vpn_ids[:expected_count])
 
-    @override_settings(PAGINATE_COUNT=2, MAX_PAGE_SIZE=0)
-    def test_list_available_vpn_ids_never_lists_the_whole_range(self):
-        """Without a MAX_PAGE_SIZE, `limit=0` means "all" on list endpoints, but a range can hold millions of IDs."""
+    @override_settings(MAX_PAGE_SIZE=0)
+    def test_list_available_vpn_ids_is_capped_without_a_max_page_size(self):
+        """List endpoints have no cap without a MAX_PAGE_SIZE, but a range can hold millions of free IDs."""
         self.add_permissions("vpn.view_vpngroup", "vpn.view_vpn")
-        response = self.client.get(self.url, {"limit": 0}, **self.header)
-        self.assertHttpStatus(response, status.HTTP_200_OK)
-        self.assertEqual(response.data["results"], self.unused_vpn_ids[:2])
+        vpn_group = models.VPNGroup.objects.create(name="Full Range Group", range="1-16777214")
+        url = reverse("vpn-api:vpngroup-available-vpn-ids", kwargs={"pk": vpn_group.pk})
+        for limit in (0, 16777214):
+            with self.subTest(limit=limit):
+                response = self.client.get(url, {"limit": limit}, **self.header)
+                self.assertHttpStatus(response, status.HTTP_200_OK)
+                self.assertEqual(response.data["results"], list(range(1, MAX_PAGE_SIZE_DEFAULT + 1)))
 
     def test_available_vpn_ids_permissions(self):
         """Listing free IDs needs permission to view VPNs, and creating VPNs also needs permission to add them."""
@@ -520,6 +528,11 @@ class VPNGroupAvailableVPNIdsAPITest(APITestCase):
                 "VPN IDs requested more than once: 10002.",
             ),
             (
+                [{"name": "Same Name VPN"}, {"name": "Other VPN"}, {"name": "Same Name VPN"}],
+                status.HTTP_400_BAD_REQUEST,
+                "VPN names requested more than once: Same Name VPN.",
+            ),
+            (
                 [{"name": "Used ID VPN", "vpn_id": "10001"}, {"name": "Automatic VPN"}],
                 status.HTTP_409_CONFLICT,
                 f"VPN IDs already in use in VPN group {self.vpn_group}: 10001.",
@@ -543,6 +556,28 @@ class VPNGroupAvailableVPNIdsAPITest(APITestCase):
         self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
         self.assertIn("vpn_id", response.data[1])
         self.assertEqual(self.vpn_group.vpns.count(), 2)
+
+    def test_create_available_vpns_conflicting_with_another_request(self):
+        """If another request saves a conflicting VPN after these were validated, none of them are created."""
+        self.add_permissions("vpn.view_vpngroup", "vpn.view_vpn", "vpn.add_vpn")
+        perform_create = VPNGroupViewSet.perform_create
+
+        def perform_create_after_another_request(viewset, serializer):
+            models.VPN.objects.create(name="Contested VPN")
+            perform_create(viewset, serializer)
+
+        data = [{"name": "Uncontested VPN"}, {"name": "Contested VPN"}]
+        with mock.patch.object(
+            VPNGroupViewSet, "perform_create", autospec=True, side_effect=perform_create_after_another_request
+        ):
+            response = self.client.post(self.url, data, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_409_CONFLICT)
+        self.assertEqual(
+            response.data["detail"],
+            "The VPNs conflict with a change saved by another request at the same time, so none were created. "
+            "Please try again.",
+        )
+        self.assertFalse(models.VPN.objects.filter(name="Uncontested VPN").exists())
 
     def test_create_available_vpns_with_permissions_constraint(self):
         """If any VPN is outside the user's permission constraints, none are created."""
