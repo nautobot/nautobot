@@ -444,6 +444,14 @@ class VPNAPITest(APIViewTestCases.APIViewTestCase):
         self.assertEqual(vpn.vpn_id, "14001")
         self.assertEqual(vpn.service_type, choices.VPNServiceTypeChoices.TYPE_VXLAN_EVPN)
 
+    def test_vpn_id_numeric_is_read_only(self):
+        """The API returns vpn_id_numeric, set from vpn_id; a value sent for it is ignored."""
+        self.add_permissions("vpn.add_vpn")
+        data = {"name": "Numeric ID API Test", "vpn_id": "0100", "vpn_id_numeric": 5}
+        response = self.client.post(self._get_list_url(), data, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_201_CREATED)
+        self.assertEqual(response.data["vpn_id_numeric"], 100)
+
 
 class VPNTunnelAPITest(APIViewTestCases.APIViewTestCase):
     """VPNTunnel API tests."""

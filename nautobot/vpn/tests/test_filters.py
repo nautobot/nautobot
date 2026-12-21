@@ -104,6 +104,7 @@ class VPNFilterTestCase(FilterTestCases.FilterTestCase):
         ("name",),
         ("description",),
         ("vpn_id",),
+        ("vpn_id_numeric",),
         ("service_type",),
     )
 
@@ -126,6 +127,13 @@ class VPNFilterTestCase(FilterTestCases.FilterTestCase):
                 status=active,
                 vpn_id="18002",
             )
+
+    def test_vpn_id_numeric_range(self):
+        params = {"vpn_id_numeric__gte": [18001], "vpn_id_numeric__lte": [18002]}
+        self.assertQuerysetEqualAndNotEmpty(
+            self.filterset(params, self.queryset).qs,
+            self.queryset.filter(vpn_id_numeric__gte=18001, vpn_id_numeric__lte=18002),
+        )
 
 
 class VPNTunnelFilterTestCase(FilterTestCases.FilterTestCase):
