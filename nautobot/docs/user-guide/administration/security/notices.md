@@ -3,6 +3,218 @@
 As a part of the Nautobot development team's commitment to security, we maintain the below historical list of security issues which have been fixed and disclosed. Note that this list **only** includes issues in Nautobot itself; while we frequently update our library dependencies to keep them up-to-date and free of known security issues therein, any reported issues in such libraries, and the corresponding updates to Nautobot's specified dependencies, are out of scope for this document.
 
 <!-- pyml disable-num-lines 2000 proper-names -->
+## GHSA-48v6-mxrv-mg88
+
+<!-- pyml disable-next-line no-inline-html -->
+<table>
+  <tr>
+    <th>Disclosure&nbsp;Date</th>
+    <td>December 21, 2026</td>
+  </tr>
+  <tr>
+    <th>Summary</th>
+    <td>A user with permission to add or change Metadata Type records could set a metadata type's name to content that was inserted without escaping into the help text of the Object Metadata value field. Script in the name would run in the browser of any user who opened the Object Metadata form and selected that metadata type, enabling a stored cross-site scripting (XSS) attack.</td>
+  </tr>
+  <tr>
+    <th>Full&nbsp;Description</th>
+    <td><a href="https://github.com/nautobot/nautobot/security/advisories/GHSA-48v6-mxrv-mg88">GHSA-48v6-mxrv-mg88</a></td>
+  </tr>
+  <tr>
+    <th>Affected&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>&ge;3.2.0, &lt;3.3.1</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <th>Patched&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>3.3.1 (<a href="https://github.com/nautobot/nautobot/commit/43fca99264aaa00a1ea34ffaa467760464aa5246">patch</a>)</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+## GHSA-qvwj-3r39-6gv2
+
+<!-- pyml disable-next-line no-inline-html -->
+<table>
+  <tr>
+    <th>Disclosure&nbsp;Date</th>
+    <td>December 21, 2026</td>
+  </tr>
+  <tr>
+    <th>Summary</th>
+    <td>A user with permission to add or change Object Metadata records could store a URL-type metadata value whose URL scheme executes script, by writing it through the REST API, which did not apply the URL scheme allow-list enforced by the web UI form. The value was rendered as a link on the object's metadata views, so script would run in the browser of any user who clicked it, enabling a stored cross-site scripting (XSS) attack.</td>
+  </tr>
+  <tr>
+    <th>Full&nbsp;Description</th>
+    <td><a href="https://github.com/nautobot/nautobot/security/advisories/GHSA-qvwj-3r39-6gv2">GHSA-qvwj-3r39-6gv2</a></td>
+  </tr>
+  <tr>
+    <th>Affected&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>&ge;3.2.0, &lt;3.3.1</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <th>Patched&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>3.3.1 (<a href="https://github.com/nautobot/nautobot/commit/43fca99264aaa00a1ea34ffaa467760464aa5246">patch</a>)</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+## GHSA-gm4p-rj53-r7qg
+
+<!-- pyml disable-next-line no-inline-html -->
+<table>
+  <tr>
+    <th>Disclosure&nbsp;Date</th>
+    <td>December 21, 2026</td>
+  </tr>
+  <tr>
+    <th>Summary</th>
+    <td>A user with permission to change objects that have a URL-type custom field could store a value whose URL scheme executes script, by writing it through the REST API, which did not apply the URL scheme allow-list enforced by the web UI form. The value was rendered as a link on object detail pages and list tables, so script would run in the browser of any user who clicked it, enabling a stored cross-site scripting (XSS) attack.</td>
+  </tr>
+  <tr>
+    <th>Full&nbsp;Description</th>
+    <td><a href="https://github.com/nautobot/nautobot/security/advisories/GHSA-gm4p-rj53-r7qg">GHSA-gm4p-rj53-r7qg</a></td>
+  </tr>
+  <tr>
+    <th>Affected&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>&lt;2.4.49</li>
+        <li>&ge;3.0.0, &lt;3.3.1</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <th>Patched&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>2.4.49 (<a href="https://github.com/nautobot/nautobot/commit/466b47009e50fd70b341bb55d043613116a7db96">patch</a>)</li>
+        <li>3.3.1 (<a href="https://github.com/nautobot/nautobot/commit/43fca99264aaa00a1ea34ffaa467760464aa5246">patch</a>)</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+## GHSA-3xc2-mjcm-cm8f
+
+<!-- pyml disable-next-line no-inline-html -->
+<table>
+  <tr>
+    <th>Disclosure&nbsp;Date</th>
+    <td>December 21, 2026</td>
+  </tr>
+  <tr>
+    <th>Summary</th>
+    <td>An information-disclosure vulnerability in the Jinja2 template sandbox's handling of query methods. It is an incomplete fix for GHSA-546w-cg72-vf5w. A user-authored template can still filter on a sensitive field through query methods that take their lookups in forms the earlier fix did not check, to infer the REST API token keys and password hashes of other users, including administrators, so this is an account-takeover path from a low-privileged account.</td>
+  </tr>
+  <tr>
+    <th>Full&nbsp;Description</th>
+    <td><a href="https://github.com/nautobot/nautobot/security/advisories/GHSA-3xc2-mjcm-cm8f">GHSA-3xc2-mjcm-cm8f</a></td>
+  </tr>
+  <tr>
+    <th>Affected&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>&lt;2.4.49</li>
+        <li>&ge;3.0.0, &lt;3.3.1</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <th>Patched&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>2.4.49 (<a href="https://github.com/nautobot/nautobot/commit/f1b4fea60ade5b58b50aba1973b25e1bdc1f9e2d">patch</a>)</li>
+        <li>3.3.1 (<a href="https://github.com/nautobot/nautobot/commit/98739097e9d79532c5092a8ca3a6c51f90864a21">patch</a>)</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+## GHSA-cvgw-xvrj-67m9
+
+<!-- pyml disable-next-line no-inline-html -->
+<table>
+  <tr>
+    <th>Disclosure&nbsp;Date</th>
+    <td>December 21, 2026</td>
+  </tr>
+  <tr>
+    <th>Summary</th>
+    <td>Nautobot's Jinja2 template sandbox allowed user-authored templates to call the password methods of user objects. A template author can test password guesses against the accounts of other users, including administrators, without login rate limiting, lockout or failed-login logging, which is an account-takeover path from a low-privileged account wherever a password can be guessed.</td>
+  </tr>
+  <tr>
+    <th>Full&nbsp;Description</th>
+    <td><a href="https://github.com/nautobot/nautobot/security/advisories/GHSA-cvgw-xvrj-67m9">GHSA-cvgw-xvrj-67m9</a></td>
+  </tr>
+  <tr>
+    <th>Affected&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>&lt;2.4.49</li>
+        <li>&ge;3.0.0, &lt;3.3.1</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <th>Patched&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>2.4.49 (<a href="https://github.com/nautobot/nautobot/commit/f1b4fea60ade5b58b50aba1973b25e1bdc1f9e2d">patch</a>)</li>
+        <li>3.3.1 (<a href="https://github.com/nautobot/nautobot/commit/98739097e9d79532c5092a8ca3a6c51f90864a21">patch</a>)</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+## GHSA-37vj-hj5p-776g
+
+<!-- pyml disable-next-line no-inline-html -->
+<table>
+  <tr>
+    <th>Disclosure&nbsp;Date</th>
+    <td>December 21, 2026</td>
+  </tr>
+  <tr>
+    <th>Summary</th>
+    <td>An information-disclosure vulnerability in Nautobot's Jinja2 template sandbox, which did not protect the records that Nautobot's single sign-on (SSO) integration stores for each user. A user-authored template can display the OAuth2 or OpenID Connect access, refresh and ID tokens of other users, including administrators, which may grant access to the identity provider and other services as those users.</td>
+  </tr>
+  <tr>
+    <th>Full&nbsp;Description</th>
+    <td><a href="https://github.com/nautobot/nautobot/security/advisories/GHSA-37vj-hj5p-776g">GHSA-37vj-hj5p-776g</a></td>
+  </tr>
+  <tr>
+    <th>Affected&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>&lt;2.4.49</li>
+        <li>&ge;3.0.0, &lt;3.3.1</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <th>Patched&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>2.4.49 (<a href="https://github.com/nautobot/nautobot/commit/f1b4fea60ade5b58b50aba1973b25e1bdc1f9e2d">patch</a>)</li>
+        <li>3.3.1 (<a href="https://github.com/nautobot/nautobot/commit/98739097e9d79532c5092a8ca3a6c51f90864a21">patch</a>)</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
 ## GHSA-v8x2-8vhg-5vc3
 
 <!-- pyml disable-next-line no-inline-html -->
@@ -214,6 +426,40 @@ As a part of the Nautobot development team's commitment to security, we maintain
       <ul>
         <li>2.4.46 (<a href="https://github.com/nautobot/nautobot/commit/aa231b21cc31ea6ef3c59c786a38f9e599ff9e52">patch</a>)</li>
         <li>3.2.9 (<a href="https://github.com/nautobot/nautobot/commit/0f2f645b443f09c9e312423db677f35866d2cf57">patch</a>)</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+## GHSA-mqq2-g399-v4mp
+
+<!-- pyml disable-next-line no-inline-html -->
+<table>
+  <tr>
+    <th>Disclosure&nbsp;Date</th>
+    <td>October 27, 2026</td>
+  </tr>
+  <tr>
+    <th>Summary</th>
+    <td>A user with access to add or change Required Validation Rule records could inject malicious content into a rule's custom error message, which would be rendered into other object forms, enabling a stored cross-site scripting (XSS) attack.</td>
+  </tr>
+  <tr>
+    <th>Full&nbsp;Description</th>
+    <td><a href="https://github.com/nautobot/nautobot/security/advisories/GHSA-mqq2-g399-v4mp">GHSA-mqq2-g399-v4mp</a></td>
+  </tr>
+  <tr>
+    <th>Affected&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>&ge;3.0.0, &lt;3.2.8</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <th>Patched&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>3.2.8 (<a href="https://github.com/nautobot/nautobot/commit/704feea63289d162c10b6b2dc23866adea1c424a">patch</a>)</li>
       </ul>
     </td>
   </tr>
@@ -435,6 +681,74 @@ As a part of the Nautobot development team's commitment to security, we maintain
   </tr>
 </table>
 
+## GHSA-w9cw-3w8f-phq4
+
+<!-- pyml disable-next-line no-inline-html -->
+<table>
+  <tr>
+    <th>Disclosure&nbsp;Date</th>
+    <td>October 13, 2026</td>
+  </tr>
+  <tr>
+    <th>Summary</th>
+    <td>When a Nautobot <code>RegularExpressionValidationRule</code> enables <code>context_processing</code>, its pattern is first rendered as a Jinja2 template with the object being validated in scope. Values submitted on the request under validation are therefore interpolated into the regular expression before it is compiled, which means a user can influence the structure of the pattern rather than only the string tested against it.</td>
+  </tr>
+  <tr>
+    <th>Full&nbsp;Description</th>
+    <td><a href="https://github.com/nautobot/nautobot/security/advisories/GHSA-w9cw-3w8f-phq4">GHSA-w9cw-3w8f-phq4</a></td>
+  </tr>
+  <tr>
+    <th>Affected&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>&ge;3.0.0, &lt;3.2.7</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <th>Patched&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>3.2.7 (<a href="https://github.com/nautobot/nautobot/commit/82b6d102cb880c59a6236e9bec94f36ac43d14c7">patch</a>)</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+## GHSA-8894-x54w-hhpm
+
+<!-- pyml disable-next-line no-inline-html -->
+<table>
+  <tr>
+    <th>Disclosure&nbsp;Date</th>
+    <td>October 13, 2026</td>
+  </tr>
+  <tr>
+    <th>Summary</th>
+    <td>Nautobot's data validation engine evaluates a <code>RegularExpressionValidationRule</code> against submitted values using Python's standard <code>re</code> module, which places no bound on backtracking. If a rule's pattern is one that exhibits catastrophic backtracking, a submitted value that fails to match can consume worker time without bound.</td>
+  </tr>
+  <tr>
+    <th>Full&nbsp;Description</th>
+    <td><a href="https://github.com/nautobot/nautobot/security/advisories/GHSA-8894-x54w-hhpm">GHSA-8894-x54w-hhpm</a></td>
+  </tr>
+  <tr>
+    <th>Affected&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>&ge;3.0.0, &lt;3.2.7</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <th>Patched&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>3.2.7 (<a href="https://github.com/nautobot/nautobot/commit/82b6d102cb880c59a6236e9bec94f36ac43d14c7">patch</a>)</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
 ## GHSA-gffr-x2x7-7fgh
 
 <!-- pyml disable-next-line no-inline-html -->
@@ -553,7 +867,7 @@ As a part of the Nautobot development team's commitment to security, we maintain
   </tr>
   <tr>
     <th>Summary</th>
-    <td>Missing permissions enforcement on the REST API <code>/trace/</code> and <code>/paths/</code> endpoints for various cable-termination models. A user granted view permission on a cable termination through a constrained `ObjectPermission` received the full serialized detail of every other termination and cable along that cable path, including objects on devices outside their permitted scope.</td>
+    <td>Missing permissions enforcement on the REST API <code>/trace/</code> and <code>/paths/</code> endpoints for various cable-termination models. A user granted view permission on a cable termination through a constrained <code>ObjectPermission</code> received the full serialized detail of every other termination and cable along that cable path, including objects on devices outside their permitted scope.</td>
   </tr>
   <tr>
     <th>Full&nbsp;Description</th>
@@ -862,6 +1176,40 @@ As a part of the Nautobot development team's commitment to security, we maintain
       <ul>
         <li>2.4.38 (<a href="https://github.com/nautobot/nautobot/commit/afa5c09e603dee3934853fcac1464293b566364c">patch</a>)</li>
         <li>3.2.0 (<a href="https://github.com/nautobot/nautobot/commit/0b073599210249843a44f30a6c939331007196df">patch</a>)</li>
+      </ul>
+    </td>
+  </tr>
+</table>
+
+## GHSA-q4c5-2j6f-r476
+
+<!-- pyml disable-next-line no-inline-html -->
+<table>
+  <tr>
+    <th>Disclosure&nbsp;Date</th>
+    <td>July 17, 2026</td>
+  </tr>
+  <tr>
+    <th>Summary</th>
+    <td>A user with permissions to add ApprovalWorkflowStageResponse records could use the REST API to forge approval responses for jobs and other data that they should not otherwise be able to approve.</td>
+  </tr>
+  <tr>
+    <th>Full&nbsp;Description</th>
+    <td><a href="https://github.com/nautobot/nautobot/security/advisories/GHSA-q4c5-2j6f-r476">GHSA-q4c5-2j6f-r476</a></td>
+  </tr>
+  <tr>
+    <th>Affected&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>&ge;3.0.0, &lt;3.1.8</li>
+      </ul>
+    </td>
+  </tr>
+  <tr>
+    <th>Patched&nbsp;Versions</th>
+    <td>
+      <ul>
+        <li>3.1.8 (<a href="https://github.com/nautobot/nautobot/commit/8682707d0391cbfd7694e3276127b78dc9cf29d8">patch</a>)</li>
       </ul>
     </td>
   </tr>
