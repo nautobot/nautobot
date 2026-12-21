@@ -15,8 +15,10 @@ from nautobot.extras.choices import (
     CustomFieldTypeChoices,
     MetadataTypeDataTypeChoices,
     RelationshipTypeChoices,
+    TemplateContextSourceChoices,
 )
 from nautobot.extras.forms import (
+    ComputedFieldForm,
     ConfigContextFilterForm,
     ConfigContextForm,
     JobButtonForm,
@@ -27,6 +29,7 @@ from nautobot.extras.forms import (
 )
 from nautobot.extras.forms.forms import _direct_field_names_for_content_type
 from nautobot.extras.models import (
+    ComputedField,
     Contact,
     CustomField,
     Job,
@@ -47,6 +50,25 @@ import nautobot.ipam.models as ipam_models
 
 # Use the proper swappable User model
 User = get_user_model()
+
+
+class ComputedFieldFormTestCase(TestCase):
+    def test_new_record_defaults_to_serialized_context_source(self):
+        form = ComputedFieldForm(instance=ComputedField())
+        self.assertEqual(form.initial["context_source"], TemplateContextSourceChoices.SERIALIZED)
+
+    def test_explicit_initial_context_source_is_kept(self):
+        form = ComputedFieldForm(
+            instance=ComputedField(), initial={"context_source": TemplateContextSourceChoices.INSECURE}
+        )
+        self.assertEqual(form.initial["context_source"], TemplateContextSourceChoices.INSECURE)
+
+    def test_existing_record_keeps_its_context_source(self):
+        computed_field = ComputedField.objects.create(
+            content_type=ContentType.objects.get_for_model(Location), label="Existing", template="{{ obj.name }}"
+        )
+        form = ComputedFieldForm(instance=computed_field)
+        self.assertEqual(form.initial["context_source"], TemplateContextSourceChoices.INSECURE)
 
 
 class JobHookFormTestCase(TestCase):

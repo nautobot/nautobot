@@ -58,6 +58,7 @@ from nautobot.extras.choices import (
     RelationshipTypeChoices,
     SecretsGroupAccessTypeChoices,
     SecretsGroupSecretTypeChoices,
+    TemplateContextSourceChoices,
     WebhookHttpMethodChoices,
 )
 from nautobot.extras.jobs import get_job
@@ -1183,13 +1184,15 @@ class ArchivedAliasFieldTest(APITestCase):
 
 class ComputedFieldTest(APIViewTestCases.APIViewTestCase):
     model = ComputedField
-    choices_fields = ["content_type", "output_type"]
+    choices_fields = ["content_type", "context_source", "output_type"]
     create_data = [
         {
             "content_type": "dcim.location",
             "label": "Computed Field 4",
             "template": "{{ obj.name }}",
             "fallback_value": "error",
+            "context_source": "serialized",
+            "context_depth": 1,
         },
         {
             "content_type": "dcim.location",
@@ -1261,6 +1264,17 @@ class ComputedFieldTest(APIViewTestCases.APIViewTestCase):
         params = {"include": "computed_fields"}
         response = self.client.get(url, data=params, **self.header)
         self.assertIn("computed_fields", response.json())
+
+    def test_create_defaults_to_insecure_context_source(self):
+        """A computed field created without a `context_source` keeps the behavior of earlier releases."""
+        self.add_permissions("extras.add_computedfield")
+        data = {"content_type": "dcim.location", "label": "Default Source", "template": "{{ obj.name }}"}
+        response = self.client.post(self._get_list_url(), data, format="json", **self.header)
+        self.assertHttpStatus(response, 201)
+        self.assertEqual(response.json()["context_source"]["value"], TemplateContextSourceChoices.INSECURE)
+        self.assertEqual(
+            ComputedField.objects.get(pk=response.json()["id"]).context_source, TemplateContextSourceChoices.INSECURE
+        )
 
 
 class ConfigContextTest(APIViewTestCases.APIViewTestCase):

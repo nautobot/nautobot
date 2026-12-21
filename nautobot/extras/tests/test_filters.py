@@ -38,6 +38,7 @@ from nautobot.extras.choices import (
     ScheduledJobStateChoices,
     SecretsGroupAccessTypeChoices,
     SecretsGroupSecretTypeChoices,
+    TemplateContextSourceChoices,
 )
 from nautobot.extras.constants import HTTP_CONTENT_TYPE_JSON
 from nautobot.extras.filters import (
@@ -658,6 +659,8 @@ class ComputedFieldTestCase(FilterTestCases.FilterTestCase):
             template="Hello, world.",
             fallback_value="This template has errored",
             weight=300,
+            context_source=TemplateContextSourceChoices.SERIALIZED,
+            context_depth=1,
         )
 
     def test_content_type(self):
@@ -665,6 +668,22 @@ class ComputedFieldTestCase(FilterTestCases.FilterTestCase):
         self.assertEqual(self.filterset(params, self.queryset).qs.count(), 3)
         params = {"content_type__n": "dcim.location"}
         self.assertEqual(self.filterset(params, self.queryset).qs.count(), 1)
+
+    def test_context_source(self):
+        for context_source in TemplateContextSourceChoices.values():
+            with self.subTest(context_source=context_source):
+                params = {"context_source": [context_source]}
+                self.assertQuerysetEqualAndNotEmpty(
+                    self.filterset(params, self.queryset).qs, self.queryset.filter(context_source=context_source)
+                )
+
+    def test_context_depth(self):
+        for context_depth in (0, 1):
+            with self.subTest(context_depth=context_depth):
+                params = {"context_depth": [str(context_depth)]}
+                self.assertQuerysetEqualAndNotEmpty(
+                    self.filterset(params, self.queryset).qs, self.queryset.filter(context_depth=context_depth)
+                )
 
 
 class ConfigContextTestCase(FilterTestCases.FilterTestCase):

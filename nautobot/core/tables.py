@@ -1052,13 +1052,17 @@ class ComputedFieldColumn(django_tables2.Column):
 
         super().__init__(*args, **kwargs)
 
-    def render(self, *, record):  # pylint: disable=arguments-differ  # tables2 varies its kwargs
+    def render(self, *, record, table=None):  # pylint: disable=arguments-differ  # tables2 varies its kwargs
         model = self.computedfield.content_type.model_class()
         if not isinstance(record, model):
             # Interleaved tables (e.g. Prefix > IP Addresses) can contain rows of other types that this computed
             # field doesn't apply to. Render a placeholder instead of evaluating the template.
             return helpers.placeholder(None)
-        value = self.computedfield.render({"obj": record})
+        # A table has a template context only while the `render_table` template tag renders the table. When code calls
+        # this method in any other way, for example directly, the table has no context, and the column renders the
+        # value without a user.
+        request = getattr(table, "context", {}).get("request")
+        value = self.computedfield.render({"obj": record}, user=getattr(request, "user", None))
         if self.computedfield.output_type == choices.ComputedFieldTypeChoices.TYPE_MARKDOWN:
             return helpers.render_markdown(value)
         return value

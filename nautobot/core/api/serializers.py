@@ -1052,7 +1052,7 @@ class CustomFieldModelSerializerMixin(ValidatedModelSerializer):
 
     @extend_schema_field(OpenApiTypes.OBJECT)
     def get_computed_fields(self, obj):
-        return obj.get_computed_fields()
+        return obj.get_computed_fields(user=getattr(self.context.get("request"), "user", None))
 
     def get_field_names(self, declared_fields, info):
         """Ensure that "custom_fields" and "computed_fields" are included appropriately."""

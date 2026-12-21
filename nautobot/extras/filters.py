@@ -354,6 +354,8 @@ class ComputedFieldFilterSet(BaseFilterSet):
             "template",
             "fallback_value",
             "weight",
+            "context_source",
+            "context_depth",
         )
 
 

@@ -44,9 +44,20 @@ from nautobot.core.utils.filtering import build_filter_dict_from_filterset
 from nautobot.core.utils.lookup import get_filterset_for_model
 from nautobot.core.utils.otel import traced_span
 from nautobot.core.utils.regex import regex_search
-from nautobot.extras.choices import ComputedFieldTypeChoices, CustomFieldFilterLogicChoices, CustomFieldTypeChoices
+from nautobot.extras.choices import (
+    ComputedFieldTypeChoices,
+    CustomFieldFilterLogicChoices,
+    CustomFieldTypeChoices,
+    TemplateContextSourceChoices,
+)
 from nautobot.extras.models import ChangeLoggedModel
-from nautobot.extras.models.mixins import ContactMixin, DynamicGroupsModelMixin, NotesMixin, SavedViewMixin
+from nautobot.extras.models.mixins import (
+    ContactMixin,
+    DynamicGroupsModelMixin,
+    NotesMixin,
+    SavedViewMixin,
+    TemplateContextSourceMixin,
+)
 from nautobot.extras.utils import check_if_key_is_graphql_safe, extras_features, FeatureQuery
 
 logger = logging.getLogger(__name__)
@@ -148,6 +159,7 @@ class ComputedField(
     DynamicGroupsModelMixin,
     NotesMixin,
     SavedViewMixin,
+    TemplateContextSourceMixin,
     BaseModel,
 ):
     """
@@ -194,7 +206,15 @@ class ComputedField(
 
     objects = ComputedFieldManager()
 
-    clone_fields = ["content_type", "description", "template", "fallback_value", "weight"]
+    clone_fields = [
+        "content_type",
+        "description",
+        "template",
+        "fallback_value",
+        "weight",
+        "context_source",
+        "context_depth",
+    ]
     natural_key_field_names = ["key"]
 
     class Meta:
@@ -204,8 +224,20 @@ class ComputedField(
     def __str__(self):
         return self.label
 
-    def render(self, context):
+    def render(self, context, user=None):
+        """
+        Render the template, or return the fallback value if rendering fails.
+
+        Args:
+            context (dict): The template context. Its `obj` is the object that the computed field is rendered for.
+                Before rendering, this method replaces `obj` with the value that `get_template_context_data()` returns
+                for this computed field's `context_source`.
+            user (User): The user whom the value is rendered for. With the serialized context source, this user's
+                permissions apply to related objects; if `None`, the permissions of an anonymous user apply.
+        """
         try:
+            if "obj" in context:
+                context = {**context, "obj": self.get_template_context_data(context["obj"], user=user)}
             return render_jinja2(self.template, context)
         except Exception as exc:
             logger.warning("Failed to render computed field %s: %s", self.key, exc)
@@ -217,6 +249,23 @@ class ComputedField(
 
     def clean(self):
         super().clean()
+
+        # Inline to avoid circular import: nautobot.core.api imports nautobot.extras.api imports nautobot.extras.models
+        from nautobot.core.api.exceptions import SerializerNotFound
+        from nautobot.core.api.utils import get_serializer_for_model
+
+        if self.context_source == TemplateContextSourceChoices.SERIALIZED:
+            model_class = self.content_type.model_class()
+            if model_class is None:
+                raise ValidationError(
+                    {"context_source": "Could not resolve the model to serialize it. Is an app missing?"}
+                )
+            try:
+                get_serializer_for_model(model_class)
+            except SerializerNotFound as err:
+                raise ValidationError(
+                    {"context_source": "No REST API serializer found for this content-type, cannot serialize it."}
+                ) from err
 
         self.validate_template()
 
@@ -390,10 +439,11 @@ class CustomFieldModel(models.Model):
     def has_computed_fields_advanced(self):
         return self.has_computed_fields(advanced_ui=True)
 
-    def get_computed_field(self, key, render=True):
+    def get_computed_field(self, key, render=True, user=None):
         """
         Get a computed field for this model, lookup via key.
-        Returns the template of this field if render is False, otherwise returns the rendered value.
+        Returns the template of this field if render is False, otherwise returns the value rendered for `user`
+        (see `ComputedField.render()`).
         """
         try:
             computed_field = ComputedField.objects.get_for_model(self).get(key=key)
@@ -401,7 +451,7 @@ class CustomFieldModel(models.Model):
             logger.warning("Computed Field with key %s does not exist for model %s", key, self._meta.verbose_name)
             return None
         if render:
-            return computed_field.render(context={"obj": self})
+            return computed_field.render(context={"obj": self}, user=user)
         return computed_field.template
 
     def get_computed_fields_grouping_basic(self):
@@ -432,7 +482,7 @@ class CustomFieldModel(models.Model):
         """
         return self.get_computed_fields_grouping(advanced_ui=True)
 
-    def get_computed_fields_grouping(self, advanced_ui=None):
+    def get_computed_fields_grouping(self, advanced_ui=None, user=None):
         """
         Return a dictonary of computed fields grouped by the same grouping in the form
         {
@@ -441,6 +491,7 @@ class CustomFieldModel(models.Model):
             <grouping_5>: [(cf8, <value for cf8>), (cf9, <value for cf9>), ...],
             ...
         }
+        Each value is rendered for `user` (see `ComputedField.render()`).
         """
         record = {}
         computed_fields = ComputedField.objects.get_for_model(self)
@@ -448,14 +499,14 @@ class CustomFieldModel(models.Model):
             computed_fields = computed_fields.filter(advanced_ui=advanced_ui)
 
         for field in computed_fields:
-            data = (field, field.render(context={"obj": self}))
+            data = (field, field.render(context={"obj": self}, user=user))
             record.setdefault(field.grouping, []).append(data)
         record = dict(sorted(record.items()))
         return record
 
-    def get_computed_fields(self, label_as_key=False, advanced_ui=None):
+    def get_computed_fields(self, label_as_key=False, advanced_ui=None, user=None):
         """
-        Return a dictionary of all computed fields and their rendered values for this model.
+        Return a dictionary of all computed fields and their values rendered for `user` (see `ComputedField.render()`).
         Keys are the `key` value of each field. If label_as_key is True, `label` values of each field are used as keys.
         """
         computed_fields_dict = {}
@@ -465,7 +516,7 @@ class CustomFieldModel(models.Model):
         if not computed_fields:
             return {}
         for cf in computed_fields:
-            computed_fields_dict[cf.label if label_as_key else cf.key] = cf.render(context={"obj": self})
+            computed_fields_dict[cf.label if label_as_key else cf.key] = cf.render(context={"obj": self}, user=user)
         return computed_fields_dict
 
 

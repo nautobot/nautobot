@@ -642,6 +642,23 @@ class SecretsGroupSecretTypeChoices(ChoiceSet):
 
 
 #
+# Template context sources
+#
+
+
+class TemplateContextSourceChoices(ChoiceSet):
+    """How a user-authored Jinja2 template receives the object(s) it renders."""
+
+    INSECURE = "insecure"
+    SERIALIZED = "serialized"
+
+    CHOICES = (
+        (INSECURE, "Insecure (deprecated)"),
+        (SERIALIZED, "Serialized"),
+    )
+
+
+#
 # Webhooks
 #
 

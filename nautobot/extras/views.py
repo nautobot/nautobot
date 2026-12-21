@@ -1348,8 +1348,22 @@ class ComputedFieldUIViewSet(NautobotUIViewSet):
             object_detail.ObjectFieldsPanel(
                 section=SectionChoices.LEFT_HALF,
                 weight=100,
-                fields="__all__",
-                exclude_fields=["template"],
+                # The fields are listed explicitly because Django orders the fields from `TemplateContextSourceMixin`
+                # first, and this panel shows them last.
+                fields=[
+                    "content_type",
+                    "key",
+                    "output_type",
+                    "grouping",
+                    "label",
+                    "description",
+                    "fallback_value",
+                    "weight",
+                    "advanced_ui",
+                    "context_source",
+                    "context_depth",
+                ],
+                value_transforms={"context_source": [tables.render_template_context_source]},
             ),
             object_detail.ObjectTextPanel(
                 label="Template",

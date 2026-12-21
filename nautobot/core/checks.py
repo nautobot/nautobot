@@ -4,7 +4,7 @@ from django.conf import settings
 from django.core.checks import Error, register, Tags, Warning  # pylint: disable=redefined-builtin
 from django.core.exceptions import ValidationError
 from django.core.validators import URLValidator
-from django.db import connections
+from django.db import connections, DatabaseError
 from django.utils.module_loading import import_string
 
 from nautobot.core.utils.config import get_settings_or_config
@@ -74,6 +74,8 @@ W007 = Warning(
 
 # W008 was removed in v3.1.
 
+# W009 is dynamically constructed inline below
+
 MIN_POSTGRESQL_MAJOR_VERSION = 14
 MIN_POSTGRESQL_MINOR_VERSION = 0
 
@@ -134,6 +136,39 @@ def check_postgresql_version(app_configs, databases=None, **kwargs):
                 )
 
     return errors
+
+
+@register(Tags.database)
+def check_insecure_template_context_source(app_configs, databases=None, **kwargs):
+    """Warn about records whose user-authored templates still use the deprecated insecure context source."""
+    if not databases:
+        return []
+    from django.apps import apps
+
+    # This import is inside the function because `nautobot/core/__init__.py` imports this module, and core must not
+    # import `nautobot.extras` while core is being initialized.
+    from nautobot.extras.choices import TemplateContextSourceChoices
+
+    warnings = []
+    for model_label in ("extras.ComputedField",):
+        model = apps.get_model(model_label)
+        try:
+            count = model.objects.filter(context_source=TemplateContextSourceChoices.INSECURE).count()
+        except DatabaseError:
+            # `migrate` runs this check before applying migrations, so the table or column may not exist yet.
+            continue
+        if count:
+            warnings.append(
+                Warning(
+                    f"{count} {model._meta.verbose_name_plural} use the deprecated insecure template context source.",
+                    hint="Change them to the serialized context source and adjust their templates. See "
+                    "https://docs.nautobot.com/projects/core/en/stable/user-guide/platform-functionality/"
+                    "rendering-jinja-templates/#template-context-sources",
+                    obj=model,
+                    id="nautobot.core.W009",
+                )
+            )
+    return warnings
 
 
 @register(Tags.security)

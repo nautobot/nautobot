@@ -46,11 +46,18 @@ Computed field templates can utilize the context of the object the field is bein
 {{ obj.location.name }}
 ```
 
++++ 3.3.1
+    Each computed field has a **context source**, which selects whether `obj` is the data that the REST API returns for the object (serialized) or the model instance itself (insecure, deprecated), and a **context depth**, which sets how many levels of related objects the serialized data includes in full. The example above needs a context depth of 1. See [Template Context Sources](./rendering-jinja-templates.md#template-context-sources) for the differences and for how to convert a template.
+
+    With the serialized source, a computed field is rendered for the user who views it: wherever the value appears, in the UI, REST API or GraphQL, related objects that this user cannot view are reduced to their `id`, `object_type` and `display`. Different users can therefore see different values for the same computed field. Where no user is known, the permissions of an anonymous user apply.
+
+    App developers: to show the computed fields of an object in a Django template, use the `computed_fields_grouping` template tag (`{% load computed_fields %}`), which renders them for the requesting user. The `get_computed_fields_grouping_basic` and `get_computed_fields_grouping_advanced` model methods take no user, so they render serialized computed fields with the permissions of an anonymous user. In Python code, pass `user=` to `get_computed_field()`, `get_computed_fields()` or `get_computed_fields_grouping()`.
+
 !!! note
-    To access custom fields of an object within a template, use the `cf` attribute. For example, `{{ obj.cf.color }}` will return the value (if any) for the custom field with a key of `color` on `obj`.
+    To access custom fields of an object within a template, use `{{ obj.custom_fields.color }}` with the serialized source, or the `cf` attribute, `{{ obj.cf.color }}`, with the insecure source. Either returns the value (if any) for the custom field with a key of `color` on `obj`.
 
 !!! warning
-    Object permissions are not enforced when a computed field is rendered. A template that traverses relations (for example `obj.tenant.devices.all()`) can show data about objects that neither the field's author nor the user viewing the result has permission to view, in the UI, REST API, GraphQL and exports alike. Grant permission to create or change computed fields only to trusted users. See [User-Authored Jinja2 Templates](../administration/guides/permissions.md#user-authored-jinja2-templates) for details.
+    With the insecure context source, object permissions are not enforced when a computed field is rendered. A template that traverses relations (for example `obj.tenant.devices.all()`) can show data about objects that neither the field's author nor the user viewing the result has permission to view, in the UI, REST API, GraphQL and exports alike. Grant permission to create or change computed fields only to trusted users. See [User-Authored Jinja2 Templates](../administration/guides/permissions.md#user-authored-jinja2-templates) for details.
 
 ## Computed Field Template Filters
 
