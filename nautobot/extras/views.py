@@ -3243,8 +3243,8 @@ class JobUIViewSet(NautobotUIViewSet):
                     if field_name in request.POST:
                         hx_vals_dict[field_name] = request.POST[field_name]
                     del job_form.fields[field_name]
-            # Omitted rather than hidden: the value is dropped as well as the field, so the next submit
-            # does not carry an input the Job would discard.
+            # Remove each omitted field from the form and its value from hx-vals, so that the next submit
+            # does not send an input that the Job ignores.
             for field_name in omitted_field_names:
                 job_form.fields.pop(field_name, None)
                 hx_vals_dict.pop(field_name, None)
