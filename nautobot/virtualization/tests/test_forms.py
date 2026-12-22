@@ -38,14 +38,16 @@ class VirtualMachineFormTestCase(TestCase):
         return virtual_machine
 
     def test_primary_ip_choices_queries_do_not_grow_with_ip_assignments(self):
-        """Building the primary IP choices must not run queries per interface IP assignment."""
+        """Query counts for building and rendering primary IP choices must not grow with interface IP assignments."""
         query_counts = []
-        for name, count in (("VM few IPs", 1), ("VM many IPs", 6)):
-            virtual_machine = self._virtual_machine_with_interface_ips(name, count)
-            # Build the form once first so that cached lookups (custom fields, relationships, etc.) are warm
+        for count in (1, 6):
+            virtual_machine = self._virtual_machine_with_interface_ips(f"VM with {count} interfaces", count)
+            # Warm shared caches used during form initialization before counting queries.
             VirtualMachineForm(instance=virtual_machine)
             with CaptureQueriesContext(connection) as queries:
-                VirtualMachineForm(instance=virtual_machine)
+                form = VirtualMachineForm(instance=virtual_machine)
+                form["primary_ip4"].as_widget()
+                form["primary_ip6"].as_widget()
             query_counts.append(len(queries))
         self.assertEqual(query_counts[0], query_counts[1])
 
