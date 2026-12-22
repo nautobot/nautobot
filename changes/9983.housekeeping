@@ -1,0 +1,1 @@
+Renamed the `model_edit_data` attribute of `nautobot.playwright.bulk_operations.BulkOperationsTestCase` to `bulk_edit_data`.
