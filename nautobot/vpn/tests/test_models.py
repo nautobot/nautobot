@@ -4,7 +4,7 @@ from itertools import islice
 
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
-from django.db import IntegrityError, transaction
+from django.db import connection, IntegrityError, transaction
 from django.db.models import ProtectedError
 from django.test import TestCase
 
@@ -395,21 +395,36 @@ class VPNOverlayModelTestCase(VPNTerminationFixtureMixin, TestCase):
         )
         vpn.full_clean()
 
+    # (vpn_id, the vpn_id_numeric derived from it)
+    VPN_ID_NUMERIC_CASES = (
+        ("100", 100),
+        ("0100", 100),
+        ("", None),
+        ("abc", None),
+        ("+100", None),
+        ("65000:100", None),
+        ("9223372036854775807", 9223372036854775807),  # the largest value the column can hold
+        ("9223372036854775808", None),  # too large for the column
+        (100, 100),  # set as a number in code; the database stores it as "100"
+    )
+
     def test_vpn_id_numeric_is_derived_on_save(self):
         """vpn_id_numeric holds the number when vpn_id is written with the digits 0-9 only, otherwise None."""
-        for vpn_id, expected in (
-            ("100", 100),
-            ("0100", 100),
-            ("", None),
-            ("abc", None),
-            ("+100", None),
-            ("65000:100", None),
-            ("9223372036854775807", 9223372036854775807),  # the largest value the column can hold
-            ("9223372036854775808", None),  # too large for the column
-            (100, 100),  # set as a number in code; the database stores it as "100"
-        ):
+        for vpn_id, expected in self.VPN_ID_NUMERIC_CASES:
             with self.subTest(vpn_id=vpn_id):
                 vpn = models.VPN.objects.create(name=f"Numeric {vpn_id!r}", status=self.status, vpn_id=vpn_id)
+                vpn.refresh_from_db()
+                self.assertEqual(vpn.vpn_id_numeric, expected)
+
+    def test_vpn_id_numeric_is_derived_on_bulk_create(self):
+        """bulk_create() doesn't call save(), but VPN.objects.bulk_create() derives vpn_id_numeric in the same way."""
+        vpns = models.VPN.objects.bulk_create(
+            # A generator, which can be iterated only once.
+            models.VPN(name=f"Numeric {vpn_id!r}", status=self.status, vpn_id=vpn_id)
+            for vpn_id, _ in self.VPN_ID_NUMERIC_CASES
+        )
+        for vpn, (vpn_id, expected) in zip(vpns, self.VPN_ID_NUMERIC_CASES, strict=True):
+            with self.subTest(vpn_id=vpn_id):
                 vpn.refresh_from_db()
                 self.assertEqual(vpn.vpn_id_numeric, expected)
 
@@ -424,6 +439,22 @@ class VPNOverlayModelTestCase(VPNTerminationFixtureMixin, TestCase):
         vpn.save(update_fields=["vpn_id"])
         vpn.refresh_from_db()
         self.assertEqual(vpn.vpn_id_numeric, 200)
+
+        vpn.vpn_id = "300"
+        models.VPN.objects.bulk_update([vpn], ["vpn_id"])
+        vpn.refresh_from_db()
+        self.assertEqual(vpn.vpn_id_numeric, 300)
+
+        # A bulk_create() that updates the existing VPN with the same name, rather than adding one
+        models.VPN.objects.bulk_create(
+            [models.VPN(name=vpn.name, status=self.status, vpn_id="400")],
+            update_conflicts=True,
+            # PostgreSQL needs the fields whose conflict triggers the update; MySQL uses every unique field.
+            unique_fields=["name"] if connection.features.supports_update_conflicts_with_target else None,
+            update_fields=["vpn_id"],
+        )
+        vpn.refresh_from_db()
+        self.assertEqual(vpn.vpn_id_numeric, 400)
 
     def test_vpn_id_numeric_orders_numerically(self):
         """Ordering by vpn_id puts "10" before "9"; ordering by vpn_id_numeric does not."""
@@ -630,10 +661,17 @@ class VPNGroupMembershipTestCase(TestCase):
         models.VPN(name="Ungrouped VPN", vpn_id="10000").full_clean()
 
     def test_database_rejects_duplicate_vpn_id_in_group(self):
-        """The database enforces uniqueness by numeric value, even for code that skips validation."""
+        """The database enforces uniqueness by numeric value, even for code that skips validation or save()."""
+        member = self.vpn_group.vpns.get(vpn_id="10002")
         for vpn_id in ("10000", "010000", 10000):
-            with self.subTest(vpn_id=vpn_id), self.assertRaises(IntegrityError), transaction.atomic():
-                models.VPN.objects.create(name=f"Duplicate {vpn_id!r}", vpn_group=self.vpn_group, vpn_id=vpn_id)
+            with self.subTest(vpn_id=vpn_id):
+                with self.assertRaises(IntegrityError), transaction.atomic():
+                    models.VPN.objects.create(name=f"Duplicate {vpn_id!r}", vpn_group=self.vpn_group, vpn_id=vpn_id)
+                with self.assertRaises(IntegrityError), transaction.atomic():
+                    models.VPN.objects.bulk_create([self.new_vpn(vpn_id)])
+                member.vpn_id = vpn_id
+                with self.assertRaises(IntegrityError), transaction.atomic():
+                    models.VPN.objects.bulk_update([member], ["vpn_id"])
 
     def test_service_type_must_match_the_group(self):
         evpn = choices.VPNServiceTypeChoices.TYPE_VXLAN_EVPN

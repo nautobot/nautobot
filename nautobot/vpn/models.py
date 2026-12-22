@@ -4,12 +4,13 @@ from django.db import models
 
 from nautobot.core.constants import CHARFIELD_MAX_LENGTH
 from nautobot.core.forms.utils import compress_range, format_numeric_range, parse_numeric_range_to_intervals
-from nautobot.core.models import BaseModel
+from nautobot.core.models import BaseManager, BaseModel
 from nautobot.core.models.fields import JSONArrayField, PositiveRangeNumberTextField
 from nautobot.core.models.generics import PrimaryModel
 from nautobot.extras.models import RoleField, StatusField
 from nautobot.extras.utils import extras_features
 from nautobot.vpn import choices
+from nautobot.vpn.querysets import VPNQuerySet, with_vpn_id_numeric
 
 
 @extras_features(
@@ -423,8 +424,8 @@ class VPN(PrimaryModel):  # pylint: disable=too-many-ancestors
         verbose_name="VPN group",
     )
     vpn_id = models.CharField(max_length=CHARFIELD_MAX_LENGTH, blank=True, verbose_name="Identifier")
-    # Kept in sync with vpn_id by save(), for numeric filtering and ordering, and for keeping identifiers unique within a
-    # VPN group. Anything that bypasses save() (QuerySet.update(), bulk_create(), bulk_update(), raw SQL) leaves it stale.
+    # Kept in sync with vpn_id by save() and by VPNQuerySet's bulk_create() and bulk_update(), for numeric filtering
+    # and ordering, and for keeping identifiers unique within a VPN group. QuerySet.update() and raw SQL leave it stale.
     vpn_id_numeric = models.PositiveBigIntegerField(
         null=True,
         blank=True,
@@ -481,6 +482,7 @@ class VPN(PrimaryModel):  # pylint: disable=too-many-ancestors
 
     # Without this, the natural key would come from the first unique constraint, (vpn_group, vpn_id_numeric).
     natural_key_field_names = ["name"]
+    objects = BaseManager.from_queryset(VPNQuerySet)()
 
     class Meta:
         """Meta class for VPN."""
@@ -571,9 +573,8 @@ class VPN(PrimaryModel):  # pylint: disable=too-many-ancestors
     def save(self, *args, **kwargs):
         self.vpn_id_numeric = self._get_vpn_id_numeric()
         # With update_fields, Django saves only the fields listed, so save vpn_id_numeric along with vpn_id.
-        update_fields = kwargs.get("update_fields")
-        if update_fields is not None and "vpn_id" in update_fields:
-            kwargs["update_fields"] = {*update_fields, "vpn_id_numeric"}
+        if kwargs.get("update_fields") is not None:
+            kwargs["update_fields"] = with_vpn_id_numeric(kwargs["update_fields"])
         super().save(*args, **kwargs)
 
 
