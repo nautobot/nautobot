@@ -18,9 +18,10 @@ from django.db import models
 from django.db.models import CharField, JSONField, Q, URLField
 from django.db.models.constants import LOOKUP_SEP
 from django.db.models.fields.related import ManyToManyField
-from django.template import Context
+from django.template import Context, TemplateDoesNotExist
 from django.template.defaultfilters import date as format_date, truncatechars
-from django.template.loader import render_to_string
+from django.template.loader import render_to_string, select_template
+from django.template.loader_tags import BlockNode
 from django.templatetags.l10n import localize
 from django.urls import NoReverseMatch, resolve, reverse
 from django.utils import timezone
@@ -3256,6 +3257,19 @@ class BulkDeleteObjectsModalButton(_JobModalButton):
         if count == 1:
             return f"Delete this {model_meta.verbose_name}"
         return f"Delete these {count} {model_meta.verbose_name_plural}"
+
+    def get_modal_warning(self, request):
+        """Return the warning that the bulk delete confirmation page showed for this model, if it has one."""
+        try:
+            content_type = ContentType.objects.get(pk=request.POST["content_type"])
+            model_meta = content_type.model_class()._meta
+            template = select_template([f"{model_meta.app_label}/{model_meta.model_name}_bulk_destroy.html"])
+        except (AttributeError, KeyError, ObjectDoesNotExist, TemplateDoesNotExist, ValueError):
+            return ""
+        for node in template.template.nodelist.get_nodes_by_type(BlockNode):
+            if node.name == "message_extra":
+                return node.render(Context())
+        return ""
 
     def __init__(self, **kwargs):
         kwargs.setdefault("label", "Delete Selected")

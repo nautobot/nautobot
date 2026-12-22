@@ -26,6 +26,9 @@
                         <span aria-hidden="true" class="mdi mdi-info"></span>This job is read-only in its operation.
                     </div>
                 {% endif %}
+                {% if modal_warning %}
+                    <div class="alert alert-warning">{{ modal_warning }}</div>
+                {% endif %}
                 {% with runtime=job_model.runtime_statistics %}
                     {% if runtime %}
                         <div class="alert alert-info">

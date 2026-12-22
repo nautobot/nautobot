@@ -6825,6 +6825,25 @@ class JobTestCase(
             self.assertIn("Job Status", content)  # the result modal, not a redirect or the form
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
+    def test_render_job_form_modal_shows_the_bulk_delete_cascade_warning(self):
+        """The modal carries the warning that the bulk delete confirmation page showed for the model."""
+        self.add_permissions("extras.run_job")
+        content_type = ContentType.objects.get_for_model(Interface)
+
+        for run_url in self.run_urls:
+            response = self.client.post(
+                run_url,
+                data={
+                    "render_job_form": True,
+                    "job_modal_button": "core.bulk_delete_objects",
+                    "content_type": str(content_type.pk),
+                },
+                HTTP_HX_REQUEST="true",
+            )
+            self.assertHttpStatus(response, 200, msg=run_url)
+            content = response.content.decode(response.charset)
+            self.assertIn("This would also delete any/all child interfaces", content, msg=run_url)
+
     def test_render_job_form_modal_scheduling_resolved_from_registered_button(self):
         """The schedule form is rendered based on the registered _JobModalButton, never the POST payload."""
         self.add_permissions("extras.run_job")

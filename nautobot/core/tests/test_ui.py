@@ -44,7 +44,16 @@ from nautobot.core.ui.object_detail import (
     PostButton,
     SectionChoices,
 )
-from nautobot.dcim.models import Device, DeviceRedundancyGroup, Location, Manufacturer
+from nautobot.dcim.models import (
+    Device,
+    DeviceRedundancyGroup,
+    Interface,
+    InventoryItem,
+    Location,
+    Manufacturer,
+    Module,
+    ModuleBay,
+)
 from nautobot.dcim.tables import DeviceModuleInterfaceTable
 from nautobot.dcim.tables.devices import DeviceTable
 from nautobot.dcim.views import DeviceUIViewSet
@@ -1092,3 +1101,33 @@ class BulkDeleteRunButtonLabelTest(TestCase):
         with self.assertLogs("nautobot.core.ui.object_detail", level="WARNING"):
             label = self.button.get_run_button_label(request)
         self.assertEqual(label, self.button.run_button_label)
+
+
+class BulkDeleteModalWarningTest(TestCase):
+    """Test suite for the cascade warning that the bulk delete modal carries over from the old confirmation page."""
+
+    def setUp(self):
+        super().setUp()
+        self.button = registry["job_modal_buttons"]["core.bulk_delete_objects"]
+
+    def _warning(self, model=None, content_type_pk=None):
+        if content_type_pk is None:
+            content_type_pk = str(ContentType.objects.get_for_model(model).pk)
+        request = RequestFactory().post("/", {"content_type": content_type_pk})
+        return self.button.get_modal_warning(request)
+
+    def test_models_with_a_bulk_destroy_template_keep_their_warning(self):
+        for model, expected in (
+            (Module, "This will also delete any installed modules!"),
+            (ModuleBay, "This will also delete any installed modules!"),
+            (Interface, "child interfaces"),
+            (InventoryItem, "child inventory items"),
+        ):
+            with self.subTest(model=model.__name__):
+                self.assertIn(expected, self._warning(model))
+
+    def test_a_model_without_one_has_no_warning(self):
+        self.assertEqual(self._warning(Manufacturer), "")
+
+    def test_an_unresolvable_content_type_has_no_warning(self):
+        self.assertEqual(self._warning(content_type_pk="not-a-content-type-pk"), "")
