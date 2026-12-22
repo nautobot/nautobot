@@ -64,7 +64,7 @@ class DynamicGroupDetailPage(DetailPage):
         button.click()
         confirm = f"{modal} {self._MODAL_CONFIRM_BUTTON}"
         self.page.locator(confirm).wait_for(state="visible")
-        self._click_and_wait_for_navigation(confirm)
+        self.click_and_wait_for_navigation(confirm)
 
     def wait_for_member_count(self, pk, expected, timeout=60, interval=1):
         """Poll the group's cached-members REST count until it equals *expected*.

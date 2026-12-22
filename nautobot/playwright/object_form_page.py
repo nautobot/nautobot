@@ -1,9 +1,10 @@
 """Shared page object for object add and edit forms.
 
-Subclasses set ADD_PATH:
+Subclasses set ADD_PATH. A subclass also sets EDIT_PATH if a test opens the edit form by URL with navigate_to_edit():
 
     class DeviceCreatePage(ObjectFormPage):
         ADD_PATH = "/dcim/devices/add/"
+        EDIT_PATH = "/dcim/devices/{pk}/edit/"
 """
 
 import re
@@ -18,6 +19,7 @@ class ObjectFormPage(BasePage):
     """Open, fill and submit an object add or edit form."""
 
     ADD_PATH = ""  # REQUIRED in subclass, e.g. "/dcim/devices/add/"
+    EDIT_PATH = ""  # Set in a subclass that opens the edit form by URL, e.g. "/dcim/devices/{pk}/edit/"
 
     _HEADING = "#page-title"
     # The add form has a Create button and the edit form has an Update button.
@@ -39,6 +41,13 @@ class ObjectFormPage(BasePage):
     def navigate(self):
         """Go to the empty add form and wait for its submit button."""
         self._goto(self.ADD_PATH)
+        expect(self.page.locator(self._SUBMIT_BUTTON)).to_be_attached()
+
+    def navigate_to_edit(self, pk):
+        """Go to the edit form of the object with primary key *pk* and wait for its submit button."""
+        if not self.EDIT_PATH:
+            raise ValueError(f"{type(self).__name__} must set EDIT_PATH (e.g. '/dcim/devices/{{pk}}/edit/').")
+        self._goto(self.EDIT_PATH.format(pk=pk))
         expect(self.page.locator(self._SUBMIT_BUTTON)).to_be_attached()
 
     def expect_heading(self, text):
@@ -65,7 +74,7 @@ class ObjectFormPage(BasePage):
         `expect_validation_errors`). Subclasses that expect success should check the outcome
         themselves.
         """
-        self._click_and_wait_for_navigation(self._SUBMIT_BUTTON)
+        self.click_and_wait_for_navigation(self._SUBMIT_BUTTON)
 
     def submit_and_return_pk(self):
         """Click Create, wait for the redirect to the new object's detail view, and return its pk."""
