@@ -25,6 +25,8 @@ from django.utils.html import escape, format_html
 
 from nautobot.circuits.models import Circuit
 from nautobot.core.choices import ColorChoices
+from nautobot.core.forms import restrict_form_fields
+from nautobot.core.jobs import BulkDeleteObjects
 from nautobot.core.models.fields import slugify_dashes_to_underscores
 from nautobot.core.templatetags.helpers import bettertitle, HTML_NONE
 from nautobot.core.testing import (
@@ -131,7 +133,7 @@ from nautobot.extras.templatetags.job_buttons import NO_CONFIRM_BUTTON
 from nautobot.extras.tests.constants import BIG_GRAPHQL_DEVICE_QUERY
 from nautobot.extras.tests.test_jobs import get_job_class_and_model
 from nautobot.extras.utils import get_pending_approval_workflow_stages, RoleModelsQuery, TaggableClassesQuery
-from nautobot.extras.views import ScheduledJobUIViewSet
+from nautobot.extras.views import JobUIViewSet, ScheduledJobUIViewSet
 from nautobot.ipam.models import IPAddress, IPAddressRange, Prefix, VLAN, VLANGroup, VRF
 from nautobot.tenancy.models import Tenant
 from nautobot.users.models import ObjectPermission
@@ -8762,3 +8764,40 @@ class RoleTestCase(ViewTestCases.OrganizationalObjectViewTestCase, ViewTestCases
                         self.assertNotIn(f"<strong>{result}</strong>", response_body)
                 else:
                     self.assertInHTML(f"<strong>{result}</strong>", response_body)
+
+
+class JobModalFixedFieldRestrictionTestCase(TestCase):
+    """Tests that the job run view leaves the inputs a registered modal button fixed unrestricted."""
+
+    def setUp(self):
+        super().setUp()
+        self.user.is_superuser = False
+        self.user.save()
+        self.add_permissions("dcim.delete_device")
+        self.saved_view = SavedView.objects.create(
+            name="my devices", owner=self.user, view="dcim:device_list", config={}
+        )
+        self.form_data = {
+            "content_type": ContentType.objects.get_for_model(Device).pk,
+            "delete_all": True,
+            "saved_view_id": str(self.saved_view.pk),
+        }
+
+    def _is_valid(self, exclude):
+        job_form = BulkDeleteObjects.as_form(data=self.form_data)
+        restrict_form_fields(job_form, self.user, exclude=exclude)
+        return job_form.is_valid()
+
+    def test_a_saved_view_the_user_owns_is_accepted_when_the_button_fixed_it(self):
+        self.assertTrue(self._is_valid(("content_type", "saved_view_id")))
+
+    def test_the_same_saved_view_is_rejected_without_the_exemption(self):
+        self.assertFalse(self._is_valid(()))
+
+    def test_an_unregistered_button_exempts_nothing(self):
+        request = RequestFactory().post("/", {"job_modal_button": "no.such.button"})
+        self.assertEqual(JobUIViewSet()._resolve_fixed_fields(request), ())
+
+    def test_the_registered_bulk_delete_button_exempts_its_fixed_fields(self):
+        request = RequestFactory().post("/", {"job_modal_button": "core.bulk_delete_objects"})
+        self.assertIn("saved_view_id", JobUIViewSet()._resolve_fixed_fields(request))
