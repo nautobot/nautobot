@@ -43,7 +43,7 @@ from nautobot.core.forms import (
 )
 from nautobot.core.forms.constants import BOOLEAN_WITH_BLANK_CHOICES
 from nautobot.core.forms.fields import MultiValueCharField
-from nautobot.core.forms.forms import ConfirmationForm, EmbeddedActionsFormMixin
+from nautobot.core.forms.forms import ConfirmationForm
 from nautobot.core.forms.widgets import ClearableFileInput
 from nautobot.dcim.models import Device, DeviceFamily, DeviceRedundancyGroup, DeviceType, Location, Platform
 from nautobot.extras.choices import (
@@ -1456,7 +1456,7 @@ class ImageAttachmentForm(BootstrapMixin, forms.ModelForm):
 #
 
 
-class JobForm(BootstrapMixin, EmbeddedActionsFormMixin, forms.Form):
+class JobForm(BootstrapMixin, forms.Form):
     """
     This form is used to render the user input fields for a Job class. Its fields are dynamically
     controlled by the job definition. See `nautobot.extras.jobs.BaseJob.as_form`
