@@ -11,7 +11,7 @@ class DeviceBulkOperationsTestCase(bulk_operations.BulkOperationsTestCase):
 
     list_page_class = DevicesPage
     model_base_viewname = "dcim:device"
-    model_edit_data = {"serial": "Test serial"}
+    bulk_edit_data = {"serial": "Test serial"}
     model_filter_by = {"location": "{prefix}-location-2"}
 
     def setup_items(self, create_object, status_for, prefix):

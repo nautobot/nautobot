@@ -6,7 +6,7 @@ A subclass specifies the model in class attributes and creates its records in
     class DeviceBulkOperationsTestCase(bulk_operations.BulkOperationsTestCase):
         list_page_class = DevicesPage
         model_base_viewname = "dcim:device"
-        model_edit_data = {"serial": "Test serial"}
+        bulk_edit_data = {"serial": "Test serial"}
         model_filter_by = {"location": "{prefix}-location-2"}
 
         def setup_items(self, create_object, status_for, prefix):
@@ -47,7 +47,7 @@ class BulkOperationsTestCase:
     model_base_viewname: str
     # Text fields and values to set on the bulk edit form. assert_edited_count also passes them to
     # the REST API as a filter, to count the records that the bulk edit changed.
-    model_edit_data: dict
+    bulk_edit_data: dict
     # The filter drawer fields, and the option to pick in each field, that select the "filtered" records.
     # _setup also passes each field and value to the REST API as a filter, so the filter drawer and the
     # REST API must both accept the value.
@@ -116,8 +116,8 @@ class BulkOperationsTestCase:
         self.list_page.apply_filters()
 
     def edit_and_apply(self):
-        """Fill in model_edit_data on the bulk edit form, submit it, and wait for the job to finish."""
-        for field_name, field_value in self.model_edit_data.items():
+        """Fill in bulk_edit_data on the bulk edit form, submit it, and wait for the job to finish."""
+        for field_name, field_value in self.bulk_edit_data.items():
             self.bulk_edit_page.fill_input(field_name, field_value)
         job_result = self.wait_for_job_result(self.bulk_edit_page.apply_bulk_edit())
         status = job_result["status"]["value"]
@@ -134,9 +134,9 @@ class BulkOperationsTestCase:
         self.job_result_page.expect_status("Completed")
 
     def assert_edited_count(self, expected, **filters):
-        """Assert that *expected* of this test's records that match *filters* now have the values in model_edit_data."""
-        actual = self.api_count(self.endpoint, q=self.prefix, **filters, **self.model_edit_data)
-        assert actual == expected, f"{actual} {self.model_plural} have {self.model_edit_data}, expected {expected}"
+        """Assert that *expected* of this test's records that match *filters* now have the values in bulk_edit_data."""
+        actual = self.api_count(self.endpoint, q=self.prefix, **filters, **self.bulk_edit_data)
+        assert actual == expected, f"{actual} {self.model_plural} have {self.bulk_edit_data}, expected {expected}"
 
     def assert_remaining_count(self, expected, **filters):
         """Assert that *expected* of this test's records that match *filters* are left after a bulk delete."""
