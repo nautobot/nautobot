@@ -85,6 +85,45 @@ As in every Nautobot minor release, 3.3.0 includes updates to many of Nautobot's
 
 <!-- towncrier release notes start -->
 
+## v3.3.2 (2026-12-22)
+
+### Added in v3.3.2
+
+- [#9700](https://github.com/nautobot/nautobot/issues/9700) - Added `nautobot.playwright.bulk_operations.BulkOperationsTestCase`, which a model's tests subclass to test bulk edit and bulk delete from its list view.
+- [#9700](https://github.com/nautobot/nautobot/issues/9700) - Added `nautobot.playwright.job_result_page.JobResultPage` for the job result detail view.
+- [#9700](https://github.com/nautobot/nautobot/issues/9700) - Added the `require_celery_worker` fixture to `nautobot.playwright.fixtures`.
+- [#9700](https://github.com/nautobot/nautobot/issues/9700) - Added `nautobot.playwright.bulk_edit_page.BulkEditPage` for the bulk edit form.
+- [#9700](https://github.com/nautobot/nautobot/issues/9700) - Added `nautobot.playwright.bulk_delete_page.BulkDeletePage` for the bulk delete confirmation page.
+- [#9700](https://github.com/nautobot/nautobot/issues/9700) - Added `wait_for_job_result_redirect`, `expect_select2_field`, `expect_select2_field_hidden` and `expect_select2_field_unset` to `nautobot.playwright.base_page.BasePage`.
+- [#9700](https://github.com/nautobot/nautobot/issues/9700) - Added `click_edit_all`, `click_delete_selected`, `click_delete_all`, `select_first_row`, `expect_on_list` and `list_url_path` to `nautobot.playwright.list_page.ListPage`.
+- [#9923](https://github.com/nautobot/nautobot/issues/9923) - Added `EDIT_PATH` and `navigate_to_edit()` to `nautobot.playwright.object_form_page.ObjectFormPage`, to open an object's edit form by URL.
+- [#9953](https://github.com/nautobot/nautobot/issues/9953) - Added `click_and_wait_for_navigation` to `nautobot.playwright.base_page.BasePage`.
+
+### Changed in v3.3.2
+
+- [#9700](https://github.com/nautobot/nautobot/issues/9700) - Moved `fill_input` from `ObjectFormPage` to `nautobot.playwright.base_page.BasePage`, so every page object has it, including `ObjectFormPage`.
+
+### Deprecated in v3.3.2
+
+- [#9700](https://github.com/nautobot/nautobot/issues/9700) - Deprecated `ListPage.expect_bulk_edit_count`, `ListPage.get_bulk_edit_pks` and `ListPage.apply_bulk_edit`. Call the same methods on `nautobot.playwright.bulk_edit_page.BulkEditPage` instead.
+- [#9953](https://github.com/nautobot/nautobot/issues/9953) - Deprecated `nautobot.playwright.base_page.BasePage._click_and_wait_for_navigation` in favor of `click_and_wait_for_navigation`.
+
+### Fixed in v3.3.2
+
+- [#9984](https://github.com/nautobot/nautobot/issues/9984) - Reverted #9937 as it broke a number of Apps that override `Job.as_form()` or `Job.as_form_class()` in 3.3.1.
+
+### Dependencies in v3.3.2
+
+- [#9979](https://github.com/nautobot/nautobot/issues/9979) - Added NPM development dependency `csstree-validator` at `^4.0.1`.
+
+### Housekeeping in v3.3.2
+
+- [#9700](https://github.com/nautobot/nautobot/issues/9700) - Replaced the Selenium device bulk operations tests with their Playwright equivalents.
+- [#9923](https://github.com/nautobot/nautobot/issues/9923) - Replaced the Selenium software image description tests with their Playwright equivalents.
+- [#9959](https://github.com/nautobot/nautobot/issues/9959) - Added a unit test that confirms custom field validation logs a warning for data left over from a deleted custom field, skips that data, and still validates the remaining custom fields.
+- [#9977](https://github.com/nautobot/nautobot/issues/9977) - Extended the device and virtual machine tests to check query counts when rendering primary IP choices and view permissions for NAT addresses.
+- [#9979](https://github.com/nautobot/nautobot/issues/9979) - Added a check that fails the UI build when the built CSS files have an unexpected error.
+
 ## v3.3.1 (2026-12-21)
 
 ### Security in v3.3.1
