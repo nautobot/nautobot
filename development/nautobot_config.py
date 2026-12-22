@@ -2,7 +2,7 @@
 
 import os
 
-from nautobot.core.settings import *  # ruff: ignore[undefined-local-with-import-star]
+from nautobot.core.settings import *  # ruff: ignore[star-import]
 
 # The above results in various undefined-local-with-import-star-usage,
 # "may be undefined, or defined from star imports",
@@ -19,10 +19,10 @@ DEBUG = is_truthy(os.getenv("NAUTOBOT_DEBUG", "True"))
 
 # Django Debug Toolbar - enabled only when debugging
 if DEBUG:
-    if "debug_toolbar" not in INSTALLED_APPS:  # ruff: ignore[undefined-local-with-import-star-usage]
-        INSTALLED_APPS.append("debug_toolbar")  # ruff: ignore[undefined-local-with-import-star-usage]
-    if "debug_toolbar.middleware.DebugToolbarMiddleware" not in MIDDLEWARE:  # ruff: ignore[undefined-local-with-import-star-usage]
-        MIDDLEWARE.insert(0, "debug_toolbar.middleware.DebugToolbarMiddleware")  # ruff: ignore[undefined-local-with-import-star-usage]
+    if "debug_toolbar" not in INSTALLED_APPS:  # ruff: ignore[possibly-undefined-name-with-star-import]
+        INSTALLED_APPS.append("debug_toolbar")  # ruff: ignore[possibly-undefined-name-with-star-import]
+    if "debug_toolbar.middleware.DebugToolbarMiddleware" not in MIDDLEWARE:  # ruff: ignore[possibly-undefined-name-with-star-import]
+        MIDDLEWARE.insert(0, "debug_toolbar.middleware.DebugToolbarMiddleware")  # ruff: ignore[possibly-undefined-name-with-star-import]
     # Skip the INTERNAL_IPS check; the Docker dev IP is not known in advance.
     # Show the toolbar unless the request carries X-Disable-Debug-Toolbar (nautobot.playwright sends it)
     # or NAUTOBOT_SHOW_DJDT_TOOLBAR is falsy. Parsed once so a bad value fails at startup.
@@ -41,8 +41,8 @@ INSTALLATION_METRICS_ENABLED = is_truthy(os.getenv("NAUTOBOT_INSTALLATION_METRIC
 #
 
 LOG_LEVEL = "DEBUG" if DEBUG else "INFO"
-LOGGING["loggers"]["nautobot"]["handlers"] = ["verbose_console" if DEBUG else "normal_console"]  # ruff: ignore[undefined-local-with-import-star-usage]
-LOGGING["loggers"]["nautobot"]["level"] = LOG_LEVEL  # ruff: ignore[undefined-local-with-import-star-usage]
+LOGGING["loggers"]["nautobot"]["handlers"] = ["verbose_console" if DEBUG else "normal_console"]  # ruff: ignore[possibly-undefined-name-with-star-import]
+LOGGING["loggers"]["nautobot"]["level"] = LOG_LEVEL  # ruff: ignore[possibly-undefined-name-with-star-import]
 
 # Enable the following to setup structlog logging for Nautobot.
 # Configures defined loggers to use structlog and overwrites all formatters and handlers.

@@ -90,6 +90,24 @@ const handleGraphiQLThemeChange = (theme) => {
   }
 };
 
+const handleRackElevationThemeChange = (theme) => {
+  const rack_svgs = document.querySelectorAll('svg.rack_elevation');
+  rack_svgs.forEach((svg) => {
+    const images = svg.querySelectorAll('image');
+    const short_names = svg.querySelectorAll('.rack-device-shortname');
+    const full_names = svg.querySelectorAll('.rack-device-fullname');
+    if (theme === THEME_DARK) {
+      [...images, ...short_names, ...full_names].forEach((image) => {
+        image.setAttribute('filter', 'url(#darkmodeinvert)');
+      });
+    } else {
+      [...images, ...short_names, ...full_names].forEach((image) => {
+        image.removeAttribute('filter');
+      });
+    }
+  });
+};
+
 /**
  * Set Nautobot theme.
  * @param {('dark'|'light'|'system'|null)} theme - Nautobot theme to be set. If `null`, determine theme based on existing user choice or system preference.
@@ -121,22 +139,7 @@ const setTheme = (theme = null) => {
   handleSyntaxHighlighterThemeChange(determined_theme);
   handleEchartsThemeChange(determined_theme);
   handleGraphiQLThemeChange(determined_theme);
-
-  if (determined_theme === THEME_DARK) {
-    [...document.getElementsByTagName('object')].forEach((object) => {
-      object.addEventListener('load', (event) => {
-        if (event.target.contentDocument) {
-          const images = event.target.contentDocument.getElementsByTagName('image');
-          const short_names = event.target.contentDocument.getElementsByClassName('rack-device-shortname');
-          const full_names = event.target.contentDocument.getElementsByClassName('rack-device-fullname');
-
-          [...images, ...short_names, ...full_names].forEach((rack_image) =>
-            rack_image.setAttribute('filter', 'url(#darkmodeinvert)'),
-          );
-        }
-      });
-    });
-  }
+  handleRackElevationThemeChange(determined_theme);
 };
 
 const handleThemeChoiceUpgradeAndSetDefault = () => {
@@ -191,6 +194,12 @@ export const initializeTheme = () => {
     Modal.getInstance(modal).hide();
   };
   buttons.forEach((button) => button.addEventListener('click', onClick));
+
+  document.addEventListener('htmx:afterSwap', (event) => {
+    if (event.detail?.elt?.classList.contains('rack_elevation')) {
+      handleRackElevationThemeChange(determineTheme());
+    }
+  });
 
   return () => buttons.forEach((button) => button.removeEventListener('click', onClick));
 };

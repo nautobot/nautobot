@@ -1,9 +1,10 @@
 """Shared page object for object add and edit forms.
 
-Subclasses set ADD_PATH:
+Subclasses set ADD_PATH. A subclass also sets EDIT_PATH if a test opens the edit form by URL with navigate_to_edit():
 
     class DeviceCreatePage(ObjectFormPage):
         ADD_PATH = "/dcim/devices/add/"
+        EDIT_PATH = "/dcim/devices/{pk}/edit/"
 """
 
 import re
@@ -11,16 +12,16 @@ import re
 from playwright.sync_api import expect
 
 from nautobot.playwright.base_page import BasePage
+from nautobot.playwright.embedded_modal import EmbeddedModal
 
 
 class ObjectFormPage(BasePage):
     """Open, fill and submit an object add or edit form."""
 
     ADD_PATH = ""  # REQUIRED in subclass, e.g. "/dcim/devices/add/"
+    EDIT_PATH = ""  # Set in a subclass that opens the edit form by URL, e.g. "/dcim/devices/{pk}/edit/"
 
     _HEADING = "#page-title"
-    # A text field renders as an input or, for longer text such as JSON, a textarea.
-    _TEXT_FIELD = "input[name='{field_name}'], textarea[name='{field_name}']"
     # The add form has a Create button and the edit form has an Update button.
     _SUBMIT_BUTTON = "button[name='_create'], button[name='_update']"
     # render_field.html wraps each field in a container that gets the has-error class when the field is invalid,
@@ -42,13 +43,16 @@ class ObjectFormPage(BasePage):
         self._goto(self.ADD_PATH)
         expect(self.page.locator(self._SUBMIT_BUTTON)).to_be_attached()
 
+    def navigate_to_edit(self, pk):
+        """Go to the edit form of the object with primary key *pk* and wait for its submit button."""
+        if not self.EDIT_PATH:
+            raise ValueError(f"{type(self).__name__} must set EDIT_PATH (e.g. '/dcim/devices/{{pk}}/edit/').")
+        self._goto(self.EDIT_PATH.format(pk=pk))
+        expect(self.page.locator(self._SUBMIT_BUTTON)).to_be_attached()
+
     def expect_heading(self, text):
         """Assert (auto-retrying) that the page heading is *text*."""
         expect(self.page.locator(self._HEADING)).to_have_text(text)
-
-    def fill_input(self, field_name, value):
-        """Type *value* into the text input or textarea named *field_name*."""
-        self.page.locator(self._TEXT_FIELD.format(field_name=field_name)).fill(value)
 
     def pick_related(self, field_name, record, search=None):
         """Pick the API *record* in the Select2 field *field_name* by its `display` text.
@@ -56,6 +60,10 @@ class ObjectFormPage(BasePage):
         Pass *search* when the API search does not match the `display` text.
         """
         self.select2_filter_pick(field_name, search=search or record["display"], pick_text=record["display"])
+
+    def embedded_modal(self):
+        """Return the `EmbeddedModal` that opens when the user clicks "Add a new" or "Search" next to a related field."""
+        return EmbeddedModal(self)
 
     def submit(self):
         """Click Create or Update and wait for the next page to load.
@@ -66,7 +74,7 @@ class ObjectFormPage(BasePage):
         `expect_validation_errors`). Subclasses that expect success should check the outcome
         themselves.
         """
-        self._click_and_wait_for_navigation(self._SUBMIT_BUTTON)
+        self.click_and_wait_for_navigation(self._SUBMIT_BUTTON)
 
     def submit_and_return_pk(self):
         """Click Create, wait for the redirect to the new object's detail view, and return its pk."""

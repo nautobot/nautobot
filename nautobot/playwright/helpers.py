@@ -4,7 +4,9 @@ Ordinary functions, imported normally. Fixtures (anything pytest constructs
 per test, with dependencies or teardown) live in `fixtures.py`.
 """
 
+import functools
 from uuid import uuid4
+import warnings
 
 from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
@@ -20,6 +22,24 @@ def unique_name(prefix="ZZZ-test"):
     repeated runs against a shared instance from colliding.
     """
     return f"{prefix}-{uuid4().hex[:8]}"
+
+
+def method_deprecated_in_favor_of(replacement):
+    """Mark a method as deprecated in favor of *replacement*, like the `nautobot.core.utils.deprecation` decorator of the same name."""
+
+    def decorate(method):
+        @functools.wraps(method)
+        def decorated_method(*args, **kwargs):
+            warnings.warn(
+                f"`{method.__qualname__}` is deprecated. Call `{replacement.__module__}.{replacement.__qualname__}` instead.",
+                DeprecationWarning,
+                stacklevel=2,
+            )
+            return method(*args, **kwargs)
+
+        return decorated_method
+
+    return decorate
 
 
 def log_in(page, username, password):

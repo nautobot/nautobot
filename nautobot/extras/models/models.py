@@ -510,6 +510,10 @@ class ExternalIntegration(PrimaryModel):
         validators=[MinValueValidator(0)],
         help_text="Number of seconds to wait for a response",
     )
+    # TODO: Harden `extra_config` and `headers` against credential disclosure. Both fields are stored and returned
+    # as plain JSON, so any credential written into them literally (e.g. an `Authorization` header or an API key in
+    # `extra_config`) rather than kept in `secrets_group` is visible in clear text to every user with
+    # `extras.view_externalintegration`: in the UI detail view, the REST API, GraphQL, exports and change-log data.
     extra_config = models.JSONField(
         blank=True,
         null=True,

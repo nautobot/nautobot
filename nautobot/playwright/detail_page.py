@@ -24,6 +24,10 @@ class DetailPage(BasePage):
     # The span inside the h1. Reading the h1 appends the copy button's label to the name.
     _HEADING = "#page-title #copy_title"
     _EDIT_BUTTON = "#edit-button"
+    # The Delete button is always the last entry of the dropdown next to the Edit button (or of the Actions
+    # dropdown, when the view has no Edit button).
+    _ACTIONS_DROPDOWN = "#actions-dropdown"
+    _DELETE_BUTTON = "#delete-button"
     # Removed when the deferred content swaps in. The spinner is an htmx-indicator at opacity 0,
     # which Playwright still counts as visible, so assert the count.
     _PLACEHOLDER_SPINNER = "[hx-trigger='load'][hx-select^='#component-'] .spinner-border"
@@ -62,7 +66,12 @@ class DetailPage(BasePage):
 
     def click_edit(self):
         """Click this model's Edit button and wait for the edit form to load."""
-        self._click_and_wait_for_navigation(self._EDIT_BUTTON)
+        self.click_and_wait_for_navigation(self._EDIT_BUTTON)
+
+    def click_delete(self):
+        """Open the actions dropdown, click Delete, and wait for the confirmation page to load."""
+        self.page.locator(self._ACTIONS_DROPDOWN).click()
+        self.click_and_wait_for_navigation(self._DELETE_BUTTON)
 
     # -------------------------------------------------------------------------
     # Tabs
@@ -88,6 +97,20 @@ class DetailPage(BasePage):
         expect(pane).not_to_contain_text(text)
 
     # -------------------------------------------------------------------------
+    # Panels inside a tab
+    # -------------------------------------------------------------------------
+
+    def _tab_panel(self, tab_id, title):
+        """Return the locator for the panels titled *title* inside the tab *tab_id*."""
+        return self.panel(title, within=self._tab_pane(tab_id))
+
+    def expect_tab_panel_to_contain(self, tab_id, title, text):
+        """Assert (auto-retrying) that tab *tab_id* has exactly one visible panel titled *title* and that the panel contains *text*."""
+        panel = self._tab_panel(tab_id, title)
+        expect(panel).to_be_visible()
+        expect(panel).to_contain_text(text)
+
+    # -------------------------------------------------------------------------
     # Relationships panel
     # -------------------------------------------------------------------------
 
@@ -99,7 +122,7 @@ class DetailPage(BasePage):
         Every relationship on the object is a row in the same panel, so the panel's
         presence alone does not show that one association is in it.
         """
-        panel = self.panel(self._RELATIONSHIPS_PANEL, within=self._tab_pane(tab_id))
+        panel = self._tab_panel(tab_id, self._RELATIONSHIPS_PANEL)
         return panel.locator("tr").filter(has_text=side_label).filter(has_text=peer_name)
 
     def expect_relationship_peer(self, tab_id, side_label, peer_name):

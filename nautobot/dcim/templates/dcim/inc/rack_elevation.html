@@ -1,21 +1,27 @@
-{% comment %}
-The elevation is a standalone SVG document pulled in through `<object data="...">`, which assistive technology cannot
-reach into (WCAG 1.1.1). The `aria-label` names the embedded object, and the markup inside it is fallback content,
-rendered only when the SVG cannot be loaded.
-{% endcomment %}
-<div style="margin-left: -30px">
-    <object aria-label="{{ face|capfirst }} elevation of rack {{ object }}"
-            class="rack_elevation invert-in-dark-mode"
-            data="{% url 'dcim-api:rack-elevation' pk=object.pk %}?face={{ face }}&render=svg">
-        <p>
-            The {{ face }} elevation of rack {{ object }} could not be displayed.
-            <a href="{% url 'dcim:device_list' %}?rack={{ object.pk }}">View the devices in this rack as a list</a>
-            instead.
-        </p>
-    </object>
+{% load helpers %}
+<div class="nb-rack-elevation"
+     role="group"
+     aria-label="{{ face|capfirst }} elevation of rack {{ object }}"
+>
+    <div class="rack_elevation"
+         data-nb-rack-face="{{ face }}"
+         data-nb-rack-name="{{ object.name }}"
+         data-nb-device-list-url="{% url 'dcim:device_list' %}?rack={{ object.id }}"
+         hx-get="{% url 'dcim:rack_elevation' pk=object.pk %}?face={{ face }}"
+         hx-trigger="intersect"
+         hx-swap="outerHTML"
+    >
+        <div class="nb-rack-elevation-placeholder"
+             style="width: {{ 'RACK_ELEVATION_DEFAULT_UNIT_WIDTH'|settings_or_config|add:4 }}px; height: {{ 'RACK_ELEVATION_DEFAULT_UNIT_HEIGHT'|settings_or_config|multiply:object.u_height|add:4 }}px"
+        >
+            <div class="spinner-border">
+                <span class="visually-hidden">Loading...</span>
+            </div>
+        </div>
+    </div>
 </div>
 <div class="text-center text-small">
-    <a href="{% url 'dcim-api:rack-elevation' pk=object.pk %}?face={{ face }}&render=svg"
+    <a href="{% url 'dcim:rack_elevation' pk=object.pk %}?face={{ face }}"
        class="rack_elevation_save_svg_link"
        download="rack_{{ face }}_{{ object }}.svg">
         <span aria-hidden="true" class="mdi mdi-content-save-outline"></span> Save SVG

@@ -28,7 +28,7 @@ Specific data types include:
 * Boolean
 * Date
 * Datetime
-* URL
+* URL (a relative URL, or one using a scheme from the [`ALLOWED_URL_SCHEMES`](../administration/configuration/settings.md#allowed_url_schemes) setting)
 * JSON
 * Markdown
 * Contact or Team
