@@ -1104,7 +1104,7 @@ class BulkDeleteRunButtonLabelTest(TestCase):
 
 
 class BulkDeleteModalWarningTest(TestCase):
-    """Test suite for the cascade warning that the bulk delete modal carries over from the old confirmation page."""
+    """Test the cascade warning that the bulk delete modal copies from the model's `_bulk_destroy.html` template."""
 
     def setUp(self):
         super().setUp()
