@@ -571,7 +571,9 @@ class BulkOperationsTestCases:
 
         def go_to_model_list_page(self):
             list_url = self.live_server_url + reverse(f"{self.model_base_viewname}_list")
-            # A job modal leaves the browser on the list page, where clicking its nav entry changes no URL.
+            # After a job runs in a modal, the browser is still on the list page. Clicking the navigation entry
+            # for that page would not change the URL, and `click_navbar_entry()` would time out waiting for a
+            # change. Reload the page instead.
             if self.browser.url == list_url:
                 self.browser.reload()
             else:
