@@ -6826,7 +6826,7 @@ class JobTestCase(
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
     def test_render_job_form_modal_shows_the_bulk_delete_cascade_warning(self):
-        """The modal carries the warning that the bulk delete confirmation page showed for the model."""
+        """Test that the modal displays the cascade warning of the model's bulk delete confirmation page."""
         self.add_permissions("extras.run_job")
         content_type = ContentType.objects.get_for_model(Interface)
 
