@@ -8767,7 +8767,7 @@ class RoleTestCase(ViewTestCases.OrganizationalObjectViewTestCase, ViewTestCases
 
 
 class JobModalFixedFieldRestrictionTestCase(TestCase):
-    """Tests that the job run view leaves the inputs a registered modal button fixed unrestricted."""
+    """Tests that the job run view does not restrict the form fields that a modal button lists in `fixed_fields`."""
 
     def setUp(self):
         super().setUp()
