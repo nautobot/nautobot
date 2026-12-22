@@ -147,7 +147,7 @@ def restrict_form_fields(form, user, action="view", exclude=()):
 
     Args:
         form (Form): The form whose fields are restricted in place.
-        user (User): The user whose permissions decide what remains.
+        user (User): The user whose permissions determine which objects remain in each field's queryset.
         action (str): The permission to require, "view" by default.
         exclude (Iterable[str]): Names of fields to leave unrestricted. The user can submit any object in the
             queryset of these fields, including objects that the user has no permission to view.
