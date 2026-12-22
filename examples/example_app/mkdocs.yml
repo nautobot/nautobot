@@ -16,6 +16,7 @@ theme:
     - "yaml"
   features:
     - "navigation.footer"
+    - "navigation.prune"
     - "navigation.tabs"
     - "navigation.tabs.sticky"
     - "navigation.tracking"
