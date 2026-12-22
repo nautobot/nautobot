@@ -105,6 +105,33 @@ class ObjectEditTestCase:
         modal.expect_parent_field("role", role["id"], name)
 
     # -------------------------------------------------------------------------
+    # Embedded action button tooltips
+    # -------------------------------------------------------------------------
+
+    @pytest.mark.behavioral
+    def test_embedded_action_tooltip_does_not_scroll_the_page(self, auth_page, base_url):
+        """Hovering the "Add a new tenant" button on a scrolled form shows its tooltip and leaves the page where it was.
+
+        Scroll anchoring does not adjust a page that is scrolled to the top, and a page that is scrolled to the bottom
+        cannot scroll further. So the test starts with the page scrolled down and with room left to scroll.
+        """
+        modal = open_device_form(auth_page, base_url)
+        button = modal.action_button("Add a new tenant")
+        button.evaluate("element => element.scrollIntoView({block: 'center'})")
+        auth_page.wait_for_function(
+            "window.scrollY > 0 && window.scrollY < document.documentElement.scrollHeight - window.innerHeight"
+        )
+        scroll_before = auth_page.evaluate("window.scrollY")
+
+        button.hover()
+
+        expect(auth_page.get_by_role("tooltip")).to_have_text("Add a new tenant")
+        scroll_after = auth_page.evaluate("window.scrollY")
+        assert scroll_after == scroll_before, (
+            f"Showing the tooltip should not scroll the page, but scrollY changed from {scroll_before} to {scroll_after}"
+        )
+
+    # -------------------------------------------------------------------------
     # Embedded search: the Tenant field
     # -------------------------------------------------------------------------
 

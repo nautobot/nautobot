@@ -3,10 +3,12 @@ from unittest import skip
 import warnings
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import AnonymousUser
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Q
 from django.forms import CharField, ChoiceField, MultipleChoiceField
-from django.test import override_settings, TestCase
+from django.template import RequestContext, Template
+from django.test import override_settings, RequestFactory, TestCase
 
 from nautobot.dcim.forms import DeviceForm, LocationBulkEditForm, LocationForm
 import nautobot.dcim.models as dcim_models
@@ -1225,6 +1227,18 @@ class ObjectMetadataFormTestCase(TestCase):
         value_field = form.fields["value"]
         self.assertIs(type(value_field), CharField)
         self.assertIn(str(self.text_mdt), value_field.help_text)
+
+    def test_value_field_help_text_escapes_metadata_type_name(self):
+        """Markup in the metadata type name is rendered as text in the value field help text."""
+        self.text_mdt.name = "<em>Marked</em> MDT"
+        self.text_mdt.validated_save()
+        form = ObjectMetadataForm(instance=self.text_om)
+        request = RequestFactory().get("/")
+        request.user = AnonymousUser()
+        context = RequestContext(request, {"form": form})
+        rendered = Template("{% load form_helpers %}{% render_field form.value %}").render(context)
+        self.assertIn("&lt;em&gt;Marked&lt;/em&gt; MDT", rendered)
+        self.assertNotIn("<em>", rendered)
 
     def test_clean_flattens_date_value_to_iso_string(self):
         """`clean()` flattens a `date` object to an ISO date string so JSONField can serialize it."""
