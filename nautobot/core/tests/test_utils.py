@@ -878,7 +878,7 @@ class WarnDeprecatedAtCallerTest(TestCase):
             "<deprecation-shim-stand-in>",
             "exec",
         )
-        exec(code, namespace)  # ruff: ignore[exec-builtin]  # pylint: disable=exec-used  # controlled, test-only source
+        exec(code, namespace)  # ruff: ignore[exec]  # pylint: disable=exec-used  # controlled, test-only source
         return namespace["shim"]
 
     def test_emits_deprecation_warning(self):

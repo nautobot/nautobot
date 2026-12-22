@@ -405,7 +405,10 @@ class ApprovalWorkflowStageTest(
                 self.user.groups.add(self.approver_group_1)
                 response = self.client.post(url, **self.header)
                 self.assertHttpStatus(response, status.HTTP_403_FORBIDDEN)
-                self.assertIn(response.data["detail"], "You do not have 'change' permission on extras.scheduledjob.")
+                self.assertEqual(
+                    response.data["detail"],
+                    "You do not have the extras.change_scheduledjob permission on the scheduled job under review.",
+                )
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_approve_approval_workflow_stage_without_change_content_type_permission(self):
@@ -464,9 +467,9 @@ class ApprovalWorkflowStageTest(
                 url = reverse(f"extras-api:approvalworkflowstage-{action}", kwargs={"pk": case["stage"].pk})
                 self.add_permissions(
                     "extras.change_approvalworkflowstage",
-                    f"extras.change_{content_type.lower()}",
                     constraints={"pk": case["stage"].pk},
                 )
+                self.add_permissions(f"extras.change_{content_type.lower()}")
                 self.user.groups.add(self.approver_group_1)
                 response = self.client.post(url, **self.header)
                 self.assertHttpStatus(response, status.HTTP_200_OK)
@@ -510,9 +513,9 @@ class ApprovalWorkflowStageTest(
                 url = reverse(f"extras-api:approvalworkflowstage-{action}", kwargs={"pk": case["stage"].pk})
                 self.add_permissions(
                     "extras.change_approvalworkflowstage",
-                    f"extras.change_{content_type.lower()}",
                     constraints={"approval_workflow__object_under_review_object_id": self.scheduled_jobs[0].pk},
                 )
+                self.add_permissions(f"extras.change_{content_type.lower()}")
                 self.user.groups.add(self.approver_group_1)
                 response = self.client.post(url, **self.header)
                 self.assertHttpStatus(response, status.HTTP_200_OK)
@@ -524,6 +527,26 @@ class ApprovalWorkflowStageTest(
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_deny_approval_workflow_stage_with_match_content_type_contraints(self):
         self._test_approval_workflow_stage_with_match_content_type_constraints("deny")
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_approve_and_deny_require_change_permission_on_the_object_under_review(self):
+        stage = self.approval_workflow_stages[0]
+        responses = ApprovalWorkflowStageResponse.objects.filter(approval_workflow_stage=stage)
+        self.add_permissions("extras.change_approvalworkflowstage")
+        self.add_permissions("extras.change_scheduledjob", constraints={"pk": str(self.scheduled_jobs[1].pk)})
+        self.user.groups.add(self.approver_group_1)
+
+        for action in ("approve", "deny"):
+            with self.subTest(action=action):
+                url = reverse(f"extras-api:approvalworkflowstage-{action}", kwargs={"pk": stage.pk})
+                self.assertHttpStatus(self.client.post(url, **self.header), status.HTTP_403_FORBIDDEN)
+                self.assertFalse(responses.exists())
+
+        self.remove_permissions("extras.change_scheduledjob")
+        self.add_permissions("extras.change_scheduledjob", constraints={"pk": str(self.scheduled_jobs[0].pk)})
+        url = reverse("extras-api:approvalworkflowstage-approve", kwargs={"pk": stage.pk})
+        self.assertHttpStatus(self.client.post(url, **self.header), status.HTTP_200_OK)
+        self.assertTrue(responses.filter(state=ApprovalWorkflowStateChoices.APPROVED).exists())
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_approve_approval_workflow_stage_in_approval_workflow_with_one_stage(self):
@@ -4668,6 +4691,56 @@ class SavedViewTest(APIViewTestCases.APIViewTestCase):
         # A global default view is implicitly shared with all users.
         self.assertTrue(instance.is_shared)
 
+    def test_create_global_default_honors_change_permission_constraints(self):
+        current_default = self.saved_views[0]
+        current_default.name = "Team default"
+        current_default.is_global_default = True
+        current_default.validated_save()
+        self.add_permissions("extras.add_savedview")
+        self.add_permissions("extras.change_savedview", constraints={"name__startswith": "Team"})
+
+        # The current default is inside the constraint, so the first case fails only on the new Saved View.
+        for name, expected_status in (
+            ("My default", status.HTTP_400_BAD_REQUEST),
+            ("Team replacement", status.HTTP_201_CREATED),
+        ):
+            with self.subTest(name=name):
+                data = {"name": name, "view": current_default.view, "config": {}, "is_global_default": True}
+                response = self.client.post(self._get_list_url(), data, format="json", **self.header)
+                self.assertHttpStatus(response, expected_status)
+                created = expected_status == status.HTTP_201_CREATED
+                self.assertEqual(SavedView.objects.filter(name=name, is_global_default=True).exists(), created)
+                current_default.refresh_from_db()
+                self.assertEqual(current_default.is_global_default, not created)
+
+    def test_setting_global_default_requires_change_permission_on_the_current_default(self):
+        current_default = SavedView.objects.create(
+            owner=User.objects.create(username="Default owner"),
+            name="Admin default",
+            view="circuits:circuit_list",
+            is_global_default=True,
+        )
+        own_view = self.saved_views[0]
+        self.add_permissions("extras.add_savedview")
+        self.add_permissions("extras.change_savedview", constraints={"owner": "$user"})
+
+        with self.subTest("create"):
+            data = {"name": "My default", "view": current_default.view, "config": {}, "is_global_default": True}
+            response = self.client.post(self._get_list_url(), data, format="json", **self.header)
+            self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+            self.assertFalse(SavedView.objects.filter(name="My default").exists())
+
+        with self.subTest("update"):
+            response = self.client.patch(
+                self._get_detail_url(own_view), {"is_global_default": True}, format="json", **self.header
+            )
+            self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+            own_view.refresh_from_db()
+            self.assertFalse(own_view.is_global_default)
+
+        current_default.refresh_from_db()
+        self.assertTrue(current_default.is_global_default)
+
     def test_set_global_default_with_change_permission(self):
         self.add_permissions("extras.change_savedview")
         instance = self.saved_views[0]
@@ -5287,6 +5360,30 @@ class ObjectMetadataTest(APIViewTestCases.APIViewTestCase):
         self.assertIn("assigned_object_id", response.data)
 
         self.add_permissions("dcim.view_location")
+        response = self.client.post(self._get_list_url(), data, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_201_CREATED)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_create_url_value_with_disallowed_scheme_is_rejected(self):
+        """The REST API applies the same URL scheme allow-list as the UI form."""
+        metadata_type = MetadataType.objects.create(
+            name="URL Metadata Type", data_type=MetadataTypeDataTypeChoices.TYPE_URL
+        )
+        metadata_type.content_types.set([ContentType.objects.get_for_model(Location)])
+        location = Location.objects.filter(associated_object_metadata__isnull=True).first()
+        data = {
+            "metadata_type": metadata_type.pk,
+            "scoped_fields": ["comments"],
+            "value": "javascript:alert(1)",
+            "assigned_object_type": "dcim.location",
+            "assigned_object_id": str(location.pk),
+        }
+        self.add_permissions("extras.add_objectmetadata")
+        response = self.client.post(self._get_list_url(), data, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        self.assertFalse(ObjectMetadata.objects.filter(metadata_type=metadata_type).exists())
+
+        data["value"] = "https://example.com/runbook"
         response = self.client.post(self._get_list_url(), data, format="json", **self.header)
         self.assertHttpStatus(response, status.HTTP_201_CREATED)
 
@@ -6757,6 +6854,14 @@ class StaticGroupAssociationTest(APIViewTestCases.APIViewTestCase):
             if record["id"] == str(sga1.id):
                 found_sga1 = True
         self.assertTrue(found_sga1)
+
+    def test_dynamic_group_filter_honors_view_constraints(self):
+        permitted_sga = StaticGroupAssociation.objects.filter(dynamic_group=self.dg1).first()
+        self.add_permissions("extras.view_staticgroupassociation", constraints={"pk": str(permitted_sga.pk)})
+
+        response = self.client.get(f"{self._get_list_url()}?dynamic_group={self.dg1.pk}", **self.header)
+        self.assertHttpStatus(response, status.HTTP_200_OK)
+        self.assertEqual([record["id"] for record in response.data["results"]], [str(permitted_sga.pk)])
 
     def test_changes_to_hidden_groups_not_permitted(self):
         """Test that the REST API cannot create/update/delete hidden associations."""

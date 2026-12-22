@@ -1,4 +1,4 @@
-from .base import *  # ruff: ignore[undefined-local-with-import-star]
+from .base import *  # ruff: ignore[star-import]
 from .contacts import (  # pylint: disable=useless-import-alias
     ContactAssociationBulkEditForm as ContactAssociationBulkEditForm,
     ContactAssociationForm as ContactAssociationForm,
@@ -11,5 +11,5 @@ from .contacts import (  # pylint: disable=useless-import-alias
     TeamFilterForm as TeamFilterForm,
     TeamForm as TeamForm,
 )
-from .forms import *  # ruff: ignore[undefined-local-with-import-star]
-from .mixins import *  # ruff: ignore[undefined-local-with-import-star]
+from .forms import *  # ruff: ignore[star-import]
+from .mixins import *  # ruff: ignore[star-import]

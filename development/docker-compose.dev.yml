@@ -31,6 +31,7 @@ services:
       - ../nautobot/ui/.gitignore:/source/nautobot/ui/.gitignore
       - ../nautobot/ui/.node-version:/source/nautobot/ui/.node-version
       - ../nautobot/ui/.prettierignore:/source/nautobot/ui/.prettierignore
+      - ../nautobot/ui/check-dist-css.js:/source/nautobot/ui/check-dist-css.js
       - ../nautobot/ui/eslint.config.js:/source/nautobot/ui/eslint.config.js
       - ../nautobot/ui/package-lock.json:/source/nautobot/ui/package-lock.json
       - ../nautobot/ui/package.json:/source/nautobot/ui/package.json
