@@ -65,7 +65,7 @@ class ObjectFormPage(BasePage):
         `expect_validation_errors`). Subclasses that expect success should check the outcome
         themselves.
         """
-        self._click_and_wait_for_navigation(self._SUBMIT_BUTTON)
+        self.click_and_wait_for_navigation(self._SUBMIT_BUTTON)
 
     def submit_and_return_pk(self):
         """Click Create, wait for the redirect to the new object's detail view, and return its pk."""

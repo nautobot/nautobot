@@ -10,4 +10,4 @@ class ObjectDeletePage(BasePage):
 
     def confirm_delete(self):
         """Click Confirm and wait for the redirect to the model's list view."""
-        self._click_and_wait_for_navigation(self._CONFIRM)
+        self.click_and_wait_for_navigation(self._CONFIRM)

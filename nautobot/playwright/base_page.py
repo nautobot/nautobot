@@ -9,6 +9,8 @@ import re
 
 from playwright.sync_api import expect, Page, TimeoutError as PlaywrightTimeoutError
 
+from nautobot.playwright.helpers import method_deprecated_in_favor_of
+
 
 class BasePage:
     """Shared low-level behavior for all page objects."""
@@ -77,7 +79,8 @@ class BasePage:
 
         Uses "load" rather than "networkidle": Nautobot is server-rendered, so the DOM
         is complete at load, and pages with polling or open Select2 AJAX connections
-        never reach networkidle at all.
+        never reach networkidle at all. On a list view, the `.htmx-request` wait also
+        waits for the table rows, because htmx starts that request before the load event.
         """
         self.page.wait_for_load_state("load", timeout=timeout)
         # state="hidden" is satisfied by an indicator that finishes and detaches (or
@@ -124,8 +127,8 @@ class BasePage:
         self.page.go_back()
         self.wait_for_load()
 
-    def _click_and_wait_for_navigation(self, selector, timeout=15_000):
-        """Click *selector* (a form submit) and wait for the resulting navigation.
+    def click_and_wait_for_navigation(self, selector, timeout=15_000):
+        """Click the first element that matches *selector* and wait for the navigation that the click starts.
 
         The framenavigated listener is registered before the click, so the navigation
         cannot be missed however fast it commits; a plain wait_for_load_state after the
@@ -133,7 +136,12 @@ class BasePage:
         """
         with self.page.expect_event("framenavigated", timeout=timeout):
             self.page.locator(selector).first.click()
-        self.wait_for_load()
+        self.wait_for_load(timeout=timeout)
+
+    @method_deprecated_in_favor_of(click_and_wait_for_navigation)
+    def _click_and_wait_for_navigation(self, selector, timeout=15_000):
+        """Deprecated. Call `click_and_wait_for_navigation` instead."""
+        self.click_and_wait_for_navigation(selector, timeout=timeout)
 
     # -------------------------------------------------------------------------
     # Select2 fields
