@@ -184,7 +184,7 @@ class BasePage:
         self.select2_filter_pick(field_name, search=text, pick_text=text)
 
     def close_select2_dropdown(self):
-        """Close the open Select2 dropdown with Escape and wait until it is closed."""
+        """Close the open Select2 dropdown with Escape and wait until it is closed. In a modal, Escape also closes the modal."""
         expect(self.page.locator(self._OPEN_DROPDOWN)).to_have_count(1)
         self.page.keyboard.press("Escape")
         expect(self.page.locator(self._OPEN_DROPDOWN)).to_have_count(0)

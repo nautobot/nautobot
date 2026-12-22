@@ -6,7 +6,7 @@ from nautobot.playwright.base_page import BasePage
 
 
 class ImportObjectsPage(BasePage):
-    """The Import Objects modal on a list view, and the full-page form it links to."""
+    """The full-page Import Objects job form, and the link to it in a list view's import modal."""
 
     # The link is in the modal, below the content type field.
     # Its query string includes the content type from the modal's form.
@@ -64,7 +64,6 @@ class ImportObjectsPage(BasePage):
         """Assert (auto-retrying) that the field *name*'s row has no element with the class *class_name*.
 
         The row contains the field's choices modal, so this assertion also checks the modal.
-        A pass shows that text containing `class="<class_name>"` was inserted as text, not parsed as HTML.
         """
         row = self._field_row(name)
         # A count of 0 also passes for a row that is not there, so check that the row is there first.
