@@ -31,6 +31,13 @@ from invoke.exceptions import Exit, Failure
 import invoke.runners
 
 try:
+    from PIL import Image
+
+    HAS_PILLOW = True
+except ImportError:
+    HAS_PILLOW = False
+
+try:
     import yaml
 
     HAS_PYYAML = True
@@ -1040,13 +1047,65 @@ def serve_docs(context):
         start(context, service=["mkdocs"])
 
 
+class PNGNotOptimized(Exception):
+    """Exception raised by _optimize_png() and _convert_png_to_webp() if a non-optimized PNG file is not fixable."""
+
+
+def _optimize_png(directory, filename, fix):
+    """Check/optimize a PNG file (alpha channel stripped if not needed, converted to indexed color if possible)."""
+    filepath = os.path.join(directory, filename)
+    img = Image.open(filepath)
+    if img.format != "PNG":
+        raise PNGNotOptimized(f"{filepath} isn't actually a PNG file!")
+
+    if img.mode == "RGBA":  # 24-bit color with alpha channel
+        # Does it actually *use* the alpha channel for transparency?
+        extrema = img.getextrema()
+        # Is the minimum [0] alpha [3] value for any pixel in the image less than full opacity (255)?
+        if extrema[3][0] == 255:
+            # no actual transparency, we can strip the alpha channel and convert it to indexed mode
+            if not fix:
+                raise PNGNotOptimized(f"{filepath} has an unnecessary alpha channel.")
+            # Note that converting directly from RGBA to P mode will always use a "web-safe" palette,
+            # rather than an appropriately adaptive palette. Hence why we do it in two steps.
+            img = img.convert(mode="RGB")
+            img = img.convert(mode="P", palette=Image.Palette.ADAPTIVE)
+            img.save(filepath, optimize=True)
+            print(f"Optimized {filepath}")
+    elif img.mode == "RGB":
+        if not fix:
+            raise PNGNotOptimized(f"{filepath} is not indexed color mode.")
+        img = img.convert(mode="P", palette=Image.Palette.ADAPTIVE)
+        img.save(filepath, optimize=True)
+        print(f"Optimized {filepath}")
+
+
+def _convert_png_to_webp(directory, filename, fix):
+    """Convert a PNG file to optimized lossless WebP."""
+    filepath = os.path.join(directory, filename)
+    img = Image.open(filepath)
+    if img.format != "PNG":
+        raise PNGNotOptimized(f"{filepath} isn't actually a PNG file!")
+
+    if not fix:
+        raise PNGNotOptimized(f"{filepath} is a PNG but should be converted to WebP.")
+
+    webp_filepath = os.path.splitext(filepath)[0] + ".webp"
+    img.save(
+        webp_filepath,
+        lossless=True,
+        quality=100,  # 0-100, higher value is slower but "more effort"
+        method=6,  # 0-6, higher value is slower but "better"
+    )
+    os.unlink(filepath)
+    print(f"Converted {filepath} to {webp_filepath}")
+
+
 @task(iterable=["path"])
 def compress_images(context, path=None, fix=False):
     """Check whether included images are well-optimized, and optionally compress them if desirable."""
-    try:
-        from PIL import Image
-    except ImportError as err:
-        raise Exit("Pillow (PIL) must be installed, perhaps you need to use 'poetry run invoke'?") from err
+    if not HAS_PILLOW:
+        raise Exit("Pillow (PIL) must be installed, perhaps you need to use 'poetry run invoke'?")
 
     if not path:
         path = ["nautobot", "examples"]
@@ -1059,35 +1118,14 @@ def compress_images(context, path=None, fix=False):
             if "dist" in dirnames:
                 dirnames.remove("dist")
             for filename in [f for f in filenames if f.endswith(".png")]:
-                filepath = os.path.join(root, filename)
-                img = Image.open(filepath)
-                if img.format != "PNG":
-                    print(f"{filepath} isn't actually a PNG file??")
-                    unoptimized += 1
-                elif img.mode == "RGBA":  # 24-bit color with alpha channel
-                    # Does it actually *use* the alpha channel for transparency?
-                    extrema = img.getextrema()
-                    # Is the minimum [0] alpha [3] value for any pixel in the image less than full opacity (255)?
-                    if extrema[3][0] == 255:
-                        # no actual transparency, we can strip the alpha channel and convert it to indexed mode
-                        if fix:
-                            # Note that converting directly from RGBA to P mode will always use a "web-safe" palette,
-                            # rather than an appropriately adaptive palette. Hence why we do it in two steps.
-                            img = img.convert(mode="RGB")
-                            img = img.convert(mode="P", palette=Image.Palette.ADAPTIVE)
-                            img.save(filepath, optimize=True)
-                            print(f"Optimized {filepath}")
-                        else:
-                            print(f"{filepath} has an unnecessary alpha channel.")
-                            unoptimized += 1
-                elif img.mode == "RGB":
-                    if fix:
-                        img = img.convert(mode="P", palette=Image.Palette.ADAPTIVE)
-                        img.save(filepath, optimize=True)
-                        print(f"Optimized {filepath}")
+                try:
+                    if "nautobot/docs" in root:
+                        _convert_png_to_webp(root, filename, fix)
                     else:
-                        print(f"{filepath} is not indexed color mode.")
-                        unoptimized += 1
+                        _optimize_png(root, filename, fix)
+                except PNGNotOptimized as err:
+                    print(err.args[0])
+                    unoptimized += 1
 
     if unoptimized > 0:
         raise Exit(f"Found {unoptimized} image files that are not optimized", code=1)

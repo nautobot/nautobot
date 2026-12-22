@@ -19,8 +19,8 @@ The Nautobot UI Framework revolutionizes how you create object detail views in y
 <!-- pyml disable-num-lines 5 no-inline-html -->
 <div class="grid cards example-images" markdown>
 
-- ![UI Framework Example](../../media/development/core/ui-component-framework/ss_ui-framework-example_light.png#only-light){ .on-glb }
-![UI Framework Example](../../media/development/core/ui-component-framework/ss_ui-framework-example_dark.png#only-dark){ .on-glb }
+- ![UI Framework Example](../../media/development/core/ui-component-framework/ss_ui-framework-example_light.webp#only-light){ .on-glb }
+![UI Framework Example](../../media/development/core/ui-component-framework/ss_ui-framework-example_dark.webp#only-dark){ .on-glb }
 
 </div>
 
@@ -111,8 +111,8 @@ A `Tab` is one of the major building blocks of your UI. The user can toggle betw
 <!-- pyml disable-num-lines 5 no-inline-html -->
 <div class="grid cards example-images" markdown>
 
-- ![Basic Panel Layout](../../media/development/core/ui-component-framework/ss_basic-panel-layout_light.png#only-light){ .on-glb }
-![Basic Panel Layout](../../media/development/core/ui-component-framework/ss_basic-panel-layout_dark.png#only-dark){ .on-glb }
+- ![Basic Panel Layout](../../media/development/core/ui-component-framework/ss_basic-panel-layout_light.webp#only-light){ .on-glb }
+![Basic Panel Layout](../../media/development/core/ui-component-framework/ss_basic-panel-layout_dark.webp#only-dark){ .on-glb }
 
 </div>
 
@@ -142,8 +142,8 @@ object_detail_content = ObjectDetailContent(
 <!-- pyml disable-num-lines 5 no-inline-html -->
 <div class="grid cards example-images" markdown>
 
-- ![Buttons Example](../../media/development/core/ui-component-framework/ss_buttons-example_light.png#only-light){ .on-glb }
-![Buttons Example](../../media/development/core/ui-component-framework/ss_buttons-example_dark.png#only-dark){ .on-glb }
+- ![Buttons Example](../../media/development/core/ui-component-framework/ss_buttons-example_light.webp#only-light){ .on-glb }
+![Buttons Example](../../media/development/core/ui-component-framework/ss_buttons-example_dark.webp#only-dark){ .on-glb }
 
 </div>
 
@@ -360,10 +360,10 @@ panels = [
 <!-- pyml disable-num-lines 5 no-inline-html -->
 <div class="grid cards example-images" markdown>
 
-- ![ObjectFieldsPanel Example](../../media/development/core/ui-component-framework/ss_object-fields-panel-example_light.png#only-light){ .on-glb }
-![ObjectFieldsPanel Example](../../media/development/core/ui-component-framework/ss_object-fields-panel-example_dark.png#only-dark){ .on-glb }
-- ![ObjectFieldsPanel Example](../../media/development/core/ui-component-framework/ss_object-fields-panel-example_2_light.png#only-light){ .on-glb }
-![ObjectFieldsPanel Example](../../media/development/core/ui-component-framework/ss_object-fields-panel-example_2_dark.png#only-dark){ .on-glb }
+- ![ObjectFieldsPanel Example](../../media/development/core/ui-component-framework/ss_object-fields-panel-example_light.webp#only-light){ .on-glb }
+![ObjectFieldsPanel Example](../../media/development/core/ui-component-framework/ss_object-fields-panel-example_dark.webp#only-dark){ .on-glb }
+- ![ObjectFieldsPanel Example](../../media/development/core/ui-component-framework/ss_object-fields-panel-example_2_light.webp#only-light){ .on-glb }
+![ObjectFieldsPanel Example](../../media/development/core/ui-component-framework/ss_object-fields-panel-example_2_dark.webp#only-dark){ .on-glb }
 
 </div>
 
@@ -446,11 +446,11 @@ GroupedKeyValueTablePanel(
 <!-- pyml disable-num-lines 7 no-inline-html -->
 <div class="grid cards example-images" markdown>
 
-- ![GroupedKeyValueTablePanel Example 1](../../media/development/core/ui-component-framework/ss_grouped-key-value-table-panel-example-1_light.png#only-light){ .on-glb }
-![GroupedKeyValueTablePanel Example 1](../../media/development/core/ui-component-framework/ss_grouped-key-value-table-panel-example-1_dark.png#only-dark){ .on-glb }
+- ![GroupedKeyValueTablePanel Example 1](../../media/development/core/ui-component-framework/ss_grouped-key-value-table-panel-example-1_light.webp#only-light){ .on-glb }
+![GroupedKeyValueTablePanel Example 1](../../media/development/core/ui-component-framework/ss_grouped-key-value-table-panel-example-1_dark.webp#only-dark){ .on-glb }
 
-- ![GroupedKeyValueTablePanel Example 2](../../media/development/core/ui-component-framework/ss_grouped-key-value-table-panel-example-2_light.png#only-light){ .on-glb }
-![GroupedKeyValueTablePanel Example 2](../../media/development/core/ui-component-framework/ss_grouped-key-value-table-panel-example-2_dark.png#only-dark){ .on-glb }
+- ![GroupedKeyValueTablePanel Example 2](../../media/development/core/ui-component-framework/ss_grouped-key-value-table-panel-example-2_light.webp#only-light){ .on-glb }
+![GroupedKeyValueTablePanel Example 2](../../media/development/core/ui-component-framework/ss_grouped-key-value-table-panel-example-2_dark.webp#only-dark){ .on-glb }
 
 </div>
 
@@ -481,10 +481,10 @@ StatsPanel(
 <!-- pyml disable-num-lines 5 no-inline-html -->
 <div class="grid cards example-images" markdown>
 
-- ![StatsPanel Code Example](../../media/development/core/ui-component-framework/ss_stats-panel-example-code_light.png#only-light){ .on-glb }
-![StatsPanel Code Example](../../media/development/core/ui-component-framework/ss_stats-panel-example-code_dark.png#only-dark){ .on-glb }
-- ![StatsPanel Example](../../media/development/core/ui-component-framework/ss_stats-panel-example_light.png#only-light){ .on-glb }
-![StatsPanel Example](../../media/development/core/ui-component-framework/ss_stats-panel-example_dark.png#only-dark){ .on-glb }
+- ![StatsPanel Code Example](../../media/development/core/ui-component-framework/ss_stats-panel-example-code_light.webp#only-light){ .on-glb }
+![StatsPanel Code Example](../../media/development/core/ui-component-framework/ss_stats-panel-example-code_dark.webp#only-dark){ .on-glb }
+- ![StatsPanel Example](../../media/development/core/ui-component-framework/ss_stats-panel-example_light.webp#only-light){ .on-glb }
+![StatsPanel Example](../../media/development/core/ui-component-framework/ss_stats-panel-example_dark.webp#only-dark){ .on-glb }
 
 </div>
 
@@ -497,8 +497,8 @@ StatsPanel(
 <!-- pyml disable-num-lines 5 no-inline-html -->
 <div class="grid cards" style="width: 300px;" markdown>
 
-- ![Text Panels Family](../../media/development/core/ui-component-framework/ss_text-panels-family_light.png#only-light){ .on-glb }
-![Text Panels Family](../../media/development/core/ui-component-framework/ss_text-panels-family_dark.png#only-dark){ .on-glb }
+- ![Text Panels Family](../../media/development/core/ui-component-framework/ss_text-panels-family_light.webp#only-light){ .on-glb }
+![Text Panels Family](../../media/development/core/ui-component-framework/ss_text-panels-family_dark.webp#only-dark){ .on-glb }
 
 </div>
 
@@ -558,8 +558,8 @@ Note:
 <!-- pyml disable-num-lines 5 no-inline-html -->
 <div class="grid cards example-images" markdown>
 
-- ![Table Panels Family](../../media/development/core/ui-component-framework/ss_table-panels-family_light.png#only-light){ .on-glb }
-![Table Panels Family](../../media/development/core/ui-component-framework/ss_table-panels-family_dark.png#only-dark){ .on-glb }
+- ![Table Panels Family](../../media/development/core/ui-component-framework/ss_table-panels-family_light.webp#only-light){ .on-glb }
+![Table Panels Family](../../media/development/core/ui-component-framework/ss_table-panels-family_dark.webp#only-dark){ .on-glb }
 
 </div>
 
@@ -732,8 +732,8 @@ class SecretUIViewSet(...):
 <!-- pyml disable-num-lines 5 no-inline-html -->
 <div class="grid cards example-images" markdown>
 
-- ![Button Example](../../media/development/core/ui-component-framework/ss_button-example_light.png#only-light){ .on-glb }
-![Button Example](../../media/development/core/ui-component-framework/ss_button-example_dark.png#only-dark){ .on-glb }
+- ![Button Example](../../media/development/core/ui-component-framework/ss_button-example_light.webp#only-light){ .on-glb }
+![Button Example](../../media/development/core/ui-component-framework/ss_button-example_dark.webp#only-dark){ .on-glb }
 
 </div>
 
@@ -781,8 +781,8 @@ class DeviceView(generic.ObjectView):
 <!-- pyml disable-num-lines 5 no-inline-html -->
 <div class="grid cards example-images" markdown>
 
-- ![DropdownButton Example](../../media/development/core/ui-component-framework/ss_dropdown-button-example_light.png#only-light){ .on-glb }
-![DropdownButton Example](../../media/development/core/ui-component-framework/ss_dropdown-button-example_dark.png#only-dark){ .on-glb }
+- ![DropdownButton Example](../../media/development/core/ui-component-framework/ss_dropdown-button-example_light.webp#only-light){ .on-glb }
+![DropdownButton Example](../../media/development/core/ui-component-framework/ss_dropdown-button-example_dark.webp#only-dark){ .on-glb }
 
 </div>
 
@@ -793,7 +793,7 @@ High-level data flow diagram:
 <!-- pyml disable-num-lines 5 no-inline-html -->
 <div class="grid cards example-images" markdown>
 
-- ![Breadcrumbs and titles data flow](../../media/development/core/ui-component-framework/breadcrumbs-titles-data-flow.png){ .on-glb }
+- ![Breadcrumbs and titles data flow](../../media/development/core/ui-component-framework/breadcrumbs-titles-data-flow.webp){ .on-glb }
 
 </div>
 

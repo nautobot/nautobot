@@ -11,10 +11,10 @@ The models included are generally the most used models and attributes of those m
 - More details can be found in the UML style diagram, which is roughly in the same layout.
 - This is a model view and not a table view. So that means "through" tables are not shown as they would in a UML diagram.
 
-![Fundamental Model Simplified](../../../media/models/model_simple.png)
+![Fundamental Model Simplified](../../../media/models/model_simple.webp)
 
 ## Fundamental Model UML
 
 The models included in the UML are largely the same as the simplified diagram shown previously. This diagram has been generated with Postgres on [DBeaver](https://dbeaver.io/) and uses the [IDEF1X](https://en.wikipedia.org/wiki/IDEF1X) notation.
 
-![Fundamental Model UML](../../../media/models/model_uml.png)
+![Fundamental Model UML](../../../media/models/model_uml.webp)
