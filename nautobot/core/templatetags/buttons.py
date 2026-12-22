@@ -186,6 +186,7 @@ def render_tag_attrs(attrs_dict):
     return format_html_join(" ", '{}="{}"', list(attrs_dict.items()))
 
 
+LEGACY_BULK_ACTION_NAMES = {"core.bulk_delete_objects": "_delete"}
 JOB_INPUTS_NEVER_SHOWN = ("pk_list",)
 JOB_INPUTS_IGNORED_WHEN_SOME_SELECTED = ("delete_all", "edit_all", "saved_view_id")
 PAGE_SOURCED_JOB_INPUTS = {
@@ -196,13 +197,15 @@ PAGE_SOURCED_JOB_INPUTS = {
 
 
 def _disabled_trigger_attrs(button_id, title):
-    return {
-        "data-nb-job-modal-button-id": button_id,
+    attrs = {
         "disabled": "true",
         # Store permanent disabled state in a separate attribute, otherwise the `#select_all` handler could enable it.
         "data-nb-keep-disabled": "true",
         "title": title,
     }
+    if button_id in LEGACY_BULK_ACTION_NAMES:
+        attrs["name"] = LEGACY_BULK_ACTION_NAMES[button_id]
+    return attrs
 
 
 def bulk_action_trigger_attrs(context, model, button_id):
@@ -256,8 +259,7 @@ def bulk_action_trigger_attrs(context, model, button_id):
         f"? {json.dumps(omitted_when_all)} : {json.dumps(omitted_when_some)}"
     )
 
-    return {
-        "data-nb-job-modal-button-id": button_id,
+    attrs = {
         "data-bs-toggle": "modal",
         "data-bs-target": "#nautobot-generic-modal",
         "hx-post": trigger["url"],
@@ -265,6 +267,9 @@ def bulk_action_trigger_attrs(context, model, button_id):
         "hx-swap": "innerHTML",
         "hx-vals": "javascript:{" + ", ".join(hx_vals_entries) + "}",
     }
+    if button_id in LEGACY_BULK_ACTION_NAMES:
+        attrs["name"] = LEGACY_BULK_ACTION_NAMES[button_id]
+    return attrs
 
 
 @register.simple_tag(takes_context=True)

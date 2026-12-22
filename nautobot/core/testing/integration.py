@@ -74,9 +74,7 @@ class ObjectsListMixin:
         self.browser.find_by_xpath(
             '//*[@id="bulk-action-buttons"]//button[@type="submit"]/following-sibling::button[1]'
         ).click()
-        bulk_delete_button = self.browser.find_by_css(
-            '#bulk-action-buttons button[data-nb-job-modal-button-id="core.bulk_delete_objects"]'
-        )
+        bulk_delete_button = self.browser.find_by_css('#bulk-action-buttons button[name="_delete"]')
         bulk_delete_button.is_visible(wait_time=5)
         self.scroll_element_into_view(element=bulk_delete_button)
         bulk_delete_button.click()
@@ -85,7 +83,7 @@ class ObjectsListMixin:
         """
         Click bulk delete all on prompt when selecting all items from all pages.
         """
-        self.click_button('#select_all_box button[data-nb-job-modal-button-id="core.bulk_delete_objects"]')
+        self.click_button('#select_all_box button[name="_delete"]')
 
     def click_bulk_edit(self):
         """

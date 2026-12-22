@@ -1,4 +1,5 @@
 from contextlib import ExitStack
+import json
 from unittest.mock import patch
 
 from django.core.exceptions import FieldDoesNotExist
@@ -6,7 +7,7 @@ from django.db.models import CharField
 from django.template import Context, Template
 from django.test import RequestFactory
 
-from nautobot.core.templatetags.buttons import consolidate_bulk_action_buttons
+from nautobot.core.templatetags.buttons import bulk_action_trigger_attrs, consolidate_bulk_action_buttons
 from nautobot.core.testing import TestCase
 from nautobot.dcim.models import Device
 
@@ -211,3 +212,38 @@ class CopyButtonTest(TestCase):
     def test_no_target_or_text_renders_nothing(self):
         """Without `target` or `text`, no button is rendered."""
         self.assertNotIn("<button", self._render())
+
+
+class BulkActionTriggerAttrsTest(TestCase):
+    """Tests for the bulk_action_trigger_attrs templatetag helper."""
+
+    def setUp(self):
+        super().setUp()
+        self.factory = RequestFactory()
+        self.user.is_superuser = True
+        self.user.save()
+
+    def _attrs(self, query_string=""):
+        context = {"request": self.factory.get(f"/dcim/devices/{query_string}"), "user": self.user}
+        return bulk_action_trigger_attrs(context, Device, "core.bulk_delete_objects")
+
+    def _omitted_when_all_selected(self, query_string):
+        """The job inputs the trigger drops when the user asks to act on everything."""
+        omitted = self._attrs(query_string)["hx-vals"].split("omitted_fields: window.nb.checkbox.areAllSelected() ? ")[
+            1
+        ]
+        return json.loads(omitted.split(" : ")[0])
+
+    def test_filter_query_params_sent_when_the_query_holds_only_non_filter_params(self):
+        self.assertNotIn(
+            "filter_query_params",
+            self._omitted_when_all_selected(
+                "?saved_view=2ca0d4b4-6b4d-4f4a-9d6e-1c4d9f0b7e3a&all_filters_removed=true"
+            ),
+        )
+
+    def test_filter_query_params_dropped_when_the_query_is_empty(self):
+        self.assertIn("filter_query_params", self._omitted_when_all_selected(""))
+
+    def test_trigger_keeps_the_name_the_bulk_delete_button_carried_before_the_modal(self):
+        self.assertEqual(self._attrs()["name"], "_delete")
