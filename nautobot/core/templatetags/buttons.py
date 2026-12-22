@@ -240,8 +240,8 @@ def bulk_action_trigger_attrs(context, model, button_id):
 
     # There are two ways to exclude fields from job modal forms - either as hidden, with the field visually hidden from
     # the form but its value still included in `hx-vals` and submitted, or by completely omitting them, hence not only
-    # hiding them, but not including in the submit request at all. Two more branches are - "some" when only selected PKs
-    # apply, or "all" when all items matching filter query params and/or saved view apply.
+    # hiding them, but not including in the submit request at all. The other two branches are "some", when
+    # only selected PKs apply, and "all", when all items matching filter query params and/or saved view apply.
     never_shown = [field for field in button.fixed_fields if field in JOB_INPUTS_NEVER_SHOWN]
     hidden_when_some = list(never_shown)
     omitted_when_all = list(never_shown)
