@@ -246,6 +246,9 @@ def bulk_action_trigger_attrs(context, model, button_id):
     hidden_when_some = list(never_shown)
     omitted_when_all = list(never_shown)
     omitted_when_some = [field for field in button.fixed_fields if field in JOB_INPUTS_IGNORED_WHEN_SOME_SELECTED]
+    # When only some rows are selected, those rows are what gets deleted, so `saved_view_id` is always
+    # omitted. When all are selected, the saved view decides what "all" covers, so it is kept unless
+    # there is no saved view.
     if not saved_view_id and "saved_view_id" in button.fixed_fields:
         omitted_when_all.append("saved_view_id")
     if not request.GET and "filter_query_params" in button.fixed_fields:

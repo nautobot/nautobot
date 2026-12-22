@@ -3245,7 +3245,7 @@ class BulkDeleteObjectsModalButton(_JobModalButton):
                 pk_list=json.loads(request.POST.get("pk_list") or "[]"),
                 saved_view_id=request.POST.get("saved_view_id") or None,
                 action="delete",
-                delete_all=request.POST.get("delete_all") == "true",
+                is_all=request.POST.get("delete_all") == "true",
             )
             count = queryset.count()
             model_meta = content_type.model_class()._meta
