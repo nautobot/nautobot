@@ -1,7 +1,10 @@
 import uuid
 
 from constance.test import override_config
+from django.db import connection
+from django.db.models import Q
 from django.test import TestCase
+from django.test.utils import CaptureQueriesContext
 
 from nautobot.core.testing.forms import FormTestCases
 from nautobot.core.testing.mixins import NautobotTestCaseMixin
@@ -40,7 +43,7 @@ from nautobot.dcim.models import (
     SoftwareVersion,
 )
 from nautobot.extras.models import Role, SecretsGroup, Status
-from nautobot.ipam.models import VLAN
+from nautobot.ipam.models import IPAddress, Namespace, Prefix, VLAN
 from nautobot.tenancy.models import Tenant
 from nautobot.virtualization.models import Cluster, ClusterGroup, ClusterType
 
@@ -235,6 +238,65 @@ class DeviceTestCase(FormTestCases.BaseFormTestCase):
         form = DeviceFilterForm(data={"device_redundancy_group_priority": "1,2"})
         self.assertTrue(form.is_valid())
         self.assertListEqual(form.cleaned_data["device_redundancy_group_priority"], [1, 2])
+
+    def test_primary_ip_choices_queries_do_not_grow_with_ip_assignments(self):
+        """Rendering the primary IP choices must not run queries per interface IP assignment."""
+        query_counts = []
+        for count in (1, 6):
+            device = self._device_with_interface_ips(f"Device with {count} interfaces", count)
+            # Warm any unrelated form caches before measuring query growth.
+            DeviceForm(instance=device)
+            with CaptureQueriesContext(connection) as queries:
+                form = DeviceForm(instance=device)
+                form["primary_ip4"].as_widget()
+                form["primary_ip6"].as_widget()
+            query_counts.append(len(queries))
+        self.assertEqual(query_counts[0], query_counts[1])
+
+    def test_primary_ip_queryset(self):
+        device = self._device_with_interface_ips("Device with IPs", 2)
+        form = DeviceForm(instance=device)
+        ipv4_queryset = form.fields["primary_ip4"].queryset
+        self.assertQuerySetEqual(
+            ipv4_queryset,
+            IPAddress.objects.filter(ip_version=4).filter(
+                Q(interfaces__in=device.all_interfaces) | Q(nat_inside__interfaces__in=device.all_interfaces)
+            ),
+        )
+        ipv6_queryset = form.fields["primary_ip6"].queryset
+        self.assertQuerySetEqual(
+            ipv6_queryset,
+            IPAddress.objects.filter(ip_version=6).filter(
+                Q(interfaces__in=device.all_interfaces) | Q(nat_inside__interfaces__in=device.all_interfaces)
+            ),
+        )
+
+    def _device_with_interface_ips(self, name, count):
+        """Create a device with IPv4, IPv6, and NAT outside IPs on each interface."""
+        device = Device.objects.create(
+            name=name,
+            status=self.device_status,
+            device_type=self.device_type,
+            role=self.device_role,
+            location=self.location,
+        )
+        namespace = Namespace.objects.create(name=f"{name} namespace")
+        prefix_status = Status.objects.get_for_model(Prefix).first()
+        Prefix.objects.create(prefix="10.0.0.0/16", namespace=namespace, status=prefix_status)
+        Prefix.objects.create(prefix="2001:db8::/64", namespace=namespace, status=prefix_status)
+        ip_status = Status.objects.get_for_model(IPAddress).first()
+        interface_status = Status.objects.get_for_model(Interface).first()
+        for index in range(1, count + 1):
+            interface = Interface.objects.create(
+                device=device, name=f"eth{index}", type=InterfaceTypeChoices.TYPE_VIRTUAL, status=interface_status
+            )
+            inside = IPAddress.objects.create(address=f"10.0.0.{index}/16", namespace=namespace, status=ip_status)
+            IPAddress.objects.create(
+                address=f"10.0.1.{index}/16", namespace=namespace, status=ip_status, nat_inside=inside
+            )
+            ipv6 = IPAddress.objects.create(address=f"2001:db8::{index}/64", namespace=namespace, status=ip_status)
+            interface.add_ip_addresses([inside, ipv6])
+        return device
 
 
 class LabelTestCase(TestCase):

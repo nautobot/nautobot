@@ -7,7 +7,7 @@ from nautobot.dcim.choices import InterfaceModeChoices
 from nautobot.dcim.models import Device, Location, LocationType, Platform, SoftwareVersion
 from nautobot.extras.models import ConfigContextSchema, CustomField, Role, Status, Tag
 from nautobot.ipam.factory import VLANGroupFactory
-from nautobot.ipam.models import VLAN, VRF
+from nautobot.ipam.models import IPAddress, Namespace, Prefix, VLAN, VRF
 from nautobot.virtualization.factory import ClusterGroupFactory, ClusterTypeFactory
 from nautobot.virtualization.models import (
     Cluster,
@@ -250,6 +250,41 @@ class VirtualMachineTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         self.assertBodyContains(response, "Virtual Machine 1")
         self.assertBodyContains(response, "Virtual Machine 2")
         self.assertBodyContains(response, "Virtual Machine 3")
+
+    def test_virtual_machine_primary_ip_choices_exclude_ips_without_view_permission(self):
+        """The edit form only offers interface and NAT IPs the user may view."""
+        virtual_machine = VirtualMachine.objects.get(name="Virtual Machine 1")
+        interface = VMInterface.objects.create(
+            virtual_machine=virtual_machine, name="eth1", status=Status.objects.get_for_model(VMInterface).first()
+        )
+        namespace = Namespace.objects.create(name="Primary IP Permissions Namespace")
+        prefix_status = Status.objects.get_for_model(Prefix).first()
+        ip_status = Status.objects.get_for_model(IPAddress).first()
+        Prefix.objects.create(prefix="192.0.2.0/24", namespace=namespace, status=prefix_status)
+        Prefix.objects.create(prefix="2001:db8::/64", namespace=namespace, status=prefix_status)
+        visible_ip4, hidden_ip4, visible_ip6, hidden_ip6 = (
+            IPAddress.objects.create(address=address, namespace=namespace, status=ip_status)
+            for address in ("192.0.2.1/24", "192.0.2.2/24", "2001:db8::1/64", "2001:db8::2/64")
+        )
+        interface.add_ip_addresses([visible_ip4, hidden_ip4, visible_ip6, hidden_ip6])
+        visible_nat = IPAddress.objects.create(
+            address="192.0.2.3/24", namespace=namespace, status=ip_status, nat_inside=hidden_ip4
+        )
+        hidden_nat = IPAddress.objects.create(
+            address="192.0.2.4/24", namespace=namespace, status=ip_status, nat_inside=visible_ip4
+        )
+        self.add_permissions("virtualization.change_virtualmachine")
+        self.add_permissions(
+            "ipam.view_ipaddress",
+            constraints={"pk__in": [str(ip.pk) for ip in (visible_ip4, visible_ip6, visible_nat)]},
+        )
+
+        response = self.client.get(self._get_url("edit", virtual_machine))
+        for ip in (visible_ip4, visible_ip6, visible_nat):
+            self.assertContains(response, f'value="{ip.pk}"')
+        for ip in (hidden_ip4, hidden_ip6, hidden_nat):
+            self.assertNotContains(response, str(ip.pk))
+            self.assertNotContains(response, str(ip.address))
 
 
 class VMInterfaceTestCase(ViewTestCases.DeviceComponentViewTestCase):

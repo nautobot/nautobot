@@ -696,7 +696,7 @@ class CustomFieldColumn(django_tables2.Column):
         elif self.customfield.type == choices.CustomFieldTypeChoices.TYPE_SELECT:
             template = format_html('<span class="label label-default">{}</span>', value)
         elif self.customfield.type == choices.CustomFieldTypeChoices.TYPE_URL:
-            template = format_html('<a href="{}">{}</a>', value, value)
+            template = helpers.hyperlinked_field(value)
         else:
             template = escape(value)
 

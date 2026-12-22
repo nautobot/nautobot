@@ -28,7 +28,7 @@
                                 {% if field.type == 'boolean' %}
                                     {{ value | render_boolean }}
                                 {% elif field.type == 'url' and value %}
-                                    <a href="{{ value }}">{{ value|truncatechars:70 }}</a>
+                                    {{ value|truncatechars:70|hyperlinked_field:value }}
                                 {% elif field.type == 'multi-select' and value %}
                                     {{ value|join:", " }}
                                 {% elif field.type == 'markdown' and value %}
