@@ -12,7 +12,21 @@ Fixtures here decide which objects a DCIM test starts from.
 
 import pytest
 
+from nautobot.dcim.tests.integration.pages.devices_page import DevicesPage
+from nautobot.playwright.bulk_edit_page import BulkEditPage
 from nautobot.playwright.helpers import unique_name
+
+
+@pytest.fixture
+def device_bulk_edit_form(auth_page, base_url, created_device):
+    """The bulk edit form for `created_device`, opened from the device list filtered by its device type."""
+    devices = DevicesPage(auth_page, base_url)
+    devices.navigate(device_type=created_device["device_type"]["id"])
+    devices.select_row(created_device["device"]["name"])
+    devices.click_edit_selected()
+    form = BulkEditPage(auth_page, base_url)
+    form.expect_bulk_edit_count(1)
+    return form
 
 
 @pytest.fixture
@@ -26,37 +40,25 @@ def created_pdu(create_object, created_device):
 
 
 @pytest.fixture
-def created_cable_endpoints(create_object, status_for, created_location, created_device_type, created_role):
+def created_cable_endpoints(create_object, status_for, created_device):
     """Create two devices for the cable connect form, the first with three interfaces and the second with one.
 
     The B-side Device dropdown lists only devices that have interfaces, so the second device needs an
     interface to appear in it.
     """
-    device_status = status_for("dcim.device")["id"]
-    interface_status = status_for("dcim.interface")["id"]
-
-    def _device():
-        return create_object(
-            "dcim/devices/",
-            name=unique_name(),
-            location=created_location["id"],
-            device_type=created_device_type["id"],
-            role=created_role["id"],
-            status=device_status,
-        )
-
-    def _interface(device, name):
-        return create_object(
-            "dcim/interfaces/", device=device["id"], name=name, type="1000base-t", status=interface_status
-        )
-
-    device_1 = _device()
-    device_2 = _device()
-    device_1_interfaces = [_interface(device_1, f"Interface {index}") for index in (1, 2, 3)]
-    device_2_interface = _interface(device_2, "Interface A")
-    return {
-        "device_1": device_1,
-        "device_2": device_2,
-        "device_1_interfaces": device_1_interfaces,
-        "device_2_interface": device_2_interface,
-    }
+    device_1 = created_device["device"]
+    device_2 = create_object(
+        "dcim/devices/",
+        name=unique_name(),
+        location=created_device["location"]["id"],
+        device_type=created_device["device_type"]["id"],
+        role=created_device["role"]["id"],
+        status=created_device["status"]["id"],
+    )
+    status = status_for("dcim.interface")["id"]
+    device_1_interfaces = [
+        create_object("dcim/interfaces/", device=device_1["id"], name=name, type="1000base-t", status=status)
+        for name in ("Interface 1", "Interface 2", "Interface 3")
+    ]
+    create_object("dcim/interfaces/", device=device_2["id"], name="Interface A", type="1000base-t", status=status)
+    return {"device_1": device_1, "device_2": device_2, "device_1_interfaces": device_1_interfaces}

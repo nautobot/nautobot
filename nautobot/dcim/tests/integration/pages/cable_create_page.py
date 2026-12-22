@@ -15,12 +15,10 @@ class CableCreatePage(ObjectFormPage):
     ADD_PATH = "/dcim/cables/add/"
     INTERFACE_CONNECT_PATH = "/dcim/interfaces/{pk}/connect/interface/"
 
-    # Each side of a lane has a parent field (the Device) and a termination field (the Interface). Each field
-    # name includes the side and the connector number. A plain cable has one connector on each side.
+    # Each connector has a parent field (the Device) and a termination field (the Interface). Each field name
+    # includes the side and the connector number. A plain cable has one connector on each side.
     _B_PARENT_FIELD = "b_conn_1_parent"
     _B_TERMINATION_FIELD = "b_conn_1_termination"
-    # Select2 renders the placeholder only while nothing is selected.
-    _PLACEHOLDER = "select[name='{field_name}'] + span.select2-container .select2-selection__placeholder"
 
     def navigate_from_interface(self, interface_id):
         """Open the Connect URL of the interface *interface_id* and wait for the cable form that it redirects to."""
@@ -52,4 +50,4 @@ class CableCreatePage(ObjectFormPage):
     def expect_no_b_termination(self):
         """Assert (auto-retrying) that no B-side termination is selected."""
         expect(self.page.locator(self._RELATED_FIELD.format(field_name=self._B_TERMINATION_FIELD))).to_have_value("")
-        expect(self.page.locator(self._PLACEHOLDER.format(field_name=self._B_TERMINATION_FIELD))).to_be_visible()
+        self.expect_select2_field_unset(self._B_TERMINATION_FIELD)

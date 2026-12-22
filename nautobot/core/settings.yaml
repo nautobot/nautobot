@@ -2618,6 +2618,35 @@ properties:
     is_constance_config: true
     type: "string"
     version_added: "2.0.2"
+  TEMPLATE_ALLOWED_APP_LABELS:
+    default: []
+    description: >-
+      Labels of Django apps whose models user-authored Jinja2 templates (Export Templates, Computed Fields,
+      Custom Links, and so on) may reach, in addition to the built-in allowlist.
+    details: |-
+      A user-authored template may always reach the models of Nautobot's own apps, of the Apps listed in
+      [`PLUGINS`](#plugins), and of Django's `auth` and `contenttypes` apps. The labels listed here are added to
+      that built-in allowlist; they do not replace it. The models of every other installed Django app, such as
+      the third-party apps that Nautobot or an App depends on, are refused: a template cannot use an instance,
+      a manager or queryset of one, or a queryset lookup that traverses a relation into one.
+
+      Third-party apps do not declare [`sensitive_fields`](../../../development/core/sensitive-fields.md), so
+      Nautobot cannot protect any credentials or other sensitive values their models store. For example, to let
+      templates reach the scheduling records of Celery Beat:
+
+      ```python
+      TEMPLATE_ALLOWED_APP_LABELS = ["django_celery_beat"]
+      ```
+
+      !!! warning
+          Allowing an app exposes all of its models, and every value they store, to anyone who can create or
+          edit a user-authored template. Do not allow any app whose models hold credentials or other sensitive
+          values.
+    environment_variable: "NAUTOBOT_TEMPLATE_ALLOWED_APP_LABELS"
+    items:
+      type: "string"
+    type: "array"
+    version_added: "3.3.1"
   TEST_FACTORY_SEED:
     default: null
     description: >-

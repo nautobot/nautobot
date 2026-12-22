@@ -1,4 +1,4 @@
-from nautobot.core.tests.nautobot_config import *  # ruff: ignore[undefined-local-with-import-star]
+from nautobot.core.tests.nautobot_config import *  # ruff: ignore[star-import]
 
 # Do not enable example apps
 PLUGINS = []

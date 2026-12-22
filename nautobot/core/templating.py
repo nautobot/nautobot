@@ -13,19 +13,32 @@ attribute, as a value read by name through a model or field method, as a named q
 as a queryset lookup, and as a projection that names no fields at all, which is narrowed to the model's
 non-sensitive fields.
 
+Third-party apps do not declare `sensitive_fields`, and some of them store credentials, so a template may reach only
+the models of Nautobot's own apps, of installed Apps, of Django's `auth` and `contenttypes`, and of any app an
+administrator lists in `settings.TEMPLATE_ALLOWED_APP_LABELS`. The models of every other app are refused
+outright: as an instance, as a manager or queryset, and as a step in a queryset lookup path.
+
+The methods of a user object that operate on its stored password hash, listed in `USER_PASSWORD_METHOD_ATTRS`, are
+refused both as attributes and as calls, however the bound method reaches the template.
+
 To prevent templates from executing arbitrary SQL with database-level privileges, we block access
 to Python modules and app configs, limit the Jinja `meta` filter to the attributes that name a model,
 and refuse any query expression containing author-supplied SQL.
 """
 
+from functools import partial
 from types import ModuleType
 
 from django.apps.config import AppConfig
 from django.apps.registry import Apps
+from django.conf import settings
+from django.contrib.auth.base_user import AbstractBaseUser
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import FieldDoesNotExist
 from django.db.backends.base.base import BaseDatabaseWrapper
 from django.db.backends.utils import CursorDebugWrapper, CursorWrapper
 from django.db.models import Field, Model, Q
+from django.db.models.constants import LOOKUP_SEP
 from django.db.models.expressions import BaseExpression, RawSQL
 from django.db.models.manager import BaseManager, Manager
 from django.db.models.options import Options
@@ -158,6 +171,32 @@ SENSITIVE_FIELD_OPT_IN_ATTRS = frozenset(
     }
 )
 
+# Django apps whose models a template may reach.
+# - `auth`: `Group` and `Permission` hold no credentials (the user model is in `users`). Reached via `User.groups`,
+#   `User.user_permissions` and `ObjectPermission.groups`.
+# - `contenttypes`: Nautobot models reference `ContentType` throughout (Notes, Statuses, Tags, Relationships, etc.).
+#   Its pivots to other models are refused by `CONTENT_TYPE_PIVOT_ATTRS`.
+TEMPLATE_ALLOWED_DJANGO_APP_LABELS = frozenset(
+    {
+        "auth",
+        "contenttypes",
+    }
+)
+
+# Methods of a user object that test a value against the stored password hash, report on it, derive a value from
+# it or change it.
+USER_PASSWORD_METHOD_ATTRS = frozenset(
+    {
+        "acheck_password",
+        "check_password",
+        "get_session_auth_fallback_hash",
+        "get_session_auth_hash",
+        "has_usable_password",
+        "set_password",
+        "set_unusable_password",
+    }
+)
+
 # Expression classes whose constructor takes a SQL string outright.
 RAW_SQL_EXPRESSION_TYPES = (RawSQL,)
 
@@ -182,6 +221,34 @@ BARE_PROJECTION_ATTRS = frozenset(
         "distinct_values_list",
     }
 )
+
+
+def is_template_allowed_model(model):
+    """Return whether a template may reach `model`.
+
+    Allowed are the models of Nautobot's own apps, of the Apps in `settings.PLUGINS`, of the Django apps in
+    `TEMPLATE_ALLOWED_DJANGO_APP_LABELS`, and of the apps in `settings.TEMPLATE_ALLOWED_APP_LABELS`.
+    """
+    app_config = model._meta.app_config
+    if app_config is None:
+        # A model outside the global app registry, such as a historical model, belongs to no allowed app.
+        return False
+    return (
+        app_config.name.startswith("nautobot.")
+        or app_config.name in settings.PLUGINS
+        or app_config.label in TEMPLATE_ALLOWED_DJANGO_APP_LABELS
+        or app_config.label in settings.TEMPLATE_ALLOWED_APP_LABELS
+    )
+
+
+def is_template_denied_object(value):
+    """Return whether `value` is an instance, manager or queryset of a model a template may not reach."""
+    if isinstance(value, Model):
+        return not is_template_allowed_model(type(value))
+    if isinstance(value, (BaseManager, QuerySet)):
+        model = projection_model(value)
+        return model is not None and not is_template_allowed_model(model)
+    return False
 
 
 def deny_sensitive_field_attribute(obj, attribute):
@@ -246,15 +313,20 @@ def projection_model(owner):
 def deny_sensitive_field_arguments(obj, args, kwargs):
     """Raise `SecurityError` if a Manager/QuerySet method is called with a sensitive field's lookup path.
 
-    Covers two routes into a sensitive value that the attribute check cannot see, because the value is
+    Covers the routes into a sensitive value that the attribute check cannot see, because the value is
     produced or tested by the query rather than read off an instance:
 
     - Projection, `{{ obj.tokens.values_list('key') }}`, through positional field names.
     - Filtering, `{{ obj.tokens.filter(key__startswith='a').exists() }}`, through keyword lookups and the
       lookups inside a positional `Q`. A prefix or pattern lookup answers whether any row matches, so
       repeated lookups rebuild the value one character at a time without it ever being returned.
+    - Lookups passed as a dictionary, such as django-taggit's `most_common(extra_filters=...)`.
+    - A field path passed by keyword, as `dates()` and `datetimes()` allow.
 
-    Keyword *values* are not examined: they are literals supplied by the template author, not lookup paths.
+    Dictionary keys are checked for every method, including the data keys of a JSON containment filter. The two
+    cannot be told apart, and refusing a data key that names a sensitive field fails closed.
+
+    Other keyword *values* are not examined: they are literals supplied by the template author, not lookup paths.
 
     A projection that names no fields has nothing here to inspect; `narrow_bare_projection_arguments()`
     covers that case.
@@ -269,6 +341,41 @@ def deny_sensitive_field_arguments(obj, args, kwargs):
             _deny_sensitive_lookup_path(model, arg)
     for lookup_path in kwargs:
         _deny_sensitive_lookup_path(model, lookup_path)
+    field_name = kwargs.get("field_name")
+    if isinstance(field_name, str):
+        _deny_sensitive_lookup_path(model, field_name)
+    for value in (*args, *kwargs.values()):
+        if isinstance(value, dict):
+            for lookup_path in value:
+                if isinstance(lookup_path, str):
+                    _deny_sensitive_lookup_path(model, lookup_path)
+
+
+def deny_per_field_model_method_arguments(obj, kwargs):
+    """Raise `SecurityError` if a per-field model method is called with arguments that misuse it.
+
+    Django and Nautobot build some methods once per field with `partialmethod`, binding the field as a keyword:
+    `get_<field>_display()`, `get_next_by_<field>()`, `get_previous_by_<field>()`, and Nautobot's status
+    `get_<field>_color()`. Passing a different `field` points the method at that field, and Django's
+    `get_<field>_display()` returns the raw value of a field without choices. All bound keywords are refused,
+    `is_next` included.
+
+    `get_next_by_<field>()` and `get_previous_by_<field>()` pass their other keywords to `filter()`, so each is checked
+    as a lookup path. `deny_sensitive_field_arguments()` misses them because they belong to an instance, not a manager
+    or queryset.
+
+    App-defined `partialmethod`s get the same checks; keywords that name no field pass.
+    """
+    owner = getattr(obj, "__self__", None)
+    if not (isinstance(obj, partial) and isinstance(owner, Model)):
+        return
+    rebound = set(obj.keywords).intersection(kwargs)
+    if rebound:
+        raise SecurityError(
+            f"{', '.join(sorted(rebound))} cannot be passed to a per-field model method from a template."
+        )
+    for lookup_path in kwargs:
+        _deny_sensitive_lookup_path(type(owner), lookup_path)
 
 
 def _deny_sensitive_q_lookups(model, q):
@@ -286,12 +393,37 @@ def _deny_sensitive_lookup_path(model, lookup_path):
     # is not a model field, so the lookup-path walk below would not recognize it.
     if lookup_path.startswith(SENSITIVE_FIELD_ALIAS_PREFIX):
         raise SecurityError(f"{lookup_path} refers to a sensitive field value and cannot be used in a template.")
+    _deny_disallowed_model_lookup_path(model, lookup_path)
     try:
         check_lookup_path(model, lookup_path)
     except SensitiveFieldError as exc:
         # Re-raised as SecurityError so a template author sees the sandbox's normal refusal, and so
         # that callers already handling template security failures keep working.
         raise SecurityError(str(exc)) from exc
+
+
+def _deny_disallowed_model_lookup_path(model, lookup_path):
+    """Raise `SecurityError` if `lookup_path` traverses a relation into a model a template may not reach.
+
+    A filter on such a model's fields answers whether any row matches, so repeated lookups would rebuild a stored
+    value one character at a time without the model ever being handed to the template.
+    """
+    opts = model._meta
+    for part in lookup_path.lstrip("-").split(LOOKUP_SEP):
+        name = opts.pk.name if part == "pk" else part
+        try:
+            field = opts.get_field(name)
+        except FieldDoesNotExist:
+            # A transform, lookup, or annotation alias rather than a field. Nothing further to resolve.
+            return
+        related_model = getattr(field, "related_model", None)
+        if related_model is None:
+            return
+        if not is_template_allowed_model(related_model):
+            raise SecurityError(
+                f'"{lookup_path}" traverses {related_model._meta.label}, which cannot be accessed from a template.'
+            )
+        opts = related_model._meta
 
 
 def narrow_bare_projection_arguments(obj, args):
@@ -391,8 +523,14 @@ class NautobotSandboxedContext(Context):
         deny_caller_supplied_sql(__obj, args, kwargs)
         deny_sensitive_field_read_by_name(__obj, args, kwargs)
         deny_sensitive_field_arguments(__obj, args, kwargs)
+        deny_per_field_model_method_arguments(__obj, kwargs)
         args = narrow_bare_projection_arguments(__obj, args)
-        return super().call(__obj, *args, **kwargs)
+        result = super().call(__obj, *args, **kwargs)
+        # The attribute check sees only what attribute access hands back. A call can return a disallowed model's
+        # object too, for example `serializable_value()` reading a generic foreign key by name.
+        if is_template_denied_object(result):
+            raise SecurityError(f"{__obj!r} returned an object that cannot be accessed from a template.")
+        return result
 
 
 class NautobotSandboxedEnvironment(SandboxedEnvironment):
@@ -416,6 +554,16 @@ class NautobotSandboxedEnvironment(SandboxedEnvironment):
         if isinstance(obj, type) and issubclass(obj, Model):
             return False
         if isinstance(value, type) and issubclass(value, Model):
+            return False
+        # Deny reaching a model of an app outside the allowlist, whether it is the object being traversed (an
+        # instance handed to the template some other way) or the value handed back (e.g. a related manager).
+        if is_template_denied_object(obj) or is_template_denied_object(value):
+            return False
+        if isinstance(obj, AbstractBaseUser) and attr in USER_PASSWORD_METHOD_ATTRS:
+            return False
+        # Templates only need to call a `partial`. Its wrapped function and bound arguments would let a template call
+        # the function with its own arguments, bypassing `deny_per_field_model_method_arguments()`.
+        if isinstance(obj, partial):
             return False
         # Deny the ContentType instance pivot methods, which return an unrestricted arbitrary-model queryset
         # without ever exposing the model class to the sandbox (so the guard above cannot catch them).
@@ -452,5 +600,16 @@ class NautobotSandboxedEnvironment(SandboxedEnvironment):
         if not super().is_safe_callable(obj):
             return False
         if hasattr(obj, "__self__") and isinstance(obj.__self__, DANGEROUS_TYPES):
+            return False
+        # A bound method handed to the template directly, such as by an App's context, never passes through the
+        # attribute check that refuses a disallowed model's objects.
+        if is_template_denied_object(getattr(obj, "__self__", None)):
+            return False
+        # Checked here as well as in `is_safe_attribute()`, because a bound method can reach the template without
+        # passing through the attribute check, e.g. `serializable_value()` returns one for a name that is not a field.
+        if (
+            isinstance(getattr(obj, "__self__", None), AbstractBaseUser)
+            and getattr(obj, "__name__", None) in USER_PASSWORD_METHOD_ATTRS
+        ):
             return False
         return True

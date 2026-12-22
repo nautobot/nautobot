@@ -4938,7 +4938,7 @@ class MetadataTypeUIViewSet(NautobotUIViewSet):
         bound_field = None
         if field is not None:
             field.label = "Value"
-            field.help_text = f"Value for metadata type '{mt}' ({mt.get_data_type_display()})."
+            field.help_text = format_html("Value for metadata type '{}' ({}).", mt, mt.get_data_type_display())
 
             class _ValueOnlyForm(django_forms.Form):
                 pass
@@ -5109,7 +5109,7 @@ class NoteUIViewSet(
             - Saves the instance if `commit=True`.
         """
         # Get instance without committing to DB
-        obj = super().form_save(form, commit=False, *args, **kwargs)  # ruff: ignore[star-arg-unpacking-after-keyword-arg]
+        obj = super().form_save(form, commit=False, *args, **kwargs)  # ruff: ignore[star-arg-after-keyword]
 
         # Assign user info (only authenticated users can create notes)
         obj.user = self.request.user

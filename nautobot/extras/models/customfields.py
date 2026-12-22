@@ -35,7 +35,7 @@ from nautobot.core.forms import (
 from nautobot.core.models import BaseManager, BaseModel
 from nautobot.core.models.fields import AutoSlugField, slugify_dashes_to_underscores
 from nautobot.core.models.querysets import RestrictedQuerySet
-from nautobot.core.models.validators import TimeLimitedRegexValidator, validate_regex
+from nautobot.core.models.validators import TimeLimitedRegexValidator, validate_regex, validate_url_scheme
 from nautobot.core.settings_funcs import is_truthy
 from nautobot.core.templatetags.helpers import render_markdown
 from nautobot.core.utils.cache import cache_get_or_set, construct_cache_key
@@ -997,6 +997,8 @@ class CustomField(
                     raise ValidationError(f"Value must not exceed {self.validation_maximum} characters in length")
                 if self.validation_regex and not regex_search(self.validation_regex, value):
                     raise ValidationError(f"Value must match regex '{self.validation_regex}'")
+                if self.type == CustomFieldTypeChoices.TYPE_URL:
+                    validate_url_scheme(value)
 
             # Validate JSON
             elif self.type == CustomFieldTypeChoices.TYPE_JSON:
