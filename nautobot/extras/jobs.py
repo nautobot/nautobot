@@ -40,7 +40,6 @@ from nautobot.core.forms import (
     JSONField,
     restrict_form_fields,
 )
-from nautobot.core.forms.fields import DynamicModelChoiceMixin
 from nautobot.core.forms.widgets import ClearableFileInput
 from nautobot.core.models.querysets import (
     get_related_paths,
@@ -494,21 +493,17 @@ class BaseJob:
         return file_vars
 
     @classmethod
-    def as_form_class(cls, as_job_modal=False):
+    def as_form_class(cls):
         """
         Dynamically generate a Django form class corresponding to the variables in this Job.
 
         In most cases you should use `.as_form()` instead of calling this method directly.
         """
         fields = {name: var.as_field() for name, var in cls._get_vars().items()}
-        for field in fields.values():
-            if isinstance(field, DynamicModelChoiceMixin):
-                field.embedded_search = not as_job_modal
-                field.embedded_create = False
         return type("JobForm", (JobForm,), fields)
 
     @classmethod
-    def as_form(cls, data=None, files=None, initial=None, approval_view=False, as_job_modal=False):
+    def as_form(cls, data=None, files=None, initial=None, approval_view=False):
         """
         Return a Django form with job-specific fields only (Job Data section).
 
@@ -517,7 +512,7 @@ class BaseJob:
 
         To limit object variables to objects that a user may view, pass the form to `restrict_form_fields()`.
         """
-        form = cls.as_form_class(as_job_modal=as_job_modal)(data, files, initial=initial)
+        form = cls.as_form_class()(data, files, initial=initial)
 
         try:
             job_model = JobModel.objects.get(module_name=cls.__module__, job_class_name=cls.__name__)
