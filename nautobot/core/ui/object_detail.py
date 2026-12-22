@@ -3268,7 +3268,9 @@ class BulkDeleteObjectsModalButton(_JobModalButton):
             return ""
         for node in template.template.nodelist.get_nodes_by_type(BlockNode):
             if node.name == "message_extra":
-                return node.render(Context())
+                context = Context({"obj_type_plural": model_meta.verbose_name_plural})
+                with context.bind_template(template.template):
+                    return node.render(context)
         return ""
 
     def __init__(self, **kwargs):
