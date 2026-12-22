@@ -1,4 +1,3 @@
-from contextlib import ExitStack
 import json
 from unittest.mock import patch
 
@@ -56,9 +55,8 @@ class ConsolidateBulkActionButtonsTest(TestCase):
     def _get_buttons_list(self, has_rename=True, is_dg_associable=True, **kwargs):
         """Call the templatetag and return the raw button list."""
         context = self._make_context(has_rename=has_rename, is_dg_associable=is_dg_associable, **kwargs)
-        with ExitStack() as stack:
-            for model_patch in self._model_patches(has_rename, is_dg_associable):
-                stack.enter_context(model_patch)
+        get_field, associable = self._model_patches(has_rename, is_dg_associable)
+        with get_field, associable:
             return consolidate_bulk_action_buttons(context)["bulk_action_buttons"]
 
     def test_all_four_buttons(self):
