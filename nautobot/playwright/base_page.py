@@ -192,7 +192,8 @@ class BasePage:
     def clear_select2_field(self, field_name):
         """Click the clear "x" of the Select2 field *field_name*, then close the dropdown that Select2 opens on clear."""
         self.page.locator(self._SELECT2_CLEAR.format(field_name=field_name)).click()
-        # `select2_filter_search` clicks the widget, and a click on a widget whose dropdown is open closes it.
+        # Close the dropdown so that the caller can use `select2_filter_search` next. That method clicks the widget to
+        # open the dropdown, but if the dropdown is already open, the click closes it.
         self.close_select2_dropdown()
 
     # -------------------------------------------------------------------------

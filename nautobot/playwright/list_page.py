@@ -24,8 +24,9 @@ class ListPage(BasePage):
 
     # Rendered by the add_button tag on every list view that has an add URL.
     _ADD_BUTTON = "#add-button"
-    # The list view renders the Actions dropdown when it has an Export button, or an "Import from file" button for a
-    # user who may add or change its objects. The import button loads the import job form into the generic modal.
+    # The list view renders the Actions dropdown in two cases: when the view has an "Export to file" button, and
+    # when the view has an "Import from file" button and the user may add or change the view's objects.
+    # The "Import from file" button loads the import job form into the generic modal.
     _ACTIONS_DROPDOWN = "#actions-dropdown"
     _IMPORT_BUTTON = "#import-button"
     # The row selection checkbox; its value is the object's id.
