@@ -227,7 +227,8 @@ class BulkOperationsMixin:
         """
         self.click_button("#nautobot-generic-modal .btn-close")
         WebDriverWait(self.browser.driver, 30).until(invisibility_of_element_located((By.ID, "nautobot-generic-modal")))
-        # Bootstrap keeps `modal-open` on the body until its fade finishes, and that pins the page scroll.
+        # Bootstrap keeps the `modal-open` class on the body until the modal's fade-out animation finishes.
+        # The page cannot scroll while the body has that class.
         WebDriverWait(self.browser.driver, 30).until(
             lambda driver: (
                 not driver.find_elements(By.CSS_SELECTOR, ".modal-backdrop")
