@@ -13,6 +13,7 @@ from nautobot.core.testing.mixins import NautobotTestCaseMixin
 from nautobot.dcim.choices import (
     ConsolePortTypeChoices,
     DeviceFaceChoices,
+    DeviceUniquenessChoices,
     InterfaceDuplexChoices,
     InterfaceModeChoices,
     InterfaceSpeedChoices,
@@ -664,6 +665,69 @@ class RackTestCase(TestCase):
         }
         form = RackForm(data=data, instance=racks[0])
         self.assertTrue(form.is_valid())
+
+    def test_update_rack_location_with_unnamed_devices(self):
+        """Unnamed devices in a rack don't conflict with unnamed devices in the rack's new location."""
+        # https://github.com/nautobot/nautobot/issues/9372
+        locations = Location.objects.filter(location_type=LocationType.objects.get(name="Campus"))[:2]
+        manufacturer = Manufacturer.objects.create(name="Manufacturer 1")
+        devicetype = DeviceType.objects.create(model="Device Type 1", manufacturer=manufacturer)
+        devicerole = Role.objects.get_for_model(Device).first()
+        status = Status.objects.get(name="Active")
+        racks = (
+            Rack.objects.create(name="Rack 1", location=locations[0], status=status),
+            Rack.objects.create(name="Rack 2", location=locations[1], status=status),
+        )
+        for rack in racks:
+            for name in (None, ""):
+                Device.objects.create(
+                    name=name,
+                    role=devicerole,
+                    device_type=devicetype,
+                    location=rack.location,
+                    rack=rack,
+                    status=status,
+                )
+        data = {
+            "name": racks[0].name,
+            "location": racks[1].location.pk,
+            "status": racks[0].status.pk,
+            "u_height": 48,
+            "width": RackWidthChoices.WIDTH_19IN,
+        }
+        form = RackForm(data=data, instance=racks[0])
+        self.assertTrue(form.is_valid(), form.errors)
+
+    def test_update_rack_location_without_location_device_uniqueness(self):
+        """Same-named devices only conflict on a rack location change if DEVICE_UNIQUENESS is location_tenant_name."""
+        locations = Location.objects.filter(location_type=LocationType.objects.get(name="Campus"))[:2]
+        manufacturer = Manufacturer.objects.create(name="Manufacturer 1")
+        devicetype = DeviceType.objects.create(model="Device Type 1", manufacturer=manufacturer)
+        devicerole = Role.objects.get_for_model(Device).first()
+        status = Status.objects.get(name="Active")
+        racks = (
+            Rack.objects.create(name="Rack 1", location=locations[0], status=status),
+            Rack.objects.create(name="Rack 2", location=locations[1], status=status),
+        )
+        with override_config(DEVICE_UNIQUENESS=DeviceUniquenessChoices.NONE):
+            for rack in racks:
+                Device.objects.create(
+                    name="device1",
+                    role=devicerole,
+                    device_type=devicetype,
+                    location=rack.location,
+                    rack=rack,
+                    status=status,
+                )
+            data = {
+                "name": racks[0].name,
+                "location": racks[1].location.pk,
+                "status": racks[0].status.pk,
+                "u_height": 48,
+                "width": RackWidthChoices.WIDTH_19IN,
+            }
+            form = RackForm(data=data, instance=racks[0])
+            self.assertTrue(form.is_valid(), form.errors)
 
     def test_rack_form_initial_u_height_default(self):
         """Test that RackForm sets initial u_height from default Constance config (42)."""
