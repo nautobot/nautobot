@@ -12,6 +12,8 @@ Fixtures here decide which objects a DCIM test starts from.
 
 import pytest
 
+from nautobot.dcim.tests.integration.pages.devices_page import DevicesPage
+from nautobot.playwright.bulk_edit_page import BulkEditPage
 from nautobot.playwright.helpers import unique_name
 
 # `SoftwareImageSummaryMixin` fails if the summary contains an element with this class.
@@ -82,6 +84,18 @@ def created_inventory_item_with_html_software_version(
         name=unique_name(),
         software_version=created_software_version_with_html_alias["id"],
     )
+
+
+@pytest.fixture
+def device_bulk_edit_form(auth_page, base_url, created_device):
+    """The bulk edit form for `created_device`, opened from the device list filtered by its device type."""
+    devices = DevicesPage(auth_page, base_url)
+    devices.navigate(device_type=created_device["device_type"]["id"])
+    devices.select_row(created_device["device"]["name"])
+    devices.click_edit_selected()
+    form = BulkEditPage(auth_page, base_url)
+    form.expect_bulk_edit_count(1)
+    return form
 
 
 @pytest.fixture

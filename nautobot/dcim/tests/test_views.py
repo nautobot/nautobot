@@ -3,6 +3,7 @@ from decimal import Decimal
 import json
 import signal
 import unittest
+import urllib.parse
 import zoneinfo
 
 from constance.test import override_config
@@ -253,6 +254,21 @@ class LocationTypeTestCase(ViewTestCases.OrganizationalObjectViewTestCase, ViewT
 
     def _get_queryset(self):
         return super()._get_queryset().order_by("-last_updated")
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_create_object_add_another(self):
+        """With `_addanother`, creating an object redirects back to the create form, keeping its query string and
+        pre-populating the new object's `clone_fields`."""
+        self.add_permissions("dcim.add_locationtype")
+        url = reverse("dcim:locationtype_add")
+        response = self.client.post(
+            f"{url}?return_url=/foo/",
+            data=post_data({"name": "Add Another Location Type", "nestable": True, "_addanother": ""}),
+        )
+        self.assertHttpStatus(response, 302)
+        path, query = response.url.split("?")
+        self.assertEqual(path, url)
+        self.assertEqual(urllib.parse.parse_qs(query), {"return_url": ["/foo/"], "nestable": ["True"]})
 
 
 class LocationTestCase(ViewTestCases.PrimaryObjectViewTestCase):
@@ -554,6 +570,98 @@ class LocationTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         self.assertEqual(location.contact_phone, "")
         self.assertEqual(location.contact_email, "")
 
+    def test_migrate_location_data_to_contact_rejects_status_and_role_without_view_permission(self):
+        location = Location.objects.first()
+        contact = Contact.objects.create(name="Migrate Location Data Contact")
+        contact_association_ct = ContentType.objects.get_for_model(ContactAssociation)
+        permitted_status = self.contact_statuses.first()
+        permitted_role = self.contact_roles.first()
+        forbidden_status = Status.objects.create(name="Forbidden Contact Status")
+        forbidden_status.content_types.add(contact_association_ct)
+        forbidden_role = Role.objects.create(name="Forbidden Contact Role")
+        forbidden_role.content_types.add(contact_association_ct)
+        self.add_permissions("dcim.change_location", "extras.view_contact", "extras.add_contactassociation")
+        self.add_permissions("extras.view_status", constraints={"pk": str(permitted_status.pk)})
+        self.add_permissions("extras.view_role", constraints={"pk": str(permitted_role.pk)})
+        url = reverse("dcim:location_migrate_data_to_contact", kwargs={"pk": location.pk})
+        associations = ContactAssociation.objects.filter(associated_object_id=location.pk, contact=contact)
+        form_data = {"action": LocationDataToContactActionChoices.ASSOCIATE_EXISTING_CONTACT, "contact": contact.pk}
+
+        for status, role, expected_status in (
+            (forbidden_status, permitted_role, 200),
+            (permitted_status, forbidden_role, 200),
+            (permitted_status, permitted_role, 302),
+        ):
+            with self.subTest(status=status.name, role=role.name):
+                response = self.client.post(url, data=post_data({**form_data, "status": status.pk, "role": role.pk}))
+                self.assertHttpStatus(response, expected_status)
+                self.assertEqual(associations.exists(), expected_status == 302)
+
+    def test_migrate_location_data_to_new_contact_enforces_add_contact_constraints(self):
+        location = Location.objects.first()
+        self.add_permissions(
+            "dcim.change_location",
+            "extras.view_contact",
+            "extras.view_status",
+            "extras.view_role",
+            "extras.add_contactassociation",
+            "extras.view_contactassociation",
+        )
+        self.add_permissions("extras.add_contact", constraints={"name": "Permitted Migrated Contact"})
+        url = reverse("dcim:location_migrate_data_to_contact", kwargs={"pk": location.pk})
+        form_data = {
+            "action": LocationDataToContactActionChoices.CREATE_AND_ASSIGN_NEW_CONTACT,
+            "phone": "123123123",
+            "email": "migrated@example.com",
+            "status": self.contact_statuses.first().pk,
+            "role": self.contact_roles.first().pk,
+        }
+
+        for name, expected_status in (("Forbidden Migrated Contact", 200), ("Permitted Migrated Contact", 302)):
+            with self.subTest(name=name):
+                response = self.client.post(url, data=post_data({**form_data, "name": name}))
+                self.assertHttpStatus(response, expected_status)
+                self.assertEqual(Contact.objects.filter(name=name).exists(), expected_status == 302)
+
+    def test_migrate_location_data_to_contact_enforces_add_contactassociation_constraints(self):
+        location = Location.objects.first()
+        contact = Contact.objects.create(name="Constrained Association Contact")
+        permitted_role = self.contact_roles.first()
+        other_role = Role.objects.create(name="Unpermitted Contact Role")
+        other_role.content_types.add(ContentType.objects.get_for_model(ContactAssociation))
+        self.add_permissions(
+            "dcim.change_location",
+            "extras.view_contact",
+            "extras.view_status",
+            "extras.view_role",
+            "extras.view_contactassociation",
+        )
+        self.add_permissions("extras.add_contactassociation", constraints={"role": str(permitted_role.pk)})
+        url = reverse("dcim:location_migrate_data_to_contact", kwargs={"pk": location.pk})
+        associations = ContactAssociation.objects.filter(associated_object_id=location.pk, contact=contact)
+        form_data = {
+            "action": LocationDataToContactActionChoices.ASSOCIATE_EXISTING_CONTACT,
+            "contact": contact.pk,
+            "status": self.contact_statuses.first().pk,
+        }
+
+        for role, expected_status in ((other_role, 200), (permitted_role, 302)):
+            with self.subTest(role=role.name):
+                response = self.client.post(url, data=post_data({**form_data, "role": role.pk}))
+                self.assertHttpStatus(response, expected_status)
+                self.assertEqual(associations.filter(role=role).exists(), expected_status == 302)
+
+    def test_add_image_requires_view_permission_on_location(self):
+        permitted_location, forbidden_location = Location.objects.all()[:2]
+        # `ObjectEditView` requires the change permission whenever the URL has kwargs, as this add-image URL does.
+        self.add_permissions("extras.change_imageattachment")
+        self.add_permissions("dcim.view_location", constraints={"pk": str(permitted_location.pk)})
+
+        for location, expected_status in ((forbidden_location, 404), (permitted_location, 200)):
+            with self.subTest(location=location.name):
+                url = reverse("dcim:location_add_image", kwargs={"object_id": location.pk})
+                self.assertHttpStatus(self.client.get(url), expected_status)
+
     def test_location_children_action(self):
         self.add_permissions("dcim.view_location")
         location_with_children = Location.objects.filter(children__isnull=False).first()
@@ -653,6 +761,7 @@ class RackReservationTestCase(ViewTestCases.PrimaryObjectViewTestCase):
 
         rack_status = Status.objects.get_for_model(Rack).first()
         rack = Rack.objects.create(name="Rack 1", location=location, rack_group=rack_group, status=rack_status)
+        cls.rack = rack
 
         RackReservation.objects.create(rack=rack, user=user2, units=[1, 2, 3], description="Reservation 1")
         RackReservation.objects.create(rack=rack, user=user2, units=[4, 5, 6], description="Reservation 2")
@@ -678,6 +787,14 @@ class RackReservationTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         # `test_bulk_edit_objects_with_constrained_permission` edits.
         self.form_data = {**self.form_data, "user": self.user.pk}
         self.bulk_edit_data = {"user": self.user.pk, **self.bulk_edit_data}
+
+    def test_create_with_rack_query_parameter_requires_view_permission_on_rack(self):
+        self.add_permissions("dcim.add_rackreservation")
+        url = f"{self._get_url('add')}?rack={self.rack.pk}"
+
+        self.assertHttpStatus(self.client.get(url), 404)
+        self.add_permissions("dcim.view_rack")
+        self.assertHttpStatus(self.client.get(url), 200)
 
 
 class RackTestCase(ViewTestCases.PrimaryObjectViewTestCase):
@@ -814,6 +931,21 @@ class RackTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         """
         response = self.client.get(reverse("dcim:rack_elevation_list"))
         self.assertHttpStatus(response, 200)
+
+    @override_settings(RACK_ELEVATION_DEFAULT_UNIT_HEIGHT=22, RACK_ELEVATION_DEFAULT_UNIT_WIDTH=230)
+    def test_get_rack_elevation_svg(self):
+        """
+        GET a single rack elevation as SVG for the UI.
+
+        The various alternate SVG rendering options are exercised more thoroughly in `nautobot.dcim.tests.test_api`.
+        """
+        rack = self.racks[0]
+        self.add_permissions("dcim.view_rack")
+        url = reverse("dcim:rack_elevation", kwargs={"pk": rack.pk})
+        response = self.client.get(url)
+        self.assertHttpStatus(response, 200)
+        self.assertEqual(response.get("Content-Type"), "image/svg+xml")
+        self.assertIn(b'class="slot" height="22" width="230"', response.content)
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_powerports(self):
@@ -1284,6 +1416,33 @@ module-bays:
         self.assertEqual(dt.module_bay_templates.count(), 3)
         mb1 = dt.module_bay_templates.first()
         self.assertEqual(mb1.name, "Module Bay 1")
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_import_objects_add_another(self):
+        """With `_addanother`, a successful YAML import redirects back to the import form, keeping its query string."""
+        self.add_permissions(
+            "dcim.view_devicetype",
+            "dcim.add_devicetype",
+            "dcim.add_consoleporttemplate",
+            "dcim.add_consoleserverporttemplate",
+            "dcim.add_powerporttemplate",
+            "dcim.add_poweroutlettemplate",
+            "dcim.add_interfacetemplate",
+            "dcim.add_frontporttemplate",
+            "dcim.add_rearporttemplate",
+            "dcim.add_devicebaytemplate",
+            "dcim.add_modulebaytemplate",
+        )
+        form_data = {
+            "data": f"manufacturer: {Manufacturer.objects.first().name}\nmodel: TEST-ADD-ANOTHER\n",
+            "format": "yaml",
+            "_addanother": "",
+        }
+        url = reverse("dcim:devicetype_import")
+        response = self.client.post(f"{url}?return_url=/foo/", data=form_data)
+        self.assertHttpStatus(response, 302)
+        self.assertEqual(response.url, f"{url}?return_url=%2Ffoo%2F")
+        self.assertTrue(DeviceType.objects.filter(model="TEST-ADD-ANOTHER").exists())
 
     def test_import_objects_unknown_type_enums(self):
         """
@@ -1758,6 +1917,32 @@ module-bays:
         mb1 = mt.module_bay_templates.first()
         self.assertEqual(mb1.name, "Module Bay 1")
         self.assertEqual(mb1.position, "1")
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_import_objects_add_another(self):
+        """With `_addanother`, a successful YAML import redirects back to the import form, keeping its query string."""
+        self.add_permissions(
+            "dcim.view_moduletype",
+            "dcim.add_moduletype",
+            "dcim.add_consoleporttemplate",
+            "dcim.add_consoleserverporttemplate",
+            "dcim.add_powerporttemplate",
+            "dcim.add_poweroutlettemplate",
+            "dcim.add_interfacetemplate",
+            "dcim.add_frontporttemplate",
+            "dcim.add_rearporttemplate",
+            "dcim.add_modulebaytemplate",
+        )
+        form_data = {
+            "data": f"manufacturer: {Manufacturer.objects.first().name}\nmodel: TEST-ADD-ANOTHER\n",
+            "format": "yaml",
+            "_addanother": "",
+        }
+        url = reverse("dcim:moduletype_import")
+        response = self.client.post(f"{url}?return_url=/foo/", data=form_data)
+        self.assertHttpStatus(response, 302)
+        self.assertEqual(response.url, f"{url}?return_url=%2Ffoo%2F")
+        self.assertTrue(ModuleType.objects.filter(model="TEST-ADD-ANOTHER").exists())
 
     def test_import_objects_unknown_type_enums(self):
         """
@@ -3388,6 +3573,38 @@ class DeviceTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         self.assertHttpStatus(self.client.post(**request), 302)
         self.assertInstanceEqual(self._get_queryset().order_by("last_updated").last(), form_data)
 
+    def test_device_primary_ip_choices_exclude_ips_without_view_permission(self):
+        """Only viewable interface and NAT IPs are offered as primary IP choices."""
+        device = Device.objects.filter(interfaces__isnull=False).first()
+        interface = device.interfaces.first()
+        namespace = Namespace.objects.create(name="Primary IP Permissions Namespace")
+        Prefix.objects.create(prefix="10.0.0.0/24", namespace=namespace, status=self.prefix_status)
+        Prefix.objects.create(prefix="2001:db8::/64", namespace=namespace, status=self.prefix_status)
+        visible_ip4, hidden_ip4, visible_ip6, hidden_ip6 = (
+            IPAddress.objects.create(address=address, namespace=namespace, status=self.ipaddr_status)
+            for address in ("10.0.0.1/24", "10.0.0.2/24", "2001:db8::1/64", "2001:db8::2/64")
+        )
+        interface.add_ip_addresses([visible_ip4, hidden_ip4, visible_ip6, hidden_ip6])
+        visible_nat = IPAddress.objects.create(
+            address="10.0.0.3/24", namespace=namespace, status=self.ipaddr_status, nat_inside=hidden_ip4
+        )
+        hidden_nat = IPAddress.objects.create(
+            address="10.0.0.4/24", namespace=namespace, status=self.ipaddr_status, nat_inside=visible_ip4
+        )
+        self.add_permissions("dcim.change_device")
+        self.add_permissions(
+            "ipam.view_ipaddress",
+            constraints={"pk__in": [str(ip.pk) for ip in (visible_ip4, visible_ip6, visible_nat)]},
+        )
+
+        response = self.client.get(self._get_url("edit", device))
+        for ip in (visible_ip4, visible_ip6, visible_nat):
+            self.assertBodyContains(response, f'value="{ip.pk}"')
+        body = extract_page_body(response.content.decode(response.charset))
+        for ip in (hidden_ip4, hidden_ip6, hidden_nat):
+            self.assertNotIn(str(ip.pk), body)
+            self.assertNotIn(str(ip.address), body)
+
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_local_config_context_schema_validation_pass(self):
         """
@@ -3771,6 +3988,22 @@ class ConsolePortTestCase(ViewTestCases.DeviceComponentViewTestCase):
             "label": "new test label",
             "description": "new test description",
         }
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_create_multiple_objects_add_another(self):
+        """With `_addanother`, a pattern-based create redirects back to the create form, keeping its query string."""
+        self.add_permissions("dcim.add_consoleport")
+        data = {**self.bulk_create_data, "_addanother": ""}
+        url = f"{reverse('dcim:consoleport_add')}?device={data['device']}"
+        response = self.client.post(url, data=post_data(data))
+        self.assertHttpStatus(response, 302)
+        self.assertEqual(response.url, url)
+        self.assertEqual(
+            ConsolePort.objects.filter(
+                device=data["device"], name__in=["Console Port 4", "Console Port 5", "Console Port 6"]
+            ).count(),
+            3,
+        )
 
     def test_get_selected_objects_parents_name_empty(self):
         """Covers the empty-queryset branch (`return ""`) in get_selected_objects_parents_name."""
@@ -5300,6 +5533,20 @@ class ModuleBayTestCase(ViewTestCases.DeviceComponentViewTestCase):
                 pass
         self.assertEqual(matching_count, self.bulk_create_count)
 
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_create_multiple_objects_add_another(self):
+        """With `_addanother`, a pattern-based create redirects back to the create form, keeping its query string."""
+        self.add_permissions("dcim.add_modulebay")
+        data = {**self.bulk_create_data, "_addanother": ""}
+        url = f"{reverse('dcim:modulebay_add')}?parent_module={data['parent_module']}"
+        response = self.client.post(url, data=post_data(data))
+        self.assertHttpStatus(response, 302)
+        self.assertEqual(response.url, url)
+        self.assertEqual(
+            ModuleBay.objects.filter(parent_module=data["parent_module"], name__startswith="Test ModuleBay ").count(),
+            self.bulk_create_count,
+        )
+
 
 class InventoryItemTestCase(ViewTestCases.DeviceComponentViewTestCase):
     model = InventoryItem
@@ -6780,6 +7027,42 @@ class VirtualChassisTestCase(ViewTestCases.PrimaryObjectViewTestCase):
 
         vc.refresh_from_db()
         self.assertEqual(vc.master, member)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_add_member_add_another(self):
+        """With `_addanother`, adding a member redirects back to the add-member form, keeping its query string."""
+        self.add_permissions("dcim.change_virtualchassis", "dcim.change_device")
+        vc = VirtualChassis.objects.get(name="VC1")
+        device = self.devices[9]
+        url = f"{reverse('dcim:virtualchassis_add_member', kwargs={'pk': vc.pk})}?location={device.location.pk}"
+        response = self.client.post(
+            url, data={"device": device.pk, "vc_position": 4, "vc_priority": "", "_addanother": ""}
+        )
+        self.assertHttpStatus(response, 302)
+        self.assertEqual(response.url, url)
+        device.refresh_from_db()
+        self.assertEqual(device.virtual_chassis, vc)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_add_member_requires_change_permission_on_device(self):
+        vc = VirtualChassis.objects.get(name="VC1")
+        permitted_device, forbidden_device = self.devices[9], self.devices[10]
+        self.add_permissions("dcim.change_virtualchassis", "dcim.view_virtualchassis", "dcim.view_device")
+        url = reverse("dcim:virtualchassis_add_member", kwargs={"pk": vc.pk})
+        self.assertNotContains(self.client.get(vc.get_absolute_url()), url)
+        self.assertHttpStatus(self.client.get(url), 403)
+
+        self.add_permissions("dcim.change_device", constraints={"pk": str(permitted_device.pk)})
+        self.assertContains(self.client.get(vc.get_absolute_url()), url)
+
+        for device, vc_position, expected_status in ((forbidden_device, 5, 200), (permitted_device, 4, 302)):
+            with self.subTest(device=device.name):
+                response = self.client.post(
+                    url, data={"device": device.pk, "vc_position": vc_position, "vc_priority": ""}
+                )
+                self.assertHttpStatus(response, expected_status)
+                device.refresh_from_db()
+                self.assertEqual(device.virtual_chassis == vc, expected_status == 302)
 
 
 class PowerPanelTestCase(ViewTestCases.PrimaryObjectViewTestCase):

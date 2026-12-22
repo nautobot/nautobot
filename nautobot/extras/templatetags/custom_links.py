@@ -1,19 +1,27 @@
-from urllib.parse import urlparse
-
 from django import template
-from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
 from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 
+from nautobot.core.models.validators import url_scheme_is_allowed
 from nautobot.core.utils.data import render_jinja2
 from nautobot.extras.choices import ButtonClassChoices
 from nautobot.extras.models import CustomLink
 
 register = template.Library()
 
-DISABLED_DROPDOWN_LINK = '<li><a aria-disabled="true" class="disabled dropdown-item{css_class}" title="{title}"><span class="text-secondary"><span aria-hidden="true" class="mdi mdi-alert me-4"></span>{text}</span></a></li>\n'
-DISABLED_LINK_BUTTON = '<a aria-disabled="true" class="btn btn-secondary disabled{css_class}" title="{title}"><span aria-hidden="true" class="mdi mdi-alert me-4"></span>{text}</a>\n'
+# Disabled elements have `pointer-events: none`, so the error tooltip is attached to a focusable wrapper instead.
+# See https://getbootstrap.com/docs/5.3/components/tooltips/#disabled-elements
+DISABLED_DROPDOWN_LINK = (
+    '<li><span class="d-block" tabindex="0" data-bs-toggle="tooltip" data-bs-title="{title}">'
+    '<a aria-disabled="true" class="disabled dropdown-item{css_class}"><span class="text-secondary">'
+    '<span aria-hidden="true" class="mdi mdi-alert me-4"></span>{text}</span></a></span></li>\n'
+)
+DISABLED_LINK_BUTTON = (
+    '<span class="d-inline-block" tabindex="0" data-bs-toggle="tooltip" data-bs-title="{title}">'
+    '<a aria-disabled="true" class="btn btn-secondary disabled{css_class}">'
+    '<span aria-hidden="true" class="mdi mdi-alert me-4"></span>{text}</a></span>\n'
+)
 DROPDOWN_DIVIDER = '<li><hr class="dropdown-divider"></li>\n'
 DROPDOWN_GROUP = '<li><h6 class="dropdown-header"><span aria-hidden="true" class="mdi mdi-folder-outline me-4"></span>{text}</h6></li>\n{links}\n'
 DROPDOWN_LINK = '<li><a class="dropdown-item{css_class}" href="{href}"{target}>{text}</a></li>\n'
@@ -31,15 +39,6 @@ DROPDOWN = f"""
     </div>
 """
 LINK_BUTTON = '<a href="{href}"{target} class="btn{css_class}"><span aria-hidden="true" class="mdi mdi-link-variant me-4"></span>{text}</a>\n'
-
-# Leading characters browsers strip from a URL before resolving its scheme (ASCII control chars and space).
-_LEADING_URL_NOISE = "".join(chr(c) for c in range(0x21))
-
-
-def _url_scheme_is_allowed(url):
-    """Check if the rendered target URL uses a scheme in ALLOWED_URL_SCHEMES (relative URLs allowed)."""
-    scheme = urlparse(url.lstrip(_LEADING_URL_NOISE)).scheme.lower()
-    return not scheme or scheme in settings.ALLOWED_URL_SCHEMES
 
 
 @register.simple_tag(takes_context=True)
@@ -65,7 +64,7 @@ def custom_links(context, obj):
             text_rendered = render_jinja2(cl.text, link_context)
             if text_rendered:
                 link_rendered = render_jinja2(cl.target_url, link_context)
-                if not _url_scheme_is_allowed(link_rendered):
+                if not url_scheme_is_allowed(link_rendered):
                     raise ValueError("Custom link target URL uses a disallowed scheme")
                 resolved_links.append((cl, text_rendered, link_rendered, None))
         except Exception as e:

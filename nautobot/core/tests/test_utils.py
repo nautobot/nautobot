@@ -22,6 +22,7 @@ from django.test import override_settings, SimpleTestCase, tag
 from kombu.utils.url import url_to_parts
 import redis.connection
 import redis.exceptions
+from rest_framework import serializers as drf_serializers
 
 from nautobot.circuits import models as circuits_models
 from nautobot.core import exceptions, forms, settings_funcs
@@ -195,6 +196,31 @@ class RequestCacheTest(TestCase):
             self.assertEqual(get_request_cache()["another_key"], "another_value")
         self.assertIsNone(get_request_cache())
 
+    def test_invalidate_cache_clears_matching_request_cache_entries(self):
+        """invalidate_cache() must also drop its keys and patterns from the current request_cache() scope."""
+        key = f"nautobot.core.tests.invalidate.{uuid.uuid4()}"
+        pattern_prefix = f"nautobot.core.tests.invalidate_pattern.{uuid.uuid4()}"
+        with request_cache():
+            local = get_request_cache()
+            local[key] = "stale"
+            local[f"{pattern_prefix}(model=dcim.location)"] = "stale"
+            local["nautobot.core.tests.unrelated"] = "kept"
+            invalidate_cache(keys=[key], patterns=[f"{pattern_prefix}*"])
+            self.assertNotIn(key, local)
+            self.assertNotIn(f"{pattern_prefix}(model=dcim.location)", local)
+            self.assertEqual(local["nautobot.core.tests.unrelated"], "kept")
+
+    def test_invalidate_cache_lets_cache_get_or_set_recompute_in_same_scope(self):
+        key = f"nautobot.core.tests.invalidate.{uuid.uuid4()}"
+        self.addCleanup(cache.delete, key)
+        with request_cache():
+            value, _ = cache_get_or_set(key, lambda: "old", timeout=None)
+            self.assertEqual(value, "old")
+            invalidate_cache(keys=[key])
+            value, hit = cache_get_or_set(key, lambda: "new", timeout=None)
+            self.assertEqual(value, "new")
+            self.assertFalse(hit)
+
 
 class CacheGetOrSetTest(TestCase):
     """
@@ -285,6 +311,51 @@ class InvalidateCacheTest(TestCase):
             with self.captureOnCommitCallbacks(execute=True):
                 invalidate_cache(keys=[self.cache_key])
 
+    def test_pattern_matching_between_request_cache_and_redis(self):
+        """
+        Validate that `invalidate_cache(patterns=...)` matches and preserves the same keys
+        in both `request_cache()` (via `fnmatchcase`) and Redis (via `cache.delete_pattern()`).
+        """
+        prefix = f"nautobot.core.tests.pattern_match.{uuid.uuid4()}"
+        cases = [
+            (
+                "wildcard_star",
+                f"{prefix}.star.*",
+                [f"{prefix}.star.", f"{prefix}.star.abc", f"{prefix}.star.a.b"],
+                [f"{prefix}.star", f"{prefix}.STAR.abc", f"{prefix}.other.abc"],
+            ),
+            (
+                "single_char_question_mark",
+                f"{prefix}.q.a?c",
+                [f"{prefix}.q.abc", f"{prefix}.q.a1c", f"{prefix}.q.aBc"],
+                [f"{prefix}.q.ac", f"{prefix}.q.abbc", f"{prefix}.q.a1d"],
+            ),
+            (
+                "char_class_brackets",
+                f"{prefix}.cls.x[abc]z",
+                [f"{prefix}.cls.xaz", f"{prefix}.cls.xbz", f"{prefix}.cls.xcz"],
+                [f"{prefix}.cls.xdz", f"{prefix}.cls.xz", f"{prefix}.cls.xabz", f"{prefix}.cls.xAz"],
+            ),
+        ]
+        all_keys = [k for _, _, matching, non_matching in cases for k in (*matching, *non_matching)]
+        self.addCleanup(cache.delete_many, all_keys)
+
+        for name, pattern, matching_keys, non_matching_keys in cases:
+            with self.subTest(case=name, pattern=pattern):
+                with request_cache():
+                    local = get_request_cache()
+                    for key in (*matching_keys, *non_matching_keys):
+                        local[key] = "stale"
+                        cache.set(key, "stale")
+                    with self.captureOnCommitCallbacks(execute=True):
+                        invalidate_cache(patterns=[pattern])
+                    for key in matching_keys:
+                        self.assertNotIn(key, local)
+                        self.assertIsNone(cache.get(key))
+                    for key in non_matching_keys:
+                        self.assertEqual(local[key], "stale")
+                        self.assertEqual(cache.get(key), "stale")
+
 
 class DictToFilterParamsTest(TestCase):
     """
@@ -313,6 +384,15 @@ class DictToFilterParamsTest(TestCase):
         input_["x"]["y"]["z"] = True
 
         self.assertNotEqual(api_utils.dict_to_filter_params(input_), output)
+
+
+class ResolveRelatedObjectTest(TestCase):
+    def test_unknown_field_is_a_validation_error(self):
+        with self.assertRaises(drf_serializers.ValidationError) as cm:
+            api_utils.resolve_related_object(dcim_models.Location.objects.all(), {"no_such_field": "x"})
+        message = str(cm.exception.detail[0])
+        self.assertIn("Cannot resolve keyword 'no_such_field' into field.", message)
+        self.assertNotIn("FieldError", message)
 
 
 class NormalizeQueryDictTest(TestCase):
@@ -798,7 +878,7 @@ class WarnDeprecatedAtCallerTest(TestCase):
             "<deprecation-shim-stand-in>",
             "exec",
         )
-        exec(code, namespace)  # ruff: ignore[exec-builtin]  # pylint: disable=exec-used  # controlled, test-only source
+        exec(code, namespace)  # ruff: ignore[exec]  # pylint: disable=exec-used  # controlled, test-only source
         return namespace["shim"]
 
     def test_emits_deprecation_warning(self):
