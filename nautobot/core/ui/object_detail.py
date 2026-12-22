@@ -3033,7 +3033,7 @@ class _JobModalButton(Button):
             request (HttpRequest): The request that opens the modal. It contains the inputs that the trigger posted.
 
         Returns:
-            (str): `run_button_label`, unless a subclass computes a label from the user's selection.
+            (str): `self.run_button_label`, unless a subclass computes a label from the user's selection.
         """
         return self.run_button_label
 
