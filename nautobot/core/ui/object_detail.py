@@ -2925,11 +2925,12 @@ class _JobModalButton(Button):
             label (str): The text of this button, not including any icon.
             color (ButtonColorChoices, optional): The color (class) of this button.
             advanced_fields (tuple, optional): A tuple of job fields to only render on the Advanced Settings section of the Modal.
-            hidden_fields (tuple, optional): A tuple of job fields the modal does not render, their values
-                being carried in `hx-vals` instead. Use for inputs the launching context fully determines
-                and the user has no reason to see, rather than `advanced_fields`, which stays reachable.
-                Requires button_id to be set, since the view narrows what the request asks to hide to the
-                fields the registered component declares.
+            hidden_fields (tuple, optional): A tuple of job fields that the modal does not render. The
+                form's `hx-vals` contains their values instead. Use this for inputs that the launching
+                context fully determines and that the user has no reason to see. Use `advanced_fields`
+                instead for a field the user must still be able to reach. Requires `button_id` to be set:
+                the view keeps only the requested fields that appear in the `hidden_fields` or
+                `fixed_fields` of the registered button.
             fixed_fields (tuple, optional): A tuple of job fields that the launching context decides, and
                 that the modal therefore renders as disabled. Their values are carried in the form's
                 `hx-vals` so that submitting still sends them, a disabled input submitting nothing.
