@@ -5,6 +5,7 @@ import json
 from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfo
 
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import FieldDoesNotExist
 from django.db.models import DateField, DateTimeField, Sum
 from django.template import Context
@@ -43,7 +44,7 @@ from nautobot.core.ui.object_detail import (
     PostButton,
     SectionChoices,
 )
-from nautobot.dcim.models import Device, DeviceRedundancyGroup, Location
+from nautobot.dcim.models import Device, DeviceRedundancyGroup, Location, Manufacturer
 from nautobot.dcim.tables import DeviceModuleInterfaceTable
 from nautobot.dcim.tables.devices import DeviceTable
 from nautobot.dcim.views import DeviceUIViewSet
@@ -1056,3 +1057,38 @@ class PostButtonTest(TestCase):
         html = button.render(Context({"request": request}))
 
         self.assertIn('name="csrfmiddlewaretoken"', html)
+
+
+class BulkDeleteRunButtonLabelTest(TestCase):
+    """Test suite for the label that BulkDeleteObjectsModalButton derives from the posted selection."""
+
+    def setUp(self):
+        super().setUp()
+        self.user.is_superuser = True
+        self.user.save()
+        self.button = registry["job_modal_buttons"]["core.bulk_delete_objects"]
+        self.content_type = ContentType.objects.get_for_model(Manufacturer)
+
+    def _label(self, **post_data):
+        request = RequestFactory().post("/", {"content_type": str(self.content_type.pk), **post_data})
+        request.user = self.user
+        return self.button.get_run_button_label(request)
+
+    def test_one_selected_object_reads_as_singular(self):
+        manufacturer = Manufacturer.objects.create(name="Test Manufacturer 1")
+        label = self._label(pk_list=json.dumps([str(manufacturer.pk)]))
+        self.assertEqual(label, "Delete this manufacturer")
+
+    def test_several_selected_objects_read_as_a_plural_with_the_count(self):
+        pks = [str(Manufacturer.objects.create(name=f"Test Manufacturer {i}").pk) for i in range(2, 5)]
+        self.assertEqual(self._label(pk_list=json.dumps(pks)), "Delete these 3 manufacturers")
+
+    def test_no_selection_counts_zero(self):
+        self.assertEqual(self._label(pk_list="[]"), "Delete these 0 manufacturers")
+
+    def test_a_payload_that_cannot_be_resolved_falls_back_to_the_static_label(self):
+        request = RequestFactory().post("/", {"content_type": "not-a-content-type-pk"})
+        request.user = self.user
+        with self.assertLogs("nautobot.core.ui.object_detail", level="WARNING"):
+            label = self.button.get_run_button_label(request)
+        self.assertEqual(label, self.button.run_button_label)
