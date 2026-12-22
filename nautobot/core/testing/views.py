@@ -182,15 +182,15 @@ class ViewTestCases:
 
         @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
         def test_get_object_anonymous(self):
+            instance = self._get_queryset().first()
+
             # Make the request as an unauthenticated user
             self.client.logout()
-            response = self.client.get(self._get_queryset().first().get_absolute_url())
+            response = self.client.get(instance.get_absolute_url())
             self.assertHttpStatus(response, 200)
-            # TODO: all this is doing is checking that a login link appears somewhere on the page (i.e. in the nav).
+            # TODO: all this is doing is checking that a login link appears somewhere on the page (i.e. in the header).
             response_body = response.content.decode(response.charset)
-            self.assertIn(
-                "/login/?next=" + self._get_queryset().first().get_absolute_url(), response_body, msg=response_body
-            )
+            self.assertIn("/login/?next=" + instance.get_absolute_url(), response_body, msg=response_body)
 
             # The "Change Log" tab should appear in the response since we have all exempt permissions
             if issubclass(self.model, extras_models.ChangeLoggedModel):
