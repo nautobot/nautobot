@@ -1408,6 +1408,7 @@ class ConfigContextUIViewSet(NautobotUIViewSet):
             return format_html("<ul>{}</ul>", format_html_join("", "<li>{}</li>", ((item,) for item in items)))
 
     object_detail_content = object_detail.ObjectDetailContent(
+        include_tags_panel=False,
         panels=(
             object_detail.ObjectFieldsPanel(
                 weight=100,
@@ -1445,9 +1446,10 @@ class ConfigContextUIViewSet(NautobotUIViewSet):
                     "tenants",
                     "device_redundancy_groups",
                     "dynamic_groups",
+                    "tags",
                 ],
             ),
-        )
+        ),
     )
 
     def get_extra_context(self, request, instance):
