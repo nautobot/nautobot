@@ -1,140 +1,113 @@
-from nautobot.circuits.models import Circuit, Provider
-from nautobot.core.testing.integration import SeleniumTestCase
-from nautobot.dcim.models import Location, PowerFeed, PowerPanel
-from nautobot.tenancy.models import Tenant
+"""The home page panel grid: panels, items, counters, permissions and collapsing."""
+
+import pytest
+
+from nautobot.playwright.helpers import log_in, unique_name
+from nautobot.playwright.home_page import HomePage
+
+# The panels and items under test, keyed by the names that the home page displays (as
+# defined in each app's `homepage.py`). Each item has two values. `object_type` is the type that the
+# limited user is given view permission on. `path` is the item's list view and the href of the item's link.
+# With `/api` in front, the same path is the item's REST endpoint.
+LAYOUT = {
+    "Organization": {
+        "Locations": {"object_type": "dcim.location", "path": "/dcim/locations/"},
+        "Tenants": {"object_type": "tenancy.tenant", "path": "/tenancy/tenants/"},
+    },
+    "Power": {
+        "Power Feeds": {"object_type": "dcim.powerfeed", "path": "/dcim/power-feeds/"},
+        "Power Panels": {"object_type": "dcim.powerpanel", "path": "/dcim/power-panels/"},
+    },
+    "Circuits": {
+        "Providers": {"object_type": "circuits.provider", "path": "/circuits/providers/"},
+        "Circuits": {"object_type": "circuits.circuit", "path": "/circuits/circuits/"},
+    },
+}
+
+# The object types that the limited-permission user may view. The user can view one item in Organization and
+# one item in Circuits, and no item in Power.
+LIMITED_OBJECT_TYPES = ("dcim.location", "circuits.circuit")
 
 
-class HomeTestCase(SeleniumTestCase):
-    """Integration tests against the home page."""
+class HomeTestCase:
+    """The home page shows the permitted panels and items with correct counts, and a collapsed panel stays collapsed."""
 
-    layout = {
-        "Organization": {
-            "Locations": {"model": Location, "permission": "dcim.view_location"},
-            "Tenant": {"model": Tenant, "permission": "tenancy.view_tenant"},
-        },
-        "Power": {
-            "Power Feeds": {"model": PowerFeed, "permission": "dcim.view_powerfeed"},
-            "Power Panel": {"model": PowerPanel, "permission": "dcim.view_powerpanel"},
-        },
-        "Circuits": {
-            "Providers": {"model": Provider, "permission": "circuits.view_provider"},
-            "Circuits": {"model": Circuit, "permission": "circuits.view_circuit"},
-        },
-    }
+    def test_homepage_render(self, auth_page, base_url):
+        """For the admin, every panel shows each of its items, linking to the item's list view."""
+        home = HomePage(auth_page, base_url)
+        home.navigate()
+        home.expect_loaded()
 
-    def setUp(self):
-        super().setUp()
-        self.login(self.user.username, self.password)
-        self.logged_in = True
+        for panel_name, items in LAYOUT.items():
+            home.expect_panel(panel_name)
+            for item_name, item in items.items():
+                home.expect_item(panel_name, item_name, href=item["path"])
 
-    def get_panel_permissions(self, panel_details):
-        permissions = []
-        for panel in panel_details.values():
-            permissions.append(panel["permission"])
-        return permissions
-
-    def test_homepage_render(self):
-        """
-        Render homepage with app defined objects.
-        """
-        # Set test user to admin
-        self.user.is_superuser = True
-        self.user.save()
-
-        self.browser.visit(self.live_server_url)
-
-        columns_html = self.browser.find_by_xpath("//div[@id='draggable-homepage-panels']")
-        for panel_name, panel_details in self.layout.items():
-            columns_html.first.find_by_xpath(f".//h2[text()='{panel_name}']")
-            for item_name, _ in panel_details.items():
-                columns_html.first.find_by_xpath(f".//a[contains(text(), '{item_name}')]")
-
-    def test_homepage_render_counters(self):
-        """
-        Ensure object counters are correct.
-        """
-        # Set test user to admin
-        self.user.is_superuser = True
-        self.user.save()
-
-        self.browser.visit(self.live_server_url)
-
-        columns_html = self.browser.find_by_xpath("//div[@id='draggable-homepage-panels']")
-        for panel_name, panel_details in self.layout.items():
-            columns_html.first.find_by_xpath(f".//h2[text()='{panel_name}']")
-            for item_name, item_details in panel_details.items():
-                item_html = columns_html.first.find_by_xpath(f".//a[contains(text(), '{item_name}')]")
-                if item_details.get("model"):
-                    counter = item_details["model"].objects.count()
-                    counter_html = int(item_html.find_by_xpath("./../../span").first.html)
-                    self.assertEqual(counter, counter_html)
-
-    def test_homepage_render_with_limit_permissions(self):
-        """
-        Render homepage with limited permissions and restricted UI.
-        This restricts the user to be able to view ONLY locations and circuits.
-        It then checks the UI for these restrictions.
-        """
-        self.add_permissions("dcim.view_location")
-        self.add_permissions("circuits.view_circuit")
-        user_permissions = self.user.get_all_permissions()
-
-        self.browser.visit(self.live_server_url)
-
-        for panel_index, (panel_name, panel_details) in enumerate(self.layout.items()):
-            if any(perm in self.get_panel_permissions(panel_details) for perm in user_permissions):
-                for item_name, item_details in panel_details.items():
-                    panel_element_to_search = self.browser.find_by_xpath(
-                        f"//div[@id='draggable-homepage-panels']"
-                        f"/div[@class='col-xxl-3 col-xl-4 col-md-6 ms-auto nb-panel-group order-xl-0 order-md-{panel_index // 2}']"
-                        f"/div[@class='card nb-draggable']"
-                        f"/div[@class='card-header nb-draggable-handle']"
-                        f"/h2[contains(text(), '{panel_name}')]"
-                        f"/../.."
-                        f"/ul[@class='list-group collapse overflow-y-auto show']"
-                    )
-                    links = panel_element_to_search.links.find_by_text(item_name)
-                    if item_details["permission"] in user_permissions:
-                        self.assertEqual(len(links), 1)
-                    else:
-                        self.assertEqual(len(links), 0)
-            else:
-                panel = self.browser.find_by_xpath(
-                    f"//div[@class='card-header nb-draggable-handle']/h2[text()='{panel_name}']"
-                )
-                self.assertEqual(len(panel), 0)
-
-    def test_homepage_layout_panels_collapse(self):
-        """
-        Confirm that homepage layout panels are collapsible and that their collapsed state is saved in user preferences.
-        """
-        self.add_permissions("dcim.view_location")
-        self.add_permissions("circuits.view_circuit")
-
-        self.browser.visit(self.live_server_url)
-
-        organization_panel_xpath = "//div[contains(@class, 'nb-panel-group')][1]/div[@id='organization']"
-        circuits_panel_xpath = "//div[contains(@class, 'nb-panel-group')][2]/div[@id='circuits']"
-        collapsed_xpath = "/ul[not(contains(@class, 'show'))]"
-        expanded_xpath = "/ul[contains(@class, 'show')]"
-
-        # Assert that all panels are expanded by default.
-        self.assertTrue(
-            self.browser.is_element_present_by_xpath(organization_panel_xpath + expanded_xpath, wait_time=10)
+    @pytest.mark.behavioral
+    def test_homepage_render_counters(self, auth_page, base_url, api_count, create_object, status_for):
+        """Each item's counter equals the REST API count for the admin, who can view every object."""
+        # The CI data has no power panels or power feeds. Without these, the Power counts would compare 0 with 0.
+        unique = unique_name()
+        location_type = create_object(
+            "dcim/location-types/", name=f"{unique}-location-type", content_types=["dcim.powerpanel"]
         )
-        self.assertTrue(self.browser.is_element_present_by_xpath(circuits_panel_xpath + expanded_xpath, wait_time=10))
-
-        # Collapse the Circuits panel.
-        circuits_panel_button = self.browser.find_by_xpath(f"{circuits_panel_xpath}//span[@data-bs-toggle='collapse']")
-        circuits_panel_button.click()
-        # Assert that the Circuits panel is now collapsed.
-        self.assertTrue(self.browser.is_element_present_by_xpath(circuits_panel_xpath + collapsed_xpath, wait_time=10))
-
-        # Reload the page to make sure that user preferences with panels collapsed state were correctly saved.
-        self.browser.reload()
-
-        # Assert that the Circuits panel stays collapsed.
-        self.assertTrue(
-            self.browser.is_element_present_by_xpath(organization_panel_xpath + expanded_xpath, wait_time=10)
+        location = create_object(
+            "dcim/locations/",
+            name=f"{unique}-location",
+            location_type=location_type["id"],
+            status=status_for("dcim.location")["id"],
         )
-        self.assertTrue(self.browser.is_element_present_by_xpath(circuits_panel_xpath + collapsed_xpath, wait_time=10))
+        power_panel = create_object("dcim/power-panels/", name=f"{unique}-power-panel", location=location["id"])
+        create_object(
+            "dcim/power-feeds/",
+            name=f"{unique}-power-feed",
+            power_panel=power_panel["id"],
+            status=status_for("dcim.powerfeed")["id"],
+        )
+
+        home = HomePage(auth_page, base_url)
+        home.navigate()
+        home.expect_loaded()
+
+        for panel_name, items in LAYOUT.items():
+            for item_name, item in items.items():
+                home.expect_item_count(panel_name, item_name, api_count(item["path"].lstrip("/")))
+
+    @pytest.mark.behavioral
+    # storage_state=None starts the browser context without the admin's saved login, so the test can log in as its own user.
+    @pytest.mark.browser_context_args(storage_state=None)
+    def test_homepage_render_with_limit_permissions(self, page, base_url, create_view_only_user):
+        """A user who can view only locations and circuits sees only those items, and no panel without one."""
+        user = create_view_only_user(*LIMITED_OBJECT_TYPES)
+        log_in(page, user["username"], user["password"])
+        home = HomePage(page, base_url)
+        home.navigate()
+        home.expect_loaded()
+
+        for panel_name, items in LAYOUT.items():
+            if not any(item["object_type"] in LIMITED_OBJECT_TYPES for item in items.values()):
+                home.expect_no_panel(panel_name)
+                continue
+            home.expect_panel(panel_name)
+            for item_name, item in items.items():
+                if item["object_type"] in LIMITED_OBJECT_TYPES:
+                    home.expect_item(panel_name, item_name, href=item["path"])
+                else:
+                    home.expect_no_item(panel_name, item_name)
+
+    @pytest.mark.behavioral
+    def test_homepage_layout_panels_collapse(self, auth_page, base_url, default_homepage_layout):
+        """A collapsed panel stays collapsed after a reload, because its state is saved to the user's config."""
+        home = HomePage(auth_page, base_url)
+        home.navigate()
+        home.expect_loaded()
+        home.expect_panel_expanded("Organization")
+        home.expect_panel_expanded("Circuits")
+
+        home.toggle_panel("Circuits")
+        home.expect_panel_collapsed("Circuits")
+
+        home.navigate()
+        home.expect_loaded()
+        home.expect_panel_expanded("Organization")
+        home.expect_panel_collapsed("Circuits")

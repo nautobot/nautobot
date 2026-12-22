@@ -182,7 +182,7 @@ class VPNTunnelEndpointFilterTestCase(FilterTestCases.FilterTestCase):
                     )
                 )[:needed]
             )
-            for endpoint, ip in zip(candidates, available_ips):
+            for endpoint, ip in zip(candidates, available_ips, strict=True):
                 endpoint.source_interface.add_ip_addresses(ip)
                 endpoint.source_ipaddress = ip
                 endpoint.save()

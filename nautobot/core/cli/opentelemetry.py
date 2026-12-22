@@ -104,7 +104,7 @@ def instrument():
         # the IDs by adding e.g. %(otelTraceID)s to their own formatters.
         LoggingInstrumentor().instrument(tracer_provider=provider, inject_trace_context=True)
 
-    if "mysql" in nautobot_config.DATABASES["default"]["ENGINE"]:
+    if "mysql" in nautobot_config.DATABASES["default"]["ENGINE"]:  # pylint: disable=no-member
         if MySQLClientInstrumentor is not None:
             MySQLClientInstrumentor().instrument(tracer_provider=provider, skip_dep_check=True, enable_commenter=True)
         else:

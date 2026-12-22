@@ -18,7 +18,7 @@ from prometheus_client import CollectorRegistry, multiprocess, start_http_server
 
 from nautobot import add_failure_logger, add_success_logger
 from nautobot.core.branching import BranchContext
-from nautobot.core.celery.control import discard_git_repository, refresh_git_repository  # noqa: F401  # unused-import
+from nautobot.core.celery.control import discard_git_repository, refresh_git_repository  # ruff: ignore[unused-import]
 from nautobot.core.celery.encoders import NautobotKombuJSONEncoder
 from nautobot.core.celery.log import NautobotDatabaseHandler
 from nautobot.core.utils.deprecation import warn_deprecated_at_caller
@@ -155,8 +155,8 @@ def import_jobs(sender=None, **kwargs):
     Note that app-provided jobs are automatically imported at startup time via NautobotAppConfig.ready()
     """
     with registry_jobs_lock:
-        import nautobot.core.jobs
-        import nautobot.ipam.jobs  # noqa: F401
+        import nautobot.core.jobs  # ruff: ignore[unused-import]
+        import nautobot.ipam.jobs  # ruff: ignore[unused-import]
 
         _import_jobs_from_jobs_root()
         _import_dynamic_jobs_from_apps()

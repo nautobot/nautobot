@@ -13,6 +13,9 @@ router.register("approval-workflow-stages", views.ApprovalWorkflowStageViewSet)
 # Computed Fields
 router.register("computed-fields", views.ComputedFieldViewSet)
 
+# Condition presets
+router.register("condition-presets", views.ConditionPresetsViewSet, basename="condition-preset")
+
 # Config contexts
 router.register("config-contexts", views.ConfigContextViewSet)
 
@@ -95,6 +98,11 @@ router.register("notes", views.NoteViewSet)
 
 # Change logging
 router.register("object-changes", views.ObjectChangeViewSet)
+
+# Archived log models
+router.register("archived-object-changes", views.ArchivedObjectChangeViewSet)
+router.register("archived-job-results", views.ArchivedJobResultViewSet)
+router.register("archived-job-logs", views.ArchivedJobLogEntryViewSet)
 
 # Relationships
 router.register("relationships", views.RelationshipViewSet)

@@ -1,13 +1,17 @@
+import datetime
 from unittest import mock
 
 from constance.test import override_config
 from django.conf import settings
 from django.contrib.staticfiles import finders
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
+from django.template import Context, Template
 from django.templatetags.static import static, StaticNode
 from django.test import override_settings, tag
+from django.utils.html import format_html
 from django.utils.safestring import mark_safe
 from django.utils.translation import gettext_lazy
+from social_django.models import UserSocialAuth
 
 from nautobot.core.choices import NautobotEditionChoices
 from nautobot.core.constants import NAUTOBOT_EDITION_URLS, NAUTOBOT_STATIC_ASSETS
@@ -16,6 +20,7 @@ from nautobot.core.testing import TestCase
 from nautobot.core.utils.requests import add_nautobot_version_query_param_to_url
 from nautobot.dcim import models
 from nautobot.ipam.models import VLAN
+from nautobot.users.models import User
 
 
 class NautobotTemplatetagsHelperTest(TestCase):
@@ -49,6 +54,32 @@ class NautobotTemplatetagsHelperTest(TestCase):
             helpers.hyperlinked_object(location, "foo"),
             f'<a href="/dcim/locations/{location.pk}/" title="An important location">{location!s}</a>',
         )
+
+    def test_hyperlinked_field(self):
+        self.assertEqual(helpers.hyperlinked_field(None), helpers.placeholder(None))
+        for hyperlink in ["https://example.com/a?b=c", "/dcim/locations/", "mailto:admin@example.com"]:
+            with self.subTest(hyperlink=hyperlink):
+                self.assertEqual(
+                    helpers.hyperlinked_field("Text", hyperlink), format_html('<a href="{}">Text</a>', hyperlink)
+                )
+        self.assertEqual(
+            helpers.hyperlinked_field("https://example.com/"),
+            '<a href="https://example.com/">https://example.com/</a>',
+        )
+
+    def test_hyperlinked_field_disallowed_scheme_renders_text(self):
+        for hyperlink in [
+            "javascript:alert('xss')",
+            "  JavaScript:alert('xss')",
+            "\x01javascript:alert('xss')",
+            "data:text/html,<script>alert('xss')</script>",
+        ]:
+            with self.subTest(hyperlink=hyperlink):
+                rendered = helpers.hyperlinked_field(hyperlink)
+                self.assertNotIn("<a", rendered)
+                self.assertNotIn("<script>", rendered)
+                self.assertEqual(rendered, format_html("{}", hyperlink))
+                self.assertEqual(helpers.hyperlinked_field("Text", hyperlink), "Text")
 
     def test_hyperlinked_email(self):
         self.assertEqual(
@@ -105,6 +136,47 @@ class NautobotTemplatetagsHelperTest(TestCase):
             helpers.add_html_id('Hello\n<div class="...">\nGoodbye\n</div>', "my-div"),
             'Hello\n<div id="my-div" class="...">\nGoodbye\n</div>',
         )
+
+    def test_toast(self):
+        buttons = format_html('<button type="button">Confirm</button>')
+        self.assertTrue(helpers.toast("Message")["autohide"])
+        self.assertFalse(helpers.toast("Message", buttons=buttons)["autohide"])
+        self.assertTrue(helpers.toast("Message", autohide=True, buttons=buttons)["autohide"])
+
+        self.assertIn("mdi-lightbulb-on-outline", helpers.toast("Message")["icon"])
+        self.assertIn("mdi-check-circle-outline", helpers.toast("Message", status="success")["icon"])
+        self.assertIn("nautobot_chevron.svg", helpers.toast("Message", status="primary")["icon"])
+        self.assertEqual(helpers.toast("Message", icon=format_html("<i></i>"))["icon"], "<i></i>")
+
+        self.assertEqual(helpers.toast("Message")["delay"], 5000)
+
+        self.assertTrue(helpers.toast("Message")["html_id"].startswith("toast_"))
+        self.assertEqual(helpers.toast("Message", html_id="my-toast")["html_id"], "my-toast")
+
+    def test_toast_escapes_unsafe_content(self):
+        template = Template("{% load helpers %}{% toast buttons=buttons content=content icon=icon title=title %}")
+        unsafe = "<script>alert(1)</script>"
+
+        rendered = template.render(
+            Context({"buttons": unsafe, "content": unsafe, "icon": unsafe, "title": "<b>Hi</b>"})
+        )
+        self.assertNotIn("<script>", rendered)
+        self.assertEqual(rendered.count("&lt;script&gt;"), 3)
+        self.assertNotIn("<b>Hi</b>", rendered)
+
+        rendered = template.render(
+            Context(
+                {
+                    "buttons": format_html('<button type="button">Confirm</button>'),
+                    "content": format_html('<a href="/dcim/devices/">Device</a>'),
+                    "icon": format_html('<span class="mdi mdi-check"></span>'),
+                    "title": "Created",
+                }
+            )
+        )
+        self.assertIn('<button type="button">Confirm</button>', rendered)
+        self.assertIn('<a href="/dcim/devices/">Device</a>', rendered)
+        self.assertIn('<span class="mdi mdi-check"></span>', rendered)
 
     def test_render_markdown(self):
         self.assertTrue(callable(helpers.render_markdown))
@@ -219,6 +291,18 @@ class NautobotTemplatetagsHelperTest(TestCase):
         self.assertEqual(helpers.bettertitle("myTITle"), "MyTITle")
         self.assertEqual(helpers.bettertitle("mytitle"), "Mytitle")
         self.assertEqual(helpers.bettertitle("my title"), "My Title")
+
+    def test_humanize_duration(self):
+        self.assertEqual(helpers.humanize_duration(None), "")
+        self.assertEqual(helpers.humanize_duration(datetime.timedelta(seconds=0)), "<1s")
+        self.assertEqual(helpers.humanize_duration(datetime.timedelta(milliseconds=340)), "<1s")
+        self.assertEqual(helpers.humanize_duration(datetime.timedelta(seconds=9)), "9s")
+        self.assertEqual(helpers.humanize_duration(datetime.timedelta(seconds=59)), "59s")
+        self.assertEqual(helpers.humanize_duration(datetime.timedelta(seconds=60)), "1m 0s")
+        self.assertEqual(helpers.humanize_duration(datetime.timedelta(seconds=192)), "3m 12s")
+        self.assertEqual(helpers.humanize_duration(datetime.timedelta(seconds=3600)), "1h 0m")
+        self.assertEqual(helpers.humanize_duration(datetime.timedelta(seconds=31300)), "8h 41m")
+        self.assertEqual(helpers.humanize_duration(datetime.timedelta(days=1, seconds=10800)), "1d 3h")
 
     def test_humanize_speed(self):
         self.assertEqual(helpers.humanize_speed(1544), "1.544 Mbps")
@@ -508,6 +592,19 @@ class NautobotTemplatetagsHelperTest(TestCase):
             helpers.hyperlinked_object_target_new_tab(location, "foo"),
             f'<a href="/dcim/locations/{location.pk}/" title="An important location" target="_blank" rel="noreferrer">{location!s}</a>',
         )
+
+    def test_hyperlink_filters_can_display_objects_of_any_app_outside_jinja(self):
+        """Assert Python callers and Django templates can display an object of an app user-authored templates cannot reach.
+
+        Detail panels and tables use these filters for related objects, and an App may relate to a model of any app.
+        """
+        user = User.objects.create_user(username="hyperlink-any-app-testuser")
+        social = UserSocialAuth.objects.create(user=user, provider="test-provider", uid="test-uid")
+        for filter_name in ("hyperlinked_object", "hyperlinked_object_target_new_tab"):
+            with self.subTest(filter_name=filter_name):
+                self.assertEqual(getattr(helpers, filter_name)(social, "uid"), "test-uid")
+                template = Template(f"{{% load helpers %}}{{{{ social|{filter_name}:'uid' }}}}")
+                self.assertEqual(template.render(Context({"social": social})), "test-uid")
 
     def test_dbm(self):
         self.assertEqual(

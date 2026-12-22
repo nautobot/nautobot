@@ -1,5 +1,6 @@
 from datetime import datetime, timedelta, timezone as dt_timezone
 from http import HTTPStatus
+import json
 import re
 from unittest import mock
 import urllib.parse
@@ -13,8 +14,10 @@ from django.contrib.contenttypes.models import ContentType
 from django.contrib.messages import get_messages
 from django.core.exceptions import ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db.models import Q
+from django.db import connection
+from django.db.models import Count, Q
 from django.test import override_settings, RequestFactory, tag
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.formats import date_format
@@ -33,6 +36,7 @@ from nautobot.core.testing import (
 )
 from nautobot.core.testing.utils import extract_page_title, get_deletable_objects, post_data
 from nautobot.core.ui.object_detail import _JobModalButton
+from nautobot.core.utils.data import render_jinja2
 from nautobot.core.utils.permissions import get_permission_for_model
 from nautobot.dcim.choices import InterfaceDuplexChoices, InterfaceModeChoices, InterfaceTypeChoices
 from nautobot.dcim.models import (
@@ -71,6 +75,10 @@ from nautobot.extras.models import (
     ApprovalWorkflowStage,
     ApprovalWorkflowStageDefinition,
     ApprovalWorkflowStageResponse,
+    ArchivedJobConsoleEntry,
+    ArchivedJobLogEntry,
+    ArchivedJobResult,
+    ArchivedObjectChange,
     ComputedField,
     ConfigContext,
     ConfigContextSchema,
@@ -113,6 +121,13 @@ from nautobot.extras.models import (
     Webhook,
 )
 from nautobot.extras.registry import registry
+from nautobot.extras.templatetags.custom_links import (
+    DISABLED_DROPDOWN_LINK,
+    DISABLED_LINK_BUTTON,
+    DROPDOWN_DIVIDER,
+    DROPDOWN_GROUP,
+    DROPDOWN_TRIGGER,
+)
 from nautobot.extras.templatetags.job_buttons import NO_CONFIRM_BUTTON
 from nautobot.extras.tests.constants import BIG_GRAPHQL_DEVICE_QUERY
 from nautobot.extras.tests.test_jobs import get_job_class_and_model
@@ -763,7 +778,7 @@ class ApprovalWorkflowViewTestCase(
             self.assertBodyContains(response, "Are you sure you want to cancel")
             self.assertBodyContains(response, "Comments")
             # text area is empty
-            expected_comment_area = '<textarea name="comments" cols="40" rows="10" class="form-control" placeholder="Comments" aria-describedby="id_comments_helptext" id="id_comments"></textarea>'
+            expected_comment_area = '<textarea name="comments" cols="40" rows="10" class="form-control" aria-describedby="id_comments_helptext" id="id_comments"></textarea>'
             self.assertContains(response, expected_comment_area, html=True)
 
         with self.subTest("with existing comments"):
@@ -796,7 +811,7 @@ class ApprovalWorkflowViewTestCase(
             self.assertBodyContains(response, "Are you sure you want to cancel")
             self.assertBodyContains(response, "Comments")
             # text area is not empty
-            expected_comment_area = '<textarea name="comments" cols="40" rows="10" class="form-control" placeholder="Comments" aria-describedby="id_comments_helptext" id="id_comments">new comment</textarea>'
+            expected_comment_area = '<textarea name="comments" cols="40" rows="10" class="form-control" aria-describedby="id_comments_helptext" id="id_comments">new comment</textarea>'
             self.assertContains(response, expected_comment_area, html=True)
 
     def test_cancel_workflow_post(self):
@@ -1126,7 +1141,9 @@ class ApprovalWorkflowStageViewTestCase(
         """Test the approve endpoint."""
         approval_workflow_stage = ApprovalWorkflowStage.objects.first()
         self.client.force_login(self.user)
-        self.add_permissions("extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage")
+        self.add_permissions(
+            "extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage", "extras.change_scheduledjob"
+        )
 
         # Try GET with model-level permission but not belonging to the approver group
         url = reverse("extras:approvalworkflowstage_approve", args=[approval_workflow_stage.pk])
@@ -1173,6 +1190,38 @@ class ApprovalWorkflowStageViewTestCase(
         self.assertBodyContains(response, "Approval Date")  # Assert the approval date is present
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_approve_and_deny_require_change_permission_on_the_object_under_review(self):
+        approval_workflow_stage = ApprovalWorkflowStage.objects.first()
+        object_under_review = approval_workflow_stage.approval_workflow.object_under_review
+        other_scheduled_job = ScheduledJob.objects.exclude(pk=object_under_review.pk).first()
+        approval_workflow_stage.approval_workflow_stage_definition.approver_group.user_set.add(self.user)
+        self.add_permissions("extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage")
+        self.add_permissions("extras.change_scheduledjob", constraints={"pk": str(other_scheduled_job.pk)})
+        responses = ApprovalWorkflowStageResponse.objects.filter(approval_workflow_stage=approval_workflow_stage)
+
+        for action in ("approve", "deny"):
+            url = reverse(f"extras:approvalworkflowstage_{action}", args=[approval_workflow_stage.pk])
+            with self.subTest(action=action, method="GET"):
+                response = self.client.get(url, follow=True)
+                self.assertBodyContains(
+                    response,
+                    "You do not have the extras.change_scheduledjob permission on the scheduled job under review.",
+                )
+            with self.subTest(action=action, method="POST"):
+                response = self.client.post(url, data=post_data({"comments": "Decided"}), follow=True)
+                self.assertBodyContains(
+                    response,
+                    "You do not have the extras.change_scheduledjob permission on the scheduled job under review.",
+                )
+                self.assertFalse(responses.exists())
+
+        self.remove_permissions("extras.change_scheduledjob")
+        self.add_permissions("extras.change_scheduledjob", constraints={"pk": str(object_under_review.pk)})
+        url = reverse("extras:approvalworkflowstage_approve", args=[approval_workflow_stage.pk])
+        self.client.post(url, data=post_data({"comments": "Approved"}), follow=True)
+        self.assertTrue(responses.filter(state=ApprovalWorkflowStateChoices.APPROVED).exists())
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_approve_stage_with_existing_comment_endpoint(self):
         """Test the approve stage with existing comment endpoint."""
         approval_workflow_stage = ApprovalWorkflowStage.objects.first()
@@ -1189,7 +1238,9 @@ class ApprovalWorkflowStageViewTestCase(
             1,
         )
         self.client.force_login(self.user)
-        self.add_permissions("extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage")
+        self.add_permissions(
+            "extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage", "extras.change_scheduledjob"
+        )
 
         # Try GET with model-level permission
         approval_workflow_stage.approval_workflow_stage_definition.approver_group.user_set.add(self.user)
@@ -1237,7 +1288,9 @@ class ApprovalWorkflowStageViewTestCase(
     def test_deny_endpoint(self):
         """Test the deny endpoint."""
         approval_workflow_stage = ApprovalWorkflowStage.objects.first()
-        self.add_permissions("extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage")
+        self.add_permissions(
+            "extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage", "extras.change_scheduledjob"
+        )
 
         # Try GET with model-level permission but not belonging to the approver group
         url = reverse("extras:approvalworkflowstage_deny", args=[approval_workflow_stage.pk])
@@ -1300,7 +1353,9 @@ class ApprovalWorkflowStageViewTestCase(
             1,
         )
         self.client.force_login(self.user)
-        self.add_permissions("extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage")
+        self.add_permissions(
+            "extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage", "extras.change_scheduledjob"
+        )
 
         # Try GET with model-level permission
         approval_workflow_stage.approval_workflow_stage_definition.approver_group.user_set.add(self.user)
@@ -1346,6 +1401,33 @@ class ApprovalWorkflowStageViewTestCase(
         response = self.client.get(url, follow=True)
         self.assertHttpStatus(response, 200)
         self.assertBodyContains(response, "Can not deny canceled approval workflow.")
+
+    def test_approve_or_deny_later_stage_before_earlier_stage_is_decided(self):
+        approval_workflow = self.approval_workflows[0]
+        first_stage, later_stage = approval_workflow.approval_workflow_stages.order_by(
+            "approval_workflow_stage_definition__sequence"
+        )[:2]
+        later_stage.approval_workflow_stage_definition.approver_group.user_set.add(self.user)
+        self.add_permissions("extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage")
+
+        for action in ("approve", "deny"):
+            url = reverse(f"extras:approvalworkflowstage_{action}", args=[later_stage.pk])
+            for method in ("get", "post"):
+                with self.subTest(action=action, method=method):
+                    if method == "get":
+                        response = self.client.get(url, follow=True)
+                    else:
+                        response = self.client.post(url, data=post_data({"comments": "Out of order"}), follow=True)
+                    self.assertHttpStatus(response, 200)
+                    self.assertBodyContains(response, f"Can not {action} a stage that is not active.")
+
+        self.assertFalse(ApprovalWorkflowStageResponse.objects.filter(approval_workflow_stage=later_stage).exists())
+        later_stage.refresh_from_db()
+        self.assertEqual(later_stage.state, ApprovalWorkflowStateChoices.PENDING)
+        first_stage.refresh_from_db()
+        self.assertEqual(first_stage.state, ApprovalWorkflowStateChoices.PENDING)
+        approval_workflow.refresh_from_db()
+        self.assertEqual(approval_workflow.current_state, ApprovalWorkflowStateChoices.PENDING)
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_comment_endpoint(self):
@@ -1454,7 +1536,7 @@ class ApprovalWorkflowStageViewTestCase(
         url = reverse("extras:approvalworkflowstage_comment", args=[approval_workflow_stage.pk])
         response = self.client.get(url)
         self.assertHttpStatus(response, 200)
-        expected_object_comment = '<textarea name="comments" cols="40" rows="10" class="form-control" placeholder="Comments" aria-describedby="id_comments_helptext" id="id_comments"></textarea>'
+        expected_object_comment = '<textarea name="comments" cols="40" rows="10" class="form-control" aria-describedby="id_comments_helptext" id="id_comments"></textarea>'
         self.assertContains(response, expected_object_comment, html=True)  # Assert empty textarea
 
         request = {
@@ -1563,6 +1645,283 @@ class ApprovalWorkflowStageViewTestCase(
             response = self.client.get(url)
             self.assertHttpStatus(response, 200)
             self.assertBodyContains(response, marker)
+
+
+class ArchivedJobResultTestCase(ViewTestCases.GetObjectViewTestCase, ViewTestCases.ListObjectsViewTestCase):
+    model = ArchivedJobResult
+
+    def test_get_joblogentrytable_anonymous(self):
+        url = reverse("extras:archivedjobresult_log-table", kwargs={"pk": ArchivedJobResult.objects.first().pk})
+        self.client.logout()
+        response = self.client.get(url, follow=True)
+        self.assertHttpStatus(response, 200)
+        self.assertRedirects(response, f"/login/?next={url}")
+
+    def test_get_joblogentrytable_without_permission(self):
+        url = reverse("extras:archivedjobresult_log-table", kwargs={"pk": ArchivedJobResult.objects.first().pk})
+        response = self.client.get(url)
+        self.assertHttpStatus(response, [403, 404])
+
+    def test_get_joblogentrytable_with_permission(self):
+        instance = ArchivedJobResult.objects.filter(job_log_entries__isnull=False).first()
+        url = reverse("extras:archivedjobresult_log-table", kwargs={"pk": instance.pk})
+        self.add_permissions("extras.view_archivedjobresult", "extras.view_archivedjoblogentry")
+        response = self.client.get(url)
+        self.assertBodyContains(response, instance.job_log_entries.first().message)
+
+    def test_get_joblogentrytable_with_filter_q(self):
+        """Test that the q parameter filters log entries by message."""
+        instance = ArchivedJobResult.objects.filter(job_log_entries__isnull=False).first()
+        url = reverse("extras:archivedjobresult_log-table", kwargs={"pk": instance.pk})
+        self.add_permissions("extras.view_archivedjobresult", "extras.view_archivedjoblogentry")
+
+        # Matching filter
+        response = self.client.get(url, {"q": instance.job_log_entries.first().message})
+        self.assertHttpStatus(response, 200)
+        self.assertBodyContains(response, instance.job_log_entries.first().message)
+
+        # Non-matching filter
+        response = self.client.get(url, {"q": "nonexistent-message-xyz"})
+        self.assertHttpStatus(response, 200)
+        response_content = response.content.decode(response.charset)
+        self.assertNotIn(instance.job_log_entries.first().message, response_content)
+
+    def test_htmx_joblogentrytable_completed_job(self):
+        """Test HTMX request for a completed job does not include the poller."""
+        url = reverse("extras:archivedjobresult_log-table", kwargs={"pk": ArchivedJobResult.objects.first().pk})
+        self.add_permissions("extras.view_archivedjobresult", "extras.view_archivedjoblogentry")
+
+        response = self.client.get(url, HTTP_HX_REQUEST="true")
+        self.assertHttpStatus(response, 200)
+        response_content = response.content.decode(response.charset)
+        self.assertNotIn("log-table-poller", response_content)
+
+    def _get_advanced_tab_panel(self, label):
+        """Return the Advanced-tab panel with the given label from the ArchivedJobResult detail view definition."""
+        content = views.ArchivedJobResultUIViewSet.object_detail_content
+        advanced_tab = next(tab for tab in content.tabs if tab.label == "Advanced")
+        return next(panel for panel in advanced_tab.panels if panel.label == label)
+
+    def test_advanced_tab_panels_do_not_poll_when_job_complete(self):
+        """Worker and Traceback panels should stop polling once the job has reached a terminal state (#9208)."""
+        self.add_permissions("extras.view_archivedjobresult")
+        url = ArchivedJobResult.objects.first().get_absolute_url()
+
+        for label in ("Worker", "Traceback"):
+            with self.subTest(panel=label):
+                panel = self._get_advanced_tab_panel(label)
+                response = self.client.get(url, {"component_id": panel.component_id}, HTTP_HX_REQUEST="true")
+                self.assertHttpStatus(response, 200)
+                content = response.content.decode(response.charset)
+                self.assertNotIn('hx-trigger="every 3s"', content)
+
+    def test_joblogentrytable_vary_header(self):
+        """Test that Vary header includes HX-Request for proper caching."""
+        url = reverse("extras:archivedjobresult_log-table", kwargs={"pk": ArchivedJobResult.objects.first().pk})
+        self.add_permissions("extras.view_archivedjobresult", "extras.view_archivedjoblogentry")
+
+        # Regular request
+        response = self.client.get(url)
+        self.assertIn("HX-Request", response.get("Vary", ""))
+
+        # HTMX request
+        response = self.client.get(url, HTTP_HX_REQUEST="true")
+        self.assertIn("HX-Request", response.get("Vary", ""))
+
+    def test_get_joblogentrytable_with_constrained_permission(self):
+        """Test that constrained permissions filter log entries correctly."""
+        instance = ArchivedJobResult.objects.annotate(jl_count=Count("job_log_entries")).filter(jl_count__gte=2).first()
+        url = reverse("extras:archivedjobresult_log-table", kwargs={"pk": instance.pk})
+        self.add_permissions("extras.view_archivedjobresult")
+
+        # Create constrained permission that allows viewing only the first entry
+        obj_perm = ObjectPermission(name="View limited log entries", actions=["view"])
+        obj_perm.save()
+        obj_perm.users.add(self.user)
+        obj_perm.object_types.add(ContentType.objects.get_for_model(ArchivedJobLogEntry))
+        # Add constraint to only show first entry
+        obj_perm.constraints = {"id__in": [instance.job_log_entries.first().id]}
+        obj_perm.save()
+
+        response = self.client.get(url)
+
+        # Should see allowed entry
+        self.assertBodyContains(response, instance.job_log_entries.first().message)
+        # Should NOT see restricted entry
+        response_raw_content = response.content.decode(response.charset)
+        self.assertNotIn(instance.job_log_entries.last().message, response_raw_content)
+
+    # TODO test with constrained permissions on ArchivedJobResult records
+
+    def test_get_console_entries_anonymous(self):
+        """Test that anonymous users are redirected to login."""
+        url = reverse(
+            "extras:archivedjobresult_job_console_entries", kwargs={"pk": ArchivedJobResult.objects.first().pk}
+        )
+        self.client.logout()
+        response = self.client.get(url, follow=True)
+        self.assertHttpStatus(response, 200)
+        self.assertRedirects(response, f"/login/?next={url}")
+
+    def test_get_console_entries_without_permission(self):
+        """Test that users without permission get 403."""
+        url = reverse(
+            "extras:archivedjobresult_job_console_entries", kwargs={"pk": ArchivedJobResult.objects.first().pk}
+        )
+        self.add_permissions("extras.view_archivedjobresult")
+        response = self.client.get(url)
+        self.assertHttpStatus(response, [403, 404])
+
+    def test_get_console_entries_with_constrained_permission(self):
+        """Test that constrained permissions filter console entries correctly."""
+        instance = (
+            ArchivedJobResult.objects.annotate(jc_count=Count("job_console_entries")).filter(jc_count__gte=2).first()
+        )
+        url = reverse("extras:archivedjobresult_job_console_entries", kwargs={"pk": instance.pk})
+        self.add_permissions("extras.view_archivedjobresult")
+
+        # Create constrained permission that allows viewing only the first entry
+        obj_perm = ObjectPermission(name="View limited console entries", actions=["view"])
+        obj_perm.save()
+        obj_perm.users.add(self.user)
+        obj_perm.object_types.add(ContentType.objects.get_for_model(ArchivedJobConsoleEntry))
+        # Add constraint to only show first entry
+        obj_perm.constraints = {"id__in": [instance.job_console_entries.first().id]}
+        obj_perm.save()
+
+        response = self.client.get(url)
+
+        # Should see allowed entries
+        self.assertBodyContains(response, instance.job_console_entries.first().text)
+        # Should NOT see restricted entry
+        response_raw_content = response.content.decode(response.charset)
+        self.assertNotIn(instance.job_console_entries.last().text, response_raw_content)
+
+    def test_get_console_entries_with_permission(self):
+        """Test full page load for completed job (no polling)."""
+        instance = (
+            ArchivedJobResult.objects.annotate(jc_count=Count("job_console_entries")).filter(jc_count__gte=2).first()
+        )
+        url = reverse("extras:archivedjobresult_job_console_entries", kwargs={"pk": instance.pk})
+        self.add_permissions("extras.view_archivedjobresult", "extras.view_archivedjobconsoleentry")
+        response = self.client.get(url)
+
+        self.assertHttpStatus(response, 200)
+        self.assertBodyContains(response, instance.job_console_entries.first().text)
+        self.assertBodyContains(response, instance.job_console_entries.last().text)
+        # Should NOT show polling message for completed jobs
+        response_raw_content = response.content.decode(response.charset)
+        self.assertNotIn("updating every 2 seconds...", response_raw_content)
+        self.assertNotIn("htmx-poller", response_raw_content)
+
+    def test_export_job_console_entries_anonymous(self):
+        """Test that anonymous users are redirected to login."""
+        url = reverse(
+            "extras:archivedjobresult_export_job_console_entries", kwargs={"pk": ArchivedJobResult.objects.first().pk}
+        )
+        self.client.logout()
+        response = self.client.get(url, follow=True)
+        self.assertHttpStatus(response, 200)
+        self.assertRedirects(response, f"/login/?next={url}")
+
+    def test_export_job_console_entries_without_permission(self):
+        """Test that users without permission get 403."""
+        url = reverse(
+            "extras:archivedjobresult_export_job_console_entries", kwargs={"pk": ArchivedJobResult.objects.first().pk}
+        )
+        self.add_permissions("extras.view_archivedjobresult")
+        response = self.client.get(url)
+        self.assertHttpStatus(response, [403, 404])
+
+    def test_export_job_console_entries_with_permission(self):
+        """Test that a user with permission can download the console entries as a text file."""
+        url = reverse(
+            "extras:archivedjobresult_export_job_console_entries", kwargs={"pk": ArchivedJobResult.objects.first().pk}
+        )
+        self.add_permissions("extras.view_archivedjobresult", "extras.view_archivedjobconsoleentry")
+        response = self.client.get(url)
+
+        self.assertHttpStatus(response, 200)
+        self.assertEqual(response["Content-Type"], "text/plain; charset=utf-8")
+        filename = (
+            f"{settings.BRANDING_PREPENDED_FILENAME}job_console_entries_{ArchivedJobResult.objects.first().pk}.txt"
+        )
+        self.assertEqual(response["Content-Disposition"], f'attachment; filename="{filename}"')
+
+    def test_export_job_console_entries_with_constrained_permission(self):
+        """Test that constrained permissions filter console entries correctly."""
+        instance = (
+            ArchivedJobResult.objects.annotate(jc_count=Count("job_console_entries")).filter(jc_count__gte=2).first()
+        )
+        url = reverse("extras:archivedjobresult_export_job_console_entries", kwargs={"pk": instance.pk})
+        self.add_permissions("extras.view_archivedjobresult")
+
+        # Create constrained permission that allows viewing only the first entry
+        obj_perm = ObjectPermission(name="View limited console entries", actions=["view"])
+        obj_perm.save()
+        obj_perm.users.add(self.user)
+        obj_perm.object_types.add(ContentType.objects.get_for_model(ArchivedJobConsoleEntry))
+        # Add constraint to only show first entry
+        obj_perm.constraints = {"id__in": [instance.job_console_entries.first().id]}
+        obj_perm.save()
+
+        response = self.client.get(url)
+
+        # Should NOT see restricted entry
+        response_raw_content = response.content.decode(response.charset)
+        self.assertNotIn(instance.job_console_entries.last().text, response_raw_content)
+        # Should see allowed entries
+        self.assertIn(instance.job_console_entries.first().text, response_raw_content)
+
+
+class ArchivedObjectChangeTestCase(ViewTestCases.GetObjectViewTestCase, ViewTestCases.ListObjectsViewTestCase):
+    model = ArchivedObjectChange
+
+    @override_settings(PAGINATE_COUNT=50)
+    def test_list_objects_linkifies_changed_objects_efficiently(self):
+        self.add_permissions("extras.view_archivedobjectchange")
+
+        # Create 20 ArchivedObjectChanges for one Location, and 20 more for distinct Statuses (sharing a content-type)
+        location = Location.objects.first()
+        for i in range(20):
+            oc = location.to_objectchange("update")
+            oc.request_id = uuid.uuid4()
+            oc.save()
+            ArchivedObjectChange.from_object_change(oc).save()
+            oc = Status.objects.all()[i].to_objectchange("update")
+            oc.request_id = uuid.uuid4()
+            oc.save()
+            ArchivedObjectChange.from_object_change(oc).save()
+
+        # Get the table and assert that the number of queries is not N+1
+        with CaptureQueriesContext(connection) as captured:
+            response = self.client.get(self._get_url("list"), headers={"HX-Request": "true"})
+        self.assertHttpStatus(response, 200)
+        response_body = response.content.decode(response.charset)
+        self.assertLess(len(captured), settings.PAGINATE_COUNT)
+
+        # Assert that object URLs are included:
+        at_least_one_url = False
+        for record in response.context["table"].data.data[: settings.PAGINATE_COUNT]:
+            changed_obj = None
+            if record.changed_object_type:
+                changed_obj = (
+                    record.changed_object_type.model_class()._base_manager.filter(pk=record.changed_object_id).first()
+                )
+            if changed_obj is not None:
+                try:
+                    self.assertIn(changed_obj.get_absolute_url(), response_body)
+                    at_least_one_url = True
+                except AttributeError:
+                    continue
+        self.assertTrue(at_least_one_url, "No changed-object URLs were present in the table?")
+
+    def test_diff_panel_loads_diff_viewer(self):
+        """Make sure the JS code needed to initialize the diff view rendering is present in the page."""
+        instance = self._get_queryset().first()
+        self.add_permissions(f"{self.model._meta.app_label}.view_{self.model._meta.model_name}")
+        body = self.client.get(instance.get_absolute_url()).content.decode()
+        self.assertIn("js/editor.js", body)
 
 
 class ComputedFieldTestCase(
@@ -1964,6 +2323,100 @@ class ContactTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         self.assertEqual(contact_association.associated_object_id, self.form_data["associated_object_id"])
         self.assertEqual(contact_association.role.pk, self.form_data["role"])
         self.assertEqual(contact_association.status.pk, self.form_data["status"])
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_create_new_contact_add_another(self):
+        """With `_addanother`, creating and assigning a contact redirects back to the form, keeping the query string
+        that identifies the object to assign the next contact to."""
+        self.add_permissions("extras.add_contact", "extras.add_contactassociation")
+        circuit = Circuit.objects.first()
+        circuit_type = ContentType.objects.get_for_model(Circuit)
+        url = (
+            f"{reverse('extras:object_contact_add')}"
+            f"?associated_object_type={circuit_type.pk}&associated_object_id={circuit.pk}"
+        )
+        data = {
+            **self.form_data,
+            "associated_object_type": circuit_type.pk,
+            "associated_object_id": circuit.pk,
+            "role": Role.objects.get_for_model(ContactAssociation).first().pk,
+            "status": Status.objects.get_for_model(ContactAssociation).first().pk,
+            "_addanother": "",
+        }
+        response = self.client.post(url, data=post_data(data))
+        self.assertHttpStatus(response, 302)
+        self.assertEqual(response.url, url)
+        self.assertTrue(
+            ContactAssociation.objects.filter(contact__name="new contact", associated_object_id=circuit.pk).exists()
+        )
+
+    def test_new_contact_and_new_team_forms_check_the_new_contact_association(self):
+        permitted_circuit, hidden_circuit = Circuit.objects.all()[:2]
+        contact_association_type = ContentType.objects.get_for_model(ContactAssociation)
+        role = Role.objects.create(name="Permitted contact role")
+        other_role = Role.objects.create(name="Other contact role")
+        role.content_types.add(contact_association_type)
+        other_role.content_types.add(contact_association_type)
+        non_contact_role = Role.objects.create(name="Role without contact associations")
+        association_data = {
+            "associated_object_type": ContentType.objects.get_for_model(Circuit).pk,
+            "role": role.pk,
+            "status": Status.objects.get_for_model(ContactAssociation).first().pk,
+        }
+        new_object_forms = (
+            ("extras:object_contact_add", "extras.add_contact", Contact, "contact", self.form_data),
+            ("extras:object_team_add", "extras.add_team", Team, "team", {"name": "New team"}),
+        )
+
+        def post(url, form_data, circuit, **overrides):
+            data = {**form_data, **association_data, "associated_object_id": circuit.pk, **overrides}
+            return self.client.post(url, data=post_data(data))
+
+        for url_name, add_permission, model, association_field, form_data in new_object_forms:
+            ObjectPermission.objects.all().delete()
+            self.add_permissions(add_permission, "extras.view_role", "extras.view_status")
+            self.add_permissions("circuits.view_circuit", constraints={"pk": str(permitted_circuit.pk)})
+            url = reverse(url_name)
+            created = model.objects.filter(name=form_data["name"])
+
+            with self.subTest(url_name, case="without extras.add_contactassociation"):
+                self.assertHttpStatus(post(url, form_data, permitted_circuit), 200)
+                self.assertFalse(created.exists())
+
+            self.add_permissions("extras.add_contactassociation", constraints={"role": str(other_role.pk)})
+            with self.subTest(url_name, case="association outside the add permission constraints"):
+                self.assertHttpStatus(post(url, form_data, permitted_circuit), 200)
+                self.assertFalse(created.exists())
+
+            self.remove_permissions("extras.add_contactassociation")
+            self.add_permissions("extras.add_contactassociation")
+            with self.subTest(url_name, case="associated object that the user cannot view"):
+                self.assertHttpStatus(post(url, form_data, hidden_circuit), 200)
+                self.assertFalse(created.exists())
+
+            with self.subTest(url_name, case="content type that cannot have contacts"):
+                content_type = ContentType.objects.get_for_model(ContentType).pk
+                self.assertHttpStatus(post(url, form_data, permitted_circuit, associated_object_type=content_type), 200)
+                self.assertFalse(created.exists())
+
+            with self.subTest(url_name, case="role that is not valid for contact associations"):
+                self.assertHttpStatus(post(url, form_data, permitted_circuit, role=non_contact_role.pk), 200)
+                self.assertFalse(created.exists())
+
+            with self.subTest(url_name, case="validation error on a field that the form does not have"):
+                error = ValidationError({association_field: "Rejected by a custom validator."})
+                with mock.patch.object(ContactAssociation, "clean", side_effect=error):
+                    response = post(url, form_data, permitted_circuit)
+                self.assertBodyContains(response, "Rejected by a custom validator.")
+                self.assertFalse(created.exists())
+
+            with self.subTest(url_name, case="permitted"):
+                self.assertHttpStatus(post(url, form_data, permitted_circuit), 302)
+                self.assertTrue(
+                    ContactAssociation.objects.filter(
+                        **{f"{association_field}__in": created}, associated_object_id=permitted_circuit.pk
+                    ).exists()
+                )
 
 
 class ContactAssociationTestCase(
@@ -2536,41 +2989,188 @@ class CustomLinkRenderingTestCase(TestCase):
 
     user_permissions = ["dcim.view_location"]
 
-    def test_view_object_with_custom_link(self):
+    @classmethod
+    def setUpTestData(cls):
+        cls.content_type = ContentType.objects.get_for_model(Location)
+        location_type = LocationType.objects.get(name="Campus")
+        status = Status.objects.get_for_model(Location).first()
+        cls.location = Location(name="Test Location", location_type=location_type, status=status)
+        cls.location.save()
+
+    def test_view_object_with_single_custom_link(self):
         customlink = CustomLink(
-            content_type=ContentType.objects.get_for_model(Location),
+            content_type=self.content_type,
             name="Test",
             text="FOO {{ obj.name }} BAR",
             target_url="http://example.com/?location={{ obj.name }}",
-            new_window=False,
+            new_window=True,
         )
         customlink.save()
-        location_type = LocationType.objects.get(name="Campus")
-        status = Status.objects.get_for_model(Location).first()
-        location = Location(name="Test Location", location_type=location_type, status=status)
-        location.save()
 
-        response = self.client.get(location.get_absolute_url(), follow=True)
+        response = self.client.get(self.location.get_absolute_url(), follow=True)
         self.assertEqual(response.status_code, 200)
         content = extract_page_body(response.content.decode(response.charset))
-        self.assertIn(f"FOO {location.name} BAR", content, content)
+        self.assertIn(f"FOO {self.location.name} BAR", content, content)
+        self.assertInHTML(
+            f'<a href="http://example.com/?location={self.location.name}" target="_blank" class="btn btn-secondary">'
+            f'<span aria-hidden="true" class="mdi mdi-link-variant me-4"></span>FOO {self.location.name} BAR</a>',
+            content,
+        )
+
+    def test_view_object_with_single_grouped_custom_link(self):
+        customlink = CustomLink(
+            content_type=self.content_type,
+            name="Test",
+            text="Link 1",
+            target_url="http://example.com/1",
+            group_name="Group 1",
+            button_class="primary",
+            new_window=False,
+        )
+        customlink.validated_save()
+
+        response = self.client.get(self.location.get_absolute_url(), follow=True)
+        self.assertEqual(response.status_code, 200)
+        content = extract_page_body(response.content.decode(response.charset))
+        self.assertInHTML(DROPDOWN_TRIGGER.format(css_class="primary", text="Group 1"), content)
+        self.assertInHTML('<li><a class="dropdown-item" href="http://example.com/1">Link 1</a></li>', content)
+
+    def test_view_object_with_single_custom_link_group(self):
+        for index, button_class in enumerate(["primary", "danger"], start=1):
+            customlink = CustomLink(
+                content_type=self.content_type,
+                name=f"Test {index}",
+                text=f"Link {index}",
+                target_url=f"http://example.com/{index}",
+                group_name="Group 1",
+                button_class=button_class,
+                new_window=False,
+            )
+            customlink.validated_save()
+
+        response = self.client.get(self.location.get_absolute_url(), follow=True)
+        self.assertEqual(response.status_code, 200)
+        content = extract_page_body(response.content.decode(response.charset))
+        self.assertInHTML(DROPDOWN_TRIGGER.format(css_class="primary", text="Group 1"), content)
+        self.assertInHTML('<li><a class="dropdown-item" href="http://example.com/1">Link 1</a></li>', content)
+        self.assertInHTML('<li><a class="dropdown-item" href="http://example.com/2">Link 2</a></li>', content)
+
+    def test_view_object_with_multiple_custom_links(self):
+        for index, button_class in enumerate(["primary", "default"], start=1):
+            customlink = CustomLink(
+                content_type=self.content_type,
+                name=f"Test {index}",
+                text=f"Link {index}",
+                target_url=f"http://example.com/{index}",
+                button_class=button_class,
+                new_window=False,
+            )
+            customlink.validated_save()
+
+        response = self.client.get(self.location.get_absolute_url(), follow=True)
+        self.assertEqual(response.status_code, 200)
+        content = extract_page_body(response.content.decode(response.charset))
+        self.assertInHTML(DROPDOWN_TRIGGER.format(css_class="secondary", text="Links"), content)
+        self.assertInHTML(
+            '<li><a class="dropdown-item text-primary" href="http://example.com/1">Link 1</a></li>', content
+        )
+        self.assertInHTML('<li><a class="dropdown-item" href="http://example.com/2">Link 2</a></li>', content)
+
+    def test_view_object_with_multiple_custom_link_groups(self):
+        for index, button_class in enumerate(["primary", "default"], start=1):
+            customlink = CustomLink(
+                content_type=self.content_type,
+                name=f"Test {index}",
+                text=f"Link {index}",
+                target_url=f"http://example.com/{index}",
+                group_name=f"Group {index}",
+                button_class=button_class,
+                new_window=False,
+            )
+            customlink.validated_save()
+
+        response = self.client.get(self.location.get_absolute_url(), follow=True)
+        self.assertEqual(response.status_code, 200)
+        content = extract_page_body(response.content.decode(response.charset))
+        self.assertInHTML(DROPDOWN_TRIGGER.format(css_class="secondary", text="Links"), content)
+        self.assertInHTML(DROPDOWN_GROUP.format(text="Group 1", links=""), content)
+        self.assertInHTML(
+            '<li><a class="dropdown-item ps-24 text-primary" href="http://example.com/1">Link 1</a></li>', content
+        )
+        self.assertInHTML(DROPDOWN_DIVIDER + DROPDOWN_GROUP.format(text="Group 2", links=""), content)
+        self.assertInHTML(DROPDOWN_DIVIDER, content, count=1)
+        self.assertInHTML('<li><a class="dropdown-item ps-24" href="http://example.com/2">Link 2</a></li>', content)
+
+    def test_view_object_with_grouped_and_ungrouped_custom_links(self):
+        for index, group_name in enumerate(["", "Group 1"], start=1):
+            customlink = CustomLink(
+                content_type=self.content_type,
+                name=f"Test {index}",
+                text=f"Link {index}",
+                target_url=f"http://example.com/{index}",
+                group_name=group_name,
+                button_class="danger",
+                new_window=False,
+            )
+            customlink.validated_save()
+
+        response = self.client.get(self.location.get_absolute_url(), follow=True)
+        self.assertEqual(response.status_code, 200)
+        content = extract_page_body(response.content.decode(response.charset))
+        self.assertInHTML(DROPDOWN_TRIGGER.format(css_class="secondary", text="Links"), content)
+        self.assertInHTML(
+            '<li><a class="dropdown-item text-danger" href="http://example.com/1">Link 1</a></li>', content
+        )
+        self.assertInHTML(DROPDOWN_DIVIDER + DROPDOWN_GROUP.format(text="Group 1", links=""), content)
+        self.assertInHTML(
+            '<li><a class="dropdown-item ps-24 text-danger" href="http://example.com/2">Link 2</a></li>', content
+        )
+
+    def test_view_object_with_single_failing_custom_link(self):
+        customlink = CustomLink(
+            content_type=self.content_type,
+            name="Test",
+            text="{{ 1 / 0 }}",
+            target_url="http://example.com/",
+            new_window=False,
+        )
+        customlink.validated_save()
+
+        response = self.client.get(self.location.get_absolute_url(), follow=True)
+        self.assertEqual(response.status_code, 200)
+        content = extract_page_body(response.content.decode(response.charset))
+        self.assertInHTML(DISABLED_LINK_BUTTON.format(css_class="", title="division by zero", text="Test"), content)
+
+    def test_view_object_with_multiple_custom_links_one_failing(self):
+        for index, text in enumerate(["Link 1", "{{ 1 / 0 }}"], start=1):
+            customlink = CustomLink(
+                content_type=self.content_type,
+                name=f"Test {index}",
+                text=text,
+                target_url=f"http://example.com/{index}",
+                new_window=False,
+            )
+            customlink.validated_save()
+
+        response = self.client.get(self.location.get_absolute_url(), follow=True)
+        self.assertEqual(response.status_code, 200)
+        content = extract_page_body(response.content.decode(response.charset))
+        self.assertInHTML(DROPDOWN_TRIGGER.format(css_class="secondary", text="Links"), content)
+        self.assertInHTML('<li><a class="dropdown-item" href="http://example.com/1">Link 1</a></li>', content)
+        self.assertInHTML(DISABLED_DROPDOWN_LINK.format(css_class="", title="division by zero", text="Test 2"), content)
 
     def test_view_object_with_unsafe_custom_link_text(self):
         """Ensure that custom links can't be used as a vector for injecting scripts or breaking HTML."""
         customlink = CustomLink(
-            content_type=ContentType.objects.get_for_model(Location),
+            content_type=self.content_type,
             name="Test",
             text='<script>alert("Hello world!")</script>',
             target_url="http://example.com/?location=None",
             new_window=False,
         )
         customlink.validated_save()
-        location_type = LocationType.objects.get(name="Campus")
-        status = Status.objects.get_for_model(Location).first()
-        location = Location(name="Test Location", location_type=location_type, status=status)
-        location.save()
 
-        response = self.client.get(location.get_absolute_url(), follow=True)
+        response = self.client.get(self.location.get_absolute_url(), follow=True)
         self.assertEqual(response.status_code, 200)
         content = extract_page_body(response.content.decode(response.charset))
         self.assertNotIn("<script>alert", content, content)
@@ -2580,19 +3180,15 @@ class CustomLinkRenderingTestCase(TestCase):
     def test_view_object_with_unsafe_custom_link_url(self):
         """Ensure that custom links can't be used as a vector for injecting scripts or breaking HTML."""
         customlink = CustomLink(
-            content_type=ContentType.objects.get_for_model(Location),
+            content_type=self.content_type,
             name="Test",
             text="Hello",
             target_url='"><script>alert("Hello world!")</script><a href="',
             new_window=False,
         )
         customlink.validated_save()
-        location_type = LocationType.objects.get(name="Campus")
-        status = Status.objects.get_for_model(Location).first()
-        location = Location(name="Test Location", location_type=location_type, status=status)
-        location.save()
 
-        response = self.client.get(location.get_absolute_url(), follow=True)
+        response = self.client.get(self.location.get_absolute_url(), follow=True)
         self.assertEqual(response.status_code, 200)
         content = extract_page_body(response.content.decode(response.charset))
         self.assertNotIn("<script>alert", content, content)
@@ -2602,19 +3198,15 @@ class CustomLinkRenderingTestCase(TestCase):
     def test_view_object_with_unsafe_custom_link_name(self):
         """Ensure that custom links can't be used as a vector for injecting scripts or breaking HTML."""
         customlink = CustomLink(
-            content_type=ContentType.objects.get_for_model(Location),
+            content_type=self.content_type,
             name='<script>alert("Hello World")</script>',
             text="Hello",
             target_url="http://example.com/?location={{ obj.name ",  # intentionally bad jinja2 to trigger error case
             new_window=False,
         )
         customlink.validated_save()
-        location_type = LocationType.objects.get(name="Campus")
-        status = Status.objects.get_for_model(Location).first()
-        location = Location(name="Test Location", location_type=location_type, status=status)
-        location.save()
 
-        response = self.client.get(location.get_absolute_url(), follow=True)
+        response = self.client.get(self.location.get_absolute_url(), follow=True)
         self.assertEqual(response.status_code, 200)
         content = extract_page_body(response.content.decode(response.charset))
         self.assertNotIn("<script>alert", content, content)
@@ -2658,6 +3250,68 @@ class CustomLinkRenderingTestCase(TestCase):
         content = extract_page_body(response.content.decode(response.charset))
         self.assertIn('href="/dcim/locations/"', content, content)
         self.assertNotIn("disallowed scheme", content, content)
+
+    def test_custom_link_render_error_has_tooltip(self):
+        """A custom link that fails to render shows its error in a tooltip on a wrapper around the disabled button."""
+        content_type = ContentType.objects.get_for_model(Location)
+        location_type = LocationType.objects.get(name="Campus")
+        status = Status.objects.get_for_model(Location).first()
+        location = Location.objects.create(name="Test Location", location_type=location_type, status=status)
+        with self.assertRaises(Exception) as cm:
+            render_jinja2("{{ obj | bar }}", {"obj": location})
+        error = escape(str(cm.exception))
+
+        icon = '<span aria-hidden="true" class="mdi mdi-alert me-4"></span>Broken'
+        for group_name, wrapper_class, link_class, link_body in [
+            ("", "d-inline-block", "btn btn-secondary disabled", icon),
+            ("Links", "d-block", "disabled dropdown-item", f'<span class="text-secondary">{icon}</span>'),
+        ]:
+            with self.subTest(group_name=group_name):
+                CustomLink.objects.all().delete()
+                CustomLink.objects.create(
+                    content_type=content_type,
+                    name="Broken",
+                    text="{{ obj | bar }}",
+                    target_url="/dcim/locations/",
+                    group_name=group_name,
+                    new_window=False,
+                )
+                response = self.client.get(location.get_absolute_url(), follow=True)
+                self.assertBodyContains(
+                    response,
+                    f'<span class="{wrapper_class}" tabindex="0" data-bs-toggle="tooltip" data-bs-title="{error}">'
+                    f'<a aria-disabled="true" class="{link_class}">{link_body}</a></span>',
+                    html=True,
+                )
+
+
+class CustomFieldRenderingTestCase(TestCase):
+    """Tests for the rendering of custom field values on object detail views."""
+
+    user_permissions = ["dcim.view_location"]
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.cf_url = CustomField.objects.create(type=CustomFieldTypeChoices.TYPE_URL, label="Doc Link")
+        cls.cf_url.content_types.set([ContentType.objects.get_for_model(Location)])
+        location_type = LocationType.objects.get(name="Campus")
+        status = Status.objects.get_for_model(Location).first()
+        cls.location = Location.objects.create(name="CF Render Location", location_type=location_type, status=status)
+
+    def test_url_custom_field_renders_link(self):
+        self.location._custom_field_data[self.cf_url.key] = "https://example.com/docs"
+        self.location.validated_save()
+        response = self.client.get(self.location.get_absolute_url())
+        self.assertBodyContains(response, '<a href="https://example.com/docs">https://example.com/docs</a>', html=True)
+
+    def test_url_custom_field_with_disallowed_scheme_renders_text(self):
+        """A stored URL value whose scheme is not allowed (e.g. saved before validation existed) is not a link."""
+        self.location._custom_field_data[self.cf_url.key] = "javascript:alert('cf-xss')"
+        self.location.save()  # bypass validation to simulate a pre-existing value
+        response = self.client.get(self.location.get_absolute_url())
+        content = extract_page_body(response.content.decode(response.charset))
+        self.assertIn("javascript:alert(&#x27;cf-xss&#x27;)", content, content)
+        self.assertNotIn('href="javascript:', content, content)
 
 
 class DynamicGroupTestCase(
@@ -3218,7 +3872,21 @@ class DynamicGroupTestCase(
         self.assertHttpStatus(response, 200)
         # TODO check for specific form validation error?
 
-    # TODO: negative tests for bulk assign - global and object-level permission violations, invalid data, etc.
+    def test_bulk_assign_all_only_assigns_objects_the_user_can_view(self):
+        location_ct = ContentType.objects.get_for_model(Location)
+        permitted_location = Location.objects.first()
+        group = DynamicGroup.objects.create(
+            content_type=location_ct, name="Bulk Assign All", group_type=DynamicGroupTypeChoices.TYPE_STATIC
+        )
+        self.add_permissions("extras.add_dynamicgroup", "extras.view_dynamicgroup", "extras.add_staticgroupassociation")
+        self.add_permissions("dcim.view_location", constraints={"pk": str(permitted_location.pk)})
+
+        data = post_data({"content_type": location_ct.pk, "add_to_groups": [group.pk], "_all": "true"})
+        self.client.post(reverse("extras:dynamicgroup_bulk_assign"), data=data)
+        self.assertQuerySetEqual(group.members, [permitted_location])
+
+    # TODO: more negative tests for bulk assign - missing global permissions, `add` constraints on static group
+    # associations and dynamic groups, invalid data, etc.
 
 
 class ExportTemplateTestCase(
@@ -3575,6 +4243,19 @@ class MetadataTypeTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         self.assertIn(str(text_mdt), content)
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_value_widget_escapes_metadata_type_name_in_help_text(self):
+        """Markup in the metadata type name is rendered as text in the value field help text."""
+        mdt = MetadataType.objects.create(name="<em>Marked</em> MDT", data_type=MetadataTypeDataTypeChoices.TYPE_TEXT)
+        response = self.client.get(
+            reverse("extras:metadatatype_value_widget", kwargs={"pk": mdt.pk}),
+            headers={"HX-Request": "true"},
+        )
+        self.assertHttpStatus(response, 200)
+        content = response.content.decode(response.charset)
+        self.assertIn("&lt;em&gt;Marked&lt;/em&gt; MDT", content)
+        self.assertNotIn("<em>", content)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_value_widget_returns_empty_for_contact_team_metadata_type(self):
         """For CONTACT_TEAM types, `MetadataType.to_form_field` returns None, so the value
         widget endpoint renders an empty fragment (no input). HTMX swaps in nothing, removing
@@ -3675,7 +4356,7 @@ class NoteTestCase(
             "assigned_object_type": content_type.pk,
             "assigned_object_id": cls.location.pk,
         }
-        cls.expected_object_note = '<textarea name="object_note" cols="40" rows="10" class="form-control" placeholder="Note" aria-describedby="id_object_note_helptext" id="id_object_note"></textarea>'
+        cls.expected_object_note = '<textarea name="object_note" cols="40" rows="10" class="form-control" aria-describedby="id_object_note_helptext" id="id_object_note"></textarea>'
 
     def test_note_on_bulk_update_perms(self):
         self.add_permissions("dcim.add_location", "extras.add_note")
@@ -3696,6 +4377,18 @@ class NoteTestCase(
         self.add_permissions("dcim.change_location")
         response = self.client.post(reverse("dcim:location_bulk_edit"), data={"pk": self.location.pk})
         self.assertNotContains(response, self.expected_object_note, html=True)
+
+    def test_object_notes_tab_lists_only_viewable_notes(self):
+        permitted_note = Note.objects.get(note="Location has been placed on maintenance.")
+        hidden_note = Note.objects.get(note="Location is under duress.")
+        self.add_permissions("dcim.view_location")
+        self.add_permissions("extras.view_note", constraints={"pk": str(permitted_note.pk)})
+
+        response = self.client.get(reverse("dcim:location_notes", kwargs={"pk": self.location.pk}))
+        self.assertBodyContains(response, permitted_note.note)
+        self.assertNotContains(response, hidden_note.note)
+        # The badge on the tab shows the number of notes that the user can view, not the total.
+        self.assertContains(response, 'Notes<span class="badge bg-primary">1</span>')
 
 
 class SavedViewTest(ModelViewTestCase):
@@ -4269,6 +4962,32 @@ class SavedViewTest(ModelViewTestCase):
         self.assertEqual(instance.name, "Moderated Name")
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_moderating_other_users_saved_views_honors_permission_constraints(self):
+        permitted_view = self._other_user_saved_view(name="Permitted Saved View", is_shared=True)
+        forbidden_view = self._other_user_saved_view(
+            name="Forbidden Saved View", view="ipam:prefix_list", is_shared=True
+        )
+        self.add_permissions(
+            "extras.change_savedview", "extras.delete_savedview", constraints={"view": "dcim:location_list"}
+        )
+
+        for saved_view, permitted in ((forbidden_view, False), (permitted_view, True)):
+            with self.subTest(saved_view=saved_view.name):
+                new_name = f"{saved_view.name} Renamed"
+                self.client.post(
+                    self.get_edit_form_url(saved_view), data=post_data({"name": new_name, "is_shared": True})
+                )
+                self.client.get(
+                    reverse("extras:savedview_update_config", kwargs={"pk": saved_view.pk}), {"per_page": 12}
+                )
+                saved_view.refresh_from_db()
+                self.assertEqual(saved_view.name == new_name, permitted)
+                self.assertEqual(saved_view.config.get("pagination_count") == 12, permitted)
+
+                self.client.post(reverse("extras:savedview_delete", kwargs={"pk": saved_view.pk}), {"confirm": True})
+                self.assertEqual(SavedView.objects.filter(pk=saved_view.pk).exists(), not permitted)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_set_global_default_as_owner_without_change_permission(self):
         instance = SavedView.objects.create(owner=self.user, name="My Own View", view="dcim:location_list")
         response = self.client.post(
@@ -4295,6 +5014,30 @@ class SavedViewTest(ModelViewTestCase):
         instance.refresh_from_db()
         self.assertTrue(instance.is_global_default)
         self.assertTrue(instance.is_shared)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_set_global_default_requires_change_permission_on_the_current_default(self):
+        current_default = SavedView.objects.create(
+            owner=User.objects.create(username="Default owner"),
+            name="Admin default",
+            view="dcim:location_list",
+            is_global_default=True,
+        )
+        instance = SavedView.objects.create(owner=self.user, name="My Own View", view="dcim:location_list")
+        self.add_permissions("extras.change_savedview", constraints={"owner": "$user"})
+        response = self.client.post(
+            self.get_edit_form_url(instance),
+            data=post_data({"name": instance.name, "is_global_default": True}),
+            follow=True,
+            headers={"HX-Request": "true"},
+        )
+        instance.refresh_from_db()
+        self.assertFalse(instance.is_global_default)
+        current_default.refresh_from_db()
+        self.assertTrue(current_default.is_global_default)
+        self.assertBodyContains(
+            response, "You do not have permission to change the current global default Saved View for this view."
+        )
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_rename_own_global_default_view_without_change_permission(self):
@@ -4429,9 +5172,9 @@ class SecretsGroupTestCase(
         )
 
         secrets = (
-            Secret.objects.create(name="secret 1", provider="text-file", parameters={"path": "/tmp"}),  # noqa: S108  # hardcoded-temp-file -- false positive
-            Secret.objects.create(name="secret 2", provider="text-file", parameters={"path": "/tmp"}),  # noqa: S108  # hardcoded-temp-file -- false positive
-            Secret.objects.create(name="secret 3", provider="text-file", parameters={"path": "/tmp"}),  # noqa: S108  # hardcoded-temp-file -- false positive
+            Secret.objects.create(name="secret 1", provider="text-file", parameters={"path": "/tmp"}),  # ruff: ignore[hardcoded-temp-file]  # false positive
+            Secret.objects.create(name="secret 2", provider="text-file", parameters={"path": "/tmp"}),  # ruff: ignore[hardcoded-temp-file]  # false positive
+            Secret.objects.create(name="secret 3", provider="text-file", parameters={"path": "/tmp"}),  # ruff: ignore[hardcoded-temp-file]  # false positive
         )
 
         SecretsGroupAssociation.objects.create(
@@ -4473,7 +5216,7 @@ class SecretsGroupTestCase(
         secret = Secret.objects.create(
             name="AWS_Secret",
             provider="text-file",
-            parameters={"path": "/tmp"},  # noqa: S108  # hardcoded-temp-file -- false positive
+            parameters={"path": "/tmp"},  # ruff: ignore[hardcoded-temp-file]  # false positive
         )
 
         form_data = {
@@ -4538,7 +5281,7 @@ class SecretsGroupTestCase(
         """
         self.add_permissions(*self.custom_test_permissions)
 
-        secret = Secret.objects.create(name="TempSecret", provider="text-file", parameters={"path": "/tmp"})  # noqa: S108  # hardcoded-temp-file -- false positive
+        secret = Secret.objects.create(name="TempSecret", provider="text-file", parameters={"path": "/tmp"})  # ruff: ignore[hardcoded-temp-file]  # false positive
         secret_pk = secret.pk
         secret.delete()
 
@@ -5537,7 +6280,7 @@ class JobResultTestCase(
         self.assertHttpStatus(response, [403, 404])
 
     def test_export_job_console_entries_with_permission(self):
-        """Test full page load with permission shows console log page."""
+        """Test that a user with permission can download the console entries as a text file."""
         url = reverse("extras:jobresult_export_job_console_entries", kwargs={"pk": self.job_result_pending.pk})
         self.add_permissions("extras.view_jobresult", "extras.view_jobconsoleentry")
         response = self.client.get(url)
@@ -6367,6 +7110,31 @@ class JobTestCase(
             result = JobResult.objects.latest()
             self.assertIn(str(result.pk), content)
 
+    @mock.patch("nautobot.extras.views.get_worker_count", return_value=1)
+    def test_run_now_modal_requested_by_payload(self, _):
+        """A caller that never opened the form can still ask for the modal, by saying so in the payload.
+
+        The modal's own submit identifies itself by the id of the form making the request. A single-click
+        action -- an Export Template row in a list view's menu, say -- carries every input the Job needs
+        and so posts from a button of its own, which no `HX-Trigger` would identify; it sets
+        `job_form_modal` instead, and wants the same progress-and-result modal back.
+        """
+        self.add_permissions("extras.run_job")
+        self.add_permissions("extras.view_jobresult")
+
+        for run_url in self.run_urls:
+            response = self.client.post(
+                run_url,
+                data={**self.data_run_immediately, "job_form_modal": True},
+                headers={"HX-Request": "true"},
+            )
+
+            self.assertHttpStatus(response, 200)
+            content = response.content.decode(response.charset)
+            result = JobResult.objects.latest()
+            self.assertIn(str(result.pk), content)
+            self.assertIn("Job Status", content)  # the result modal, not a redirect or the form
+
     @override_settings(EXEMPT_VIEW_PERMISSIONS=[])
     def test_render_job_form_modal_scheduling_resolved_from_registered_button(self):
         """The schedule form is rendered based on the registered _JobModalButton, never the POST payload."""
@@ -6572,6 +7340,46 @@ class JobTestCase(
         self.assertEqual(errors, ["role: Select a valid choice. That choice is not one of the available choices."])
         self.assertEqual(JobResult.objects.filter(job_model=job_model).count(), job_result_count)
 
+    def test_run_object_vars_embedded_search_only_outside_modal(self):
+        """Object variables get an embedded-search button, never an embedded-create one, and neither in a Job modal."""
+        job_model = Job.objects.get_for_class_path("object_vars.TestObjectVars")
+        job_model.enabled = True
+        job_model.validated_save()
+        # Embedded create would otherwise render, since the user is allowed to create the related objects.
+        self.add_permissions("extras.run_job", "extras.add_role")
+        run_url = reverse("extras:job_run", kwargs={"pk": job_model.pk})
+        search_button = f'hx-get="{reverse("search_content_type", kwargs={"content_type": "extras.role"})}'
+        create_button = f'hx-get="{reverse("extras:role_add")}'
+        htmx_modal_headers = {"HX-Request": "true", "HX-Trigger": "job-form-modal"}
+
+        # Each submission lacks the required `role`, so the view re-renders the form rather than running the Job.
+        cases = (
+            ("job form page", lambda: self.client.get(run_url), True),
+            ("job form page with errors", lambda: self.client.post(run_url, self.data_run_immediately), True),
+            (
+                "job modal",
+                lambda: self.client.post(run_url, {"render_job_form": True}, headers=htmx_modal_headers),
+                False,
+            ),
+            (
+                "job modal with errors",
+                lambda: self.client.post(
+                    run_url, {**self.data_run_immediately, "job_form_modal": True}, headers=htmx_modal_headers
+                ),
+                False,
+            ),
+        )
+        for label, get_response, expect_search in cases:
+            with self.subTest(label):
+                response = get_response()
+                self.assertHttpStatus(response, 200)
+                content = response.content.decode(response.charset)
+                self.assertEqual(content.count(search_button), 2 if expect_search else 0)
+                self.assertNotIn(create_button, content)
+                if expect_search:
+                    # The modal that the search button opens.
+                    self.assertIn('id="embedded_action_modal"', content)
+
     @mock.patch("nautobot.extras.views.get_worker_count", return_value=1)
     @mock.patch("nautobot.extras.models.mixins.ApprovableModelMixin.begin_approval_workflow")
     def test_immediate_job_run_with_args_no_trigger_approval(self, mock_begin_approval_workflow, _):
@@ -6620,7 +7428,7 @@ class JobTestCase(
         content = extract_page_body(response.content.decode(response.charset))
         self.assertInHTML(f'<option value="{job_queue.pk}" selected>{job_queue}</option>', content)
         self.assertInHTML(
-            '<input type="text" name="var" value="456" class="form-control" required placeholder="None" id="id_var">',
+            '<input type="text" name="var" value="456" class="form-control" required id="id_var">',
             content,
         )
         self.assertInHTML('<input type="hidden" name="_profile" value="True" id="id__profile">', content)
@@ -6637,6 +7445,27 @@ class JobTestCase(
             ),
             content,
         )
+
+    def test_rerun_prefill_requires_view_permission_on_job_result(self):
+        other_user = User.objects.create(username="Rerun Prefill Owner", is_active=True)
+        permitted_result = JobResult.objects.create(
+            job_model=self.test_required_args, user=self.user, task_kwargs={"var": "permitted-input"}
+        )
+        hidden_result = JobResult.objects.create(
+            job_model=self.test_required_args, user=other_user, task_kwargs={"var": "hidden-input"}
+        )
+        self.add_permissions("extras.run_job")
+        self.add_permissions("extras.view_jobresult", constraints={"pk": str(permitted_result.pk)})
+        run_url = reverse("extras:job_run", kwargs={"pk": self.test_required_args.pk})
+
+        for job_result, prefilled_value, permitted in (
+            (hidden_result, "hidden-input", False),
+            (permitted_result, "permitted-input", True),
+        ):
+            with self.subTest(job_result=prefilled_value):
+                response = self.client.get(f"{run_url}?kwargs_from_job_result={job_result.pk}")
+                self.assertHttpStatus(response, 200)
+                self.assertEqual(prefilled_value in response.content.decode(response.charset), permitted)
 
     def test_rerun_job_restores_queue_for_all_queue_types(self):
         """Verify rerun restores selected queue regardless of queue type."""
@@ -7196,6 +8025,30 @@ class JobButtonRenderingTestCase(TestCase):
         self.assertNotIn("<script>alert", content, content)
         self.assertIn("&lt;script&gt;alert", content, content)
 
+    def test_job_button_render_error_has_tooltip(self):
+        """A job button that fails to render shows its error in a tooltip on a wrapper around the disabled button."""
+        self.job_button_1.text = "{{ obj | bar }}"
+        self.job_button_1.validated_save()
+        with self.assertRaises(Exception) as cm:
+            render_jinja2(self.job_button_1.text, {"obj": self.location_type})
+        error = escape(str(cm.exception))
+
+        for group_name, wrapper_class, button_class in [
+            ("", "d-inline-block", "btn btn-secondary disabled"),
+            ("Jobs", "d-block", "btn btn-link dropdown-item disabled"),
+        ]:
+            with self.subTest(group_name=group_name):
+                self.job_button_1.group_name = group_name
+                self.job_button_1.validated_save()
+                response = self.client.get(self.location_type.get_absolute_url(), follow=True)
+                self.assertBodyContains(
+                    response,
+                    f'<span class="{wrapper_class}" tabindex="0" data-bs-toggle="tooltip" data-bs-title="{error}">'
+                    f'<a aria-disabled="true" class="{button_class}">'
+                    f'<span class="mdi mdi-alert"></span> {self.job_button_1.name}</a></span>',
+                    html=True,
+                )
+
     def test_view_object_with_unsafe_name(self):
         """Ensure that JobButton names can't be used as a vector for XSS."""
         self.job_button_1.text = "JobButton {{ obj"
@@ -7363,6 +8216,19 @@ class JobHookTestCase(ViewTestCases.OrganizationalObjectViewTestCase, ViewTestCa
             "remove_content_types": [device_ct.pk],
         }
 
+    def test_a_job_hook_naming_a_field_not_offered_is_refused(self):
+        self.add_permissions("extras.add_jobhook", "extras.view_job")
+        refused = {"type": "preset", "preset": "field_changed", "values": {"field": "unknown_field"}, "negate": False}
+        data = {**post_data(self.form_data), "conditions": json.dumps([refused])}
+        response = self.client.post(self._get_url("add"), data=data)
+        self.assertHttpStatus(response, 200)
+        self.assertIn(
+            "Condition 1: Preset `field_changed`. Parameter `field` names `unknown_field`, "
+            "which is not a field that can be referenced in a condition for the chosen content types.",
+            extract_page_body(response.content.decode(response.charset)),
+        )
+        self.assertFalse(self._get_queryset().filter(name="jobhook-4").exists())
+
 
 # TODO: Convert to StandardTestCases.Views
 class ObjectChangeTestCase(TestCase):
@@ -7421,6 +8287,30 @@ class ObjectChangeTestCase(TestCase):
         for label, body_id in (("OBJECT DATA", "object-data"), ("OBJECT DATA V2", "object-data-v2")):
             self.assertIn(label, content)
             self.assertIn(f'<div class="collapse" id="{body_id}">', content)
+
+    def test_objectchange_without_legacy_snapshot_omits_the_object_data_panel(self):
+        """A record written with `CHANGELOG_LEGACY_OBJECT_DATA` off has only the v2 snapshot to show."""
+        objectchange = ObjectChange.objects.first()
+        objectchange.object_data = None
+        objectchange.save()
+
+        response = self.client.get(objectchange.get_absolute_url())
+        self.assertHttpStatus(response, 200)
+        content = extract_page_body(response.content.decode(response.charset))
+        self.assertNotIn('id="object-data"', content)
+        self.assertIn('<div class="collapse" id="object-data-v2">', content)
+
+    def test_objectchange_without_v2_snapshot_omits_the_object_data_v2_panel(self):
+        """A record written before Nautobot 1.3 has only the legacy snapshot to show."""
+        objectchange = ObjectChange.objects.first()
+        objectchange.object_data_v2 = None
+        objectchange.save()
+
+        response = self.client.get(objectchange.get_absolute_url())
+        self.assertHttpStatus(response, 200)
+        content = extract_page_body(response.content.decode(response.charset))
+        self.assertIn('<div class="collapse" id="object-data">', content)
+        self.assertNotIn('id="object-data-v2"', content)
 
 
 class ObjectMetadataTestCase(
@@ -8141,6 +9031,79 @@ class WebhookTestCase(
             "add_content_types": [ipaddress_ct.pk, prefix_ct.pk],
             "remove_content_types": [device_ct.pk],
         }
+        cls.condition = {
+            "type": "preset",
+            "preset": "field_compare",
+            "values": {"field": "name", "operator": "contains", "value": "console"},
+            "negate": False,
+        }
+
+    def form_data_with(self, conditions, **overrides):
+        """`conditions` is a JSON textarea, so it is posted as text rather than through `post_data`."""
+        return {**post_data(self.form_data), "conditions": json.dumps(conditions), **overrides}
+
+    def test_a_webhook_is_created_with_the_conditions_that_were_typed(self):
+        self.add_permissions("extras.add_webhook")
+        response = self.client.post(self._get_url("add"), data=self.form_data_with([self.condition]))
+        self.assertHttpStatus(response, 302)
+        self.assertEqual(self._get_queryset().get(name="webhook-4").conditions, [self.condition])
+
+    def test_a_webhook_is_created_with_no_conditions_when_none_were_typed(self):
+        """An empty list means the webhook fires for every change of its object types."""
+        self.add_permissions("extras.add_webhook")
+        self.client.post(self._get_url("add"), data=self.form_data_with([]))
+        self.assertEqual(self._get_queryset().get(name="webhook-4").conditions, [])
+
+    def test_the_conditions_of_a_webhook_can_be_changed(self):
+        self.add_permissions("extras.change_webhook")
+        instance = self._get_queryset().first()
+        instance.conditions = [self.condition]
+        instance.validated_save()
+        changed = {**self.condition, "negate": True}
+        response = self.client.post(
+            self._get_url("edit", instance), data=self.form_data_with([changed], name=instance.name)
+        )
+        self.assertHttpStatus(response, 302)
+        instance.refresh_from_db()
+        self.assertEqual(instance.conditions, [changed])
+
+    def test_a_webhook_naming_an_unknown_preset_is_refused(self):
+        """`validate_conditions` names the row, because the reader has no row in front of them."""
+        self.add_permissions("extras.add_webhook")
+        refused = {"type": "preset", "preset": "no_such_preset", "values": {}}
+        response = self.client.post(self._get_url("add"), data=self.form_data_with([refused]))
+        self.assertHttpStatus(response, 200)
+        self.assertIn(
+            "Condition 1: Unknown condition preset `no_such_preset`.",
+            extract_page_body(response.content.decode(response.charset)),
+        )
+        self.assertFalse(self._get_queryset().filter(name="webhook-4").exists())
+
+    def test_a_webhook_naming_a_field_not_offered_is_refused(self):
+        """The editor shows such a field as `—`, so the save says why rather than storing what no row can show."""
+        self.add_permissions("extras.add_webhook")
+        refused = {"type": "preset", "preset": "field_changed", "values": {"field": "unknown_field"}, "negate": False}
+        response = self.client.post(self._get_url("add"), data=self.form_data_with([refused]))
+        self.assertHttpStatus(response, 200)
+        self.assertIn(
+            "Condition 1: Preset `field_changed`. Parameter `field` names `unknown_field`, "
+            "which is not a field that can be referenced in a condition for the chosen content types.",
+            extract_page_body(response.content.decode(response.charset)),
+        )
+        self.assertFalse(self._get_queryset().filter(name="webhook-4").exists())
+
+    def test_the_detail_view_shows_the_stored_conditions(self):
+        """The panel renders the field as JSON, so what is read back is what was stored."""
+        self.add_permissions("extras.view_webhook")
+        instance = self._get_queryset().first()
+        instance.conditions = [self.condition]
+        instance.validated_save()
+        response = self.client.get(instance.get_absolute_url())
+        self.assertHttpStatus(response, 200)
+        body = extract_page_body(response.content.decode(response.charset))
+        for shown in ("field_compare", "contains", "console"):
+            with self.subTest(shown):
+                self.assertIn(shown, body)
 
 
 class RoleTestCase(ViewTestCases.OrganizationalObjectViewTestCase, ViewTestCases.BulkEditObjectsViewTestCase):

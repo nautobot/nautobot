@@ -269,7 +269,7 @@ class BreakoutDiagramSVG:
         return lines
 
     def _render_lane_labels(self, drawing, lines):
-        for line, entry in zip(lines, self.entries):
+        for line, entry in zip(lines, self.entries, strict=True):
             line_a_x, line_a_y, line_b_x, line_b_y, color = line
 
             # Offset the label along the line when multiple lanes share the same
@@ -342,4 +342,4 @@ class BreakoutDiagramSVG:
         lines = self._render_lane_lines(drawing, a_connector_y_centers, b_connector_y_centers, total_width)
         self._render_lane_labels(drawing, lines)
 
-        return mark_safe(drawing.tostring())  # noqa: S308
+        return mark_safe(drawing.tostring())  # ruff: ignore[suspicious-mark-safe-usage]

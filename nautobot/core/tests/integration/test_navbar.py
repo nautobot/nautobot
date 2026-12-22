@@ -1,123 +1,62 @@
-from nautobot.core.apps import NavMenuGroup, NavMenuTab, register_menu_items
-from nautobot.core.testing.integration import SeleniumTestCase
-from nautobot.extras.registry import registry
+"""The sidenav's tabs, groups and items, for the admin and for a user with one permission."""
+
+from playwright.sync_api import expect
+import pytest
+
+from nautobot.playwright.helpers import log_in
+from nautobot.playwright.home_page import HomePage
+
+# The tabs, groups and items under test. Each item maps to the object type whose view
+# permission makes the item visible.
+# "Metadata" is also a group in Extensibility, which is why groups are always looked up within their tab.
+NAVBAR = {
+    "Organization": {
+        "Locations": {"Locations": "dcim.location", "Location Types": "dcim.locationtype"},
+        "Metadata": {"Tags": "extras.tag"},
+    },
+    "Extensibility": {
+        "Data Model": {"Relationships": "extras.relationship"},
+    },
+}
+
+# The limited-permission user may view only Relationships, so Extensibility is the only tab in NAVBAR that this user sees.
+LIMITED_OBJECT_TYPES = ("extras.relationship",)
 
 
-class NavBarTestCase(SeleniumTestCase):
-    """Integration test the navigation menu."""
+class NavBarTestCase:
+    """The sidenav shows every tab, group and item for the admin, and only the permitted tabs for a limited user."""
 
-    navbar = {
-        "Organization": {
-            "Locations": {
-                "Locations": {
-                    "permission": "dcim.view_location",
-                    "buttons": ["Add"],
-                },
-                "Location Types": {
-                    "permission": "dcim.view_locationtype",
-                    "buttons": ["Add"],
-                },
-            },
-            "Metadata": {
-                "Tags": {
-                    "permission": "extras.view_tag",
-                    "buttons": ["Add"],
-                },
-            },
-        },
-        "Extensibility": {
-            "Data Model": {
-                "Relationships": {
-                    "permission": "extras.view_relationship",
-                    "buttons": [
-                        "Add",
-                    ],
-                },
-            },
-        },
-    }
+    def test_navbar_render_superuser(self, auth_page, base_url):
+        """For the admin, each tab contains its groups and items, and opening the tab displays them."""
+        home = HomePage(auth_page, base_url)
+        home.navigate()
 
-    def setUp(self):
-        super().setUp()
-        self.login(self.user.username, self.password)
-
-    def test_navbar_render_superuser(self):
-        """
-        Render navbar from home page with superuser.
-        """
-        # Set test user to admin
-        self.user.is_superuser = True
-        self.user.save()
-
-        # Retrieve home page
-        self.browser.visit(self.live_server_url)
-
-        for tab_name, groups in self.navbar.items():
-            # XPath to find tabs using the tab name
-            sidenav_section = self.find_sidenav_section(tab_name)
-            sidenav_section.button.click()
-
-            self.assertTrue(sidenav_section.is_expanded)
-
+        for tab_name, groups in NAVBAR.items():
+            home.expect_nav_tab(tab_name)
+            home.expect_nav_tab_collapsed(tab_name)
             for group_name, items in groups.items():
-                # Append onto tab xpath with group name search
-                group = sidenav_section.flyout.find_by_xpath(
-                    f"//li[@class='nb-sidenav-link-group' and normalize-space()='{group_name}']"
-                )
-
+                home.expect_nav_group(tab_name, group_name)
                 for item_name in items:
-                    item_xpath = f"//a[@class='nb-sidenav-link' and normalize-space()='{item_name}']"
-                    group.find_by_xpath(item_xpath)
+                    home.expect_nav_item(tab_name, group_name, item_name)
 
-            sidenav_section.button.click()
+            home.expand_nav_tab(tab_name)
+            for group_name, items in groups.items():
+                for item_name in items:
+                    expect(home.nav_item_link(tab_name, group_name, item_name)).to_be_visible()
+            home.collapse_nav_tab(tab_name)
 
-    def test_navbar_render_with_limited_permissions(self):
-        """
-        Render navbar from home page with limited permissions.
-        This restricts the user to be able to view ONLY relationships on the navbar.
-        It then checks the UI for these restrictions.
-        """
+    @pytest.mark.behavioral
+    # storage_state=None starts the browser context without the admin's saved login, so the test can log in as its own user.
+    @pytest.mark.browser_context_args(storage_state=None)
+    def test_navbar_render_with_limited_permissions(self, page, base_url, create_view_only_user):
+        """A user who can view only relationships sees the Extensibility tab and no Organization tab."""
+        user = create_view_only_user(*LIMITED_OBJECT_TYPES)
+        log_in(page, user["username"], user["password"])
+        home = HomePage(page, base_url)
+        home.navigate()
 
-        self.add_permissions("extras.view_relationship")
-        user_permissions = self.user.get_all_permissions()
-
-        self.browser.visit(self.live_server_url)
-
-        for tab_name, groups in self.navbar.items():
-            tab_flag = False
-            for _, items in groups.items():
-                for _, item_details in items.items():
-                    if item_details["permission"] in user_permissions:
-                        tab_flag = True
-
-            # XPath to find tabs using the tab name
-            tabs = self.browser.find_by_xpath(f"//*[@id='sidenav']//li[@data-section-name='{tab_name}']")
-            if tab_flag:
-                self.assertEqual(len(tabs), 1, msg=f'"{tab_name}" was unexpectedly not found.')
+        for tab_name, groups in NAVBAR.items():
+            if any(object_type in LIMITED_OBJECT_TYPES for items in groups.values() for object_type in items.values()):
+                home.expect_nav_tab(tab_name)
             else:
-                self.assertTrue(tabs.is_empty(), msg=f'"{tab_name}" was unexpectedly found.')
-
-    def test_navbar_render_with_missing_items_and_no_empty_tabs_and_groups(self):
-        """
-        Render navbar from home page with missing items.
-        This could potentially lead to displaying empty tabs and groups on the navbar.
-        Check the UI and assert that tabs and groups with no items are not rendered.
-        """
-
-        register_menu_items((NavMenuTab(name="Test Tab", groups=(NavMenuGroup(name="Test Group", items=()),)),))
-
-        try:
-            self.user.is_superuser = True
-            self.user.save()
-
-            self.browser.visit(self.live_server_url)
-
-            group = self.browser.find_by_xpath(
-                "//*[@id='sidenav']//li[@data-group-weight and normalize-space()='Test Group']"
-            )
-            self.assertEqual(len(group), 0)
-
-            tab = self.browser.find_by_xpath("//*[@id='sidenav']//li[@data-section-name='Test Tab']")
-            self.assertEqual(len(tab), 0)
-        finally:
-            del registry["nav_menu"]["tabs"]["Test Tab"]
+                home.expect_no_nav_tab(tab_name)

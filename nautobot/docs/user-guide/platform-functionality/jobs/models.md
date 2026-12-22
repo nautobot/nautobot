@@ -71,6 +71,9 @@ Records of this type store the following data:
 +/- 2.3.0
     The Additional Data tab has been removed, you can now find the data in the Advanced Tab.
 
++++ 3.3.0
+    The "Archive Old Records" system Job copies Job results older than a given age, together with their log and console entries, into a separate set of archive tables, and deletes the originals. See [Change Log and Job Result Archiving](../log-archival.md).
+
 ## Understanding Job Class Paths
 
 +/- 2.0.0

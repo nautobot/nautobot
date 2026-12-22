@@ -25,6 +25,7 @@ from nautobot.dcim.models import (
 )
 from nautobot.extras.choices import ObjectChangeActionChoices, ObjectChangeEventContextChoices
 from nautobot.extras.context_managers import (
+    ChangeContext,
     deferred_change_logging_for_bulk_operation,
     web_request_context,
 )
@@ -38,15 +39,11 @@ User = get_user_model()
 
 class WebRequestContextTestCase(TestCase):
     def setUp(self):
-        self.user = User.objects.create_user(
-            username="jacob",
-            email="jacob@example.com",
-            password="top_secret",  # noqa: S106  # hardcoded-password-func-arg -- ok as this is test code only
-        )
+        self.user = User.objects.create_user(username="jacob", email="jacob@example.com", password="top_secret")
 
         location_ct = ContentType.objects.get_for_model(Location)
         MOCK_URL = "http://localhost/"
-        MOCK_SECRET = "LOOKATMEIMASECRETSTRING"  # noqa: S105  # hardcoded-password-string -- ok as this is test code
+        MOCK_SECRET = "LOOKATMEIMASECRETSTRING"
 
         webhooks = Webhook.objects.bulk_create(
             (
@@ -68,6 +65,14 @@ class WebRequestContextTestCase(TestCase):
             with web_request_context("a string is not a user object"):
                 pass
 
+    def test_captured_object_data_is_not_shared_between_contexts(self):
+        """A shared default would carry one request's captures into every later request in the process."""
+        first = ChangeContext(user=self.user, context=ObjectChangeEventContextChoices.CONTEXT_ORM)
+        second = ChangeContext(user=self.user, context=ObjectChangeEventContextChoices.CONTEXT_ORM)
+        first.pre_object_data_v2["a-primary-key"] = {"description": "captured by the first context"}
+        self.assertEqual(second.pre_object_data_v2, {})
+        self.assertEqual(second.pre_object_data, {})
+
     def test_change_log_created(self):
         location_type = LocationType.objects.get(name="Campus")
         location_status = Status.objects.get_for_model(Location).first()
@@ -87,6 +92,14 @@ class WebRequestContextTestCase(TestCase):
         """Test that a create followed by a delete is logged as two changes"""
         location_type = LocationType.objects.get(name="Campus")
         location_status = Status.objects.get_for_model(Location).first()
+        # Records are only dispatched when something is listening for them.
+        webhook = Webhook.objects.create(
+            name="Location create and delete",
+            type_create=True,
+            type_delete=True,
+            payload_url="http://localhost/",
+        )
+        webhook.content_types.set([ContentType.objects.get_for_model(Location)])
         with web_request_context(self.user):
             location = Location(name="Test Location 1", location_type=location_type, status=location_status)
             location.save()
@@ -101,14 +114,26 @@ class WebRequestContextTestCase(TestCase):
         self.assertEqual(oc_list[1].action, ObjectChangeActionChoices.ACTION_DELETE)
         mock_enqueue_job_hooks.assert_has_calls(
             [
-                mock.call(oc_list[0], may_reload_jobs=True, jobhook_queryset=None),
-                mock.call(oc_list[1], may_reload_jobs=False, jobhook_queryset=None),
+                mock.call(
+                    oc_list[0],
+                    may_reload_jobs=True,
+                    jobhook_queryset=None,
+                    snapshots=oc_list[0].get_snapshots(),
+                    gate=mock.ANY,
+                ),
+                mock.call(
+                    oc_list[1],
+                    may_reload_jobs=False,
+                    jobhook_queryset=None,
+                    snapshots=oc_list[1].get_snapshots(),
+                    gate=mock.ANY,
+                ),
             ],
         )
         mock_enqueue_webhooks.assert_has_calls(
             [
-                mock.call(oc_list[0], snapshots=oc_list[0].get_snapshots(), webhook_queryset=None),
-                mock.call(oc_list[1], snapshots=oc_list[1].get_snapshots(), webhook_queryset=None),
+                mock.call(oc_list[0], snapshots=oc_list[0].get_snapshots(), webhook_queryset=None, gate=mock.ANY),
+                mock.call(oc_list[1], snapshots=oc_list[1].get_snapshots(), webhook_queryset=None, gate=mock.ANY),
             ]
         )
 
@@ -268,7 +293,7 @@ class BulkEditDeleteChangeLogging(TestCase):
         self.user = User.objects.create_user(
             username="jacob",
             email="jacob@example.com",
-            password="top_secret",  # noqa: S106  # hardcoded-password-func-arg -- ok as this is test code only
+            password="top_secret",
         )
 
     def test_change_log_created(self):

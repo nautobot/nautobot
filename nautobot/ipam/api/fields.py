@@ -11,8 +11,8 @@ class IPFieldSerializer(serializers.CharField):
         """Convert API (string) representation to internal (IPNetwork) representation."""
         try:
             return netaddr.IPNetwork(data)
-        except (netaddr.AddrFormatError, TypeError, ValueError):
-            raise serializers.ValidationError(f"Invalid IP address: {data}")
+        except (netaddr.AddrFormatError, TypeError, ValueError) as err:
+            raise serializers.ValidationError(f"Invalid IP address: {data}") from err
 
 
 class IPAddressFieldSerializer(serializers.CharField):
@@ -26,5 +26,5 @@ class IPAddressFieldSerializer(serializers.CharField):
         """Convert API (string) representation to internal (IPAddress) representation."""
         try:
             return netaddr.IPAddress(data)
-        except (netaddr.AddrFormatError, TypeError, ValueError):
-            raise serializers.ValidationError(f"Invalid IP address: {data}")
+        except (netaddr.AddrFormatError, TypeError, ValueError) as err:
+            raise serializers.ValidationError(f"Invalid IP address: {data}") from err

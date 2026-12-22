@@ -569,12 +569,14 @@ def import_local_config_context(local_type, device_name, context_data, repositor
             record = VirtualMachine.objects.get(name=device_name)
         else:
             raise ValueError(f"Unknown local_type value: {local_type}")
-    except MultipleObjectsReturned:
+    except MultipleObjectsReturned as err:
         # Possible for Device as name is not guaranteed globally unique
         # TODO: come up with a design that accounts for non-unique names, as well as un-named Devices.
-        raise RuntimeError("multiple records with the same name found; unable to determine which one to apply to!")
-    except ObjectDoesNotExist:
-        raise RuntimeError("record not found!")
+        raise RuntimeError(
+            "multiple records with the same name found; unable to determine which one to apply to!"
+        ) from err
+    except ObjectDoesNotExist as err:
+        raise RuntimeError("record not found!") from err
 
     if (
         record.local_config_context_data_owner is not None

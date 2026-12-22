@@ -1,84 +1,49 @@
-from django.urls import reverse
+"""Device create form."""
 
-from nautobot.core.testing.integration import SeleniumTestCase
+import pytest
+
+from nautobot.dcim.tests.integration.pages.device_create_page import DeviceCreatePage
+from nautobot.dcim.tests.integration.pages.device_detail_page import DeviceDetailPage
+from nautobot.playwright.helpers import unique_name
 
 
-class CreateDeviceTestCase(SeleniumTestCase):
-    """
-    Create a device and all pre-requisite objects through the UI.
-    """
+class CreateDeviceTestCase:
+    """The Device create form."""
 
-    def test_create_device(self):
-        """
-        This test goes through the process of creating a device in the UI. All pre-requisite objects are created:
-        - Manufacturer
-        - Device Type
-        - LocationType
-        - Location
-        - Role
-        - Device
+    @pytest.mark.behavioral
+    def test_create_device(
+        self, auth_page, base_url, api, create_object, status_for, created_location, created_device_type, created_role
+    ):
+        """Saving the form creates the device with the picked values and opens its detail view."""
+        name = unique_name()
+        status = status_for("dcim.device")
+        create_object.track("dcim/devices/", name=name)
+        form = DeviceCreatePage(auth_page, base_url)
+        form.navigate()
+        form.fill_required_fields(
+            name=name,
+            location=created_location,
+            device_type=created_device_type,
+            role=created_role,
+            status=status,
+        )
+        form.submit()
+        detail = DeviceDetailPage(auth_page, base_url)
+        detail.expect_flash_message(f"Created device {name}")
 
-        """
-        self.login_as_superuser()
+        response = api.get("/api/dcim/devices/", params={"name": name})
+        assert response.ok, f"GET /api/dcim/devices/ returned {response.status}: {response.text()[:200]}"
+        saved = response.json()["results"]
+        assert len(saved) == 1, f"Expected one device named {name}, found {len(saved)}"
+        device = saved[0]
+        assert device["location"]["id"] == created_location["id"]
+        assert device["device_type"]["id"] == created_device_type["id"]
+        assert device["role"]["id"] == created_role["id"]
+        assert device["status"]["id"] == status["id"]
 
-        # Manufacturer
-        self.click_navbar_entry("Devices", "Manufacturers")
-        self.assertEqual(self.browser.url, self.live_server_url + reverse("dcim:manufacturer_list"))
-        self.click_list_view_add_button()
-        self.assertEqual(self.browser.url, self.live_server_url + reverse("dcim:manufacturer_add"))
-        self.fill_input("name", "Test Manufacturer 1")
-        self.click_edit_form_create_button()
-
-        # Device Type
-        self.click_navbar_entry("Devices", "Device Types")
-        self.assertEqual(self.browser.url, self.live_server_url + reverse("dcim:devicetype_list"))
-        self.click_list_view_add_button()
-        self.assertEqual(self.browser.url, self.live_server_url + reverse("dcim:devicetype_add"))
-        self.fill_select2_field("manufacturer", "Test Manufacturer 1")
-        self.fill_input("model", "Test Device Type 1")
-        self.click_edit_form_create_button()
-
-        # LocationType
-        self.click_navbar_entry("Organization", "Location Types")
-        self.assertEqual(self.browser.url, self.live_server_url + reverse("dcim:locationtype_list"))
-        self.click_list_view_add_button()
-        self.assertEqual(self.browser.url, self.live_server_url + reverse("dcim:locationtype_add"))
-        self.fill_select2_multiselect_field("content_types", "DCIM | device")
-        self.fill_input("name", "Test Location Type 1")
-        self.click_edit_form_create_button()
-
-        # Location
-        self.click_navbar_entry("Organization", "Locations")
-        self.assertEqual(self.browser.url, self.live_server_url + reverse("dcim:location_list"))
-        self.click_list_view_add_button()
-        self.assertEqual(self.browser.url, self.live_server_url + reverse("dcim:location_add"))
-        self.fill_select2_field("location_type", "Test Location Type 1")
-        self.fill_select2_field("status", "")  # pick first status
-        self.fill_input("name", "Test Location 1")
-        self.click_edit_form_create_button()
-
-        # Role
-        self.click_navbar_entry("Organization", "Roles")
-        self.assertEqual(self.browser.url, self.live_server_url + reverse("extras:role_list"))
-        self.click_list_view_add_button()
-        self.assertEqual(self.browser.url, self.live_server_url + reverse("extras:role_add"))
-        self.fill_input("name", "Test Role 1")
-        self.fill_select2_multiselect_field("content_types", "DCIM | device")
-        self.click_edit_form_create_button()
-
-        # Device
-        self.click_navbar_entry("Devices", "Devices")
-        self.assertEqual(self.browser.url, self.live_server_url + reverse("dcim:device_list"))
-        self.click_list_view_add_button()
-        self.assertEqual(self.browser.url, self.live_server_url + reverse("dcim:device_add"))
-        self.fill_input("name", "Test Device Integration Test 1")
-        self.fill_select2_field("role", "Test Role 1")
-        self.fill_select2_field("device_type", "Test Device Type 1")
-        self.fill_select2_field("location", "Test Location 1")
-        self.fill_select2_field("status", "")  # pick first status
-        self.click_edit_form_create_button()
-
-        # Assert that the device was created
-        self.assertTrue(self.browser.is_text_present("Created device Test Device Integration Test 1", wait_time=5))
-        self.assertTrue(self.browser.is_text_present("Test Location 1", wait_time=5))
-        self.assertTrue(self.browser.is_text_present("Test Device Type 1", wait_time=5))
+        detail.expect_url_contains(DeviceDetailPage.DETAIL_PATH.format(pk=device["id"]))
+        detail.expect_heading(name)
+        detail.expect_panel_field("Device", "Location", created_location["name"])
+        detail.expect_panel_field("Device", "Device Type", created_device_type["model"])
+        detail.expect_panel_field("Management", "Role", created_role["name"])
+        detail.expect_panel_field("Management", "Status", status["name"])

@@ -33,7 +33,7 @@ from nautobot.extras.utils import remove_prefix_from_cf_key
 logger = logging.getLogger(__name__)
 
 
-__all__ = (  # noqa:RUF022
+__all__ = (
     "ContactTeamModelFilterFormMixin",
     "CustomFieldModelBulkEditFormMixin",
     "CustomFieldModelFilterFormMixin",
@@ -44,13 +44,13 @@ __all__ = (  # noqa:RUF022
     "RelationshipModelBulkEditFormMixin",
     "RelationshipModelFilterFormMixin",
     "RelationshipModelFormMixin",
-    "StatusModelBulkEditFormMixin",
-    "StatusModelFilterFormMixin",
-    "TagsBulkEditFormMixin",
     "RoleModelBulkEditFormMixin",
     "RoleModelFilterFormMixin",
     "RoleNotRequiredModelFormMixin",
     "RoleRequiredModelFormMixin",
+    "StatusModelBulkEditFormMixin",
+    "StatusModelFilterFormMixin",
+    "TagsBulkEditFormMixin",
 )
 
 

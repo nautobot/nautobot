@@ -166,7 +166,7 @@ Several features grant a user access to objects they own without requiring any e
 
 | Feature | Access to your own | Access to others' |
 | ------- | ------------------ | ----------------- |
-| [API tokens](#api-tokens) | Always (list/create/edit/delete your own) | Never via UI or REST API, even for superusers (Django admin is the exception) |
+| [API tokens](#api-tokens) | Always (list/view your own); creating, editing or deleting your own requires `users.add_token` / `users.change_token` / `users.delete_token` | Never via UI or REST API, even for superusers (Django admin is the exception) |
 | [Saved views](#saved-views) | Always (view/create/edit your own), plus all _shared_ views | Requires `extras.view_savedview` / `extras.change_savedview` |
 | Job results (cancel) | Always (cancel a job you submitted) | Requires `extras.cancel_job` on the Job |
 | User profile / preferences | Always (profile, config, navbar favorites, own password) | Never |
@@ -176,7 +176,8 @@ Several features grant a user access to objects they own without requiring any e
 
 Token access is hard-scoped to the requesting user rather than governed by object permissions:
 
-- Any authenticated user can list, view, create, edit, and delete **their own** tokens from their user profile. The token key is displayed in clear text on this page.
+- Any authenticated user can list and view **their own** tokens from their user profile, with no permission required. In Nautobot 3.3.0 and later, this page shows only the last 12 characters of each token key, but it still contains the full key, which its "Copy" button copies. Earlier versions display the full key in clear text.
+- Creating, editing and deleting **their own** tokens requires `users.add_token`, `users.change_token` and `users.delete_token` respectively, in the UI as in the REST API. Constraints on these permissions are enforced; for example, an `add` and `change` constraint of `{"write_enabled": false}` limits a user to read-only tokens.
 - The REST API `/api/users/tokens/` endpoint requires the `users.view_token` permission, but the results are **always filtered to the requesting user's own tokens** — granting `users.view_token` (even without constraints) does _not_ expose other users' tokens.
 - Code that applies object permissions to tokens, such as Nautobot's system Jobs, likewise only ever returns the requesting user's own tokens.
 - Tokens can't be exported or imported with the "Export Object List" and "Import Objects" system Jobs, as that would write token keys to a file that other users may be able to download.
@@ -205,6 +206,46 @@ If a user can view change log entries, they can read the serialized contents (in
 - `{"changed_object_type__app_label": "dcim"}` — only changes to DCIM objects.
 
 Note that the per-object "Change Log" tab additionally requires `view` permission on the parent object, but the global change log list and change detail pages do not at this time.
+
+### Archived Change Logs and Job Results
+
++++ 3.3.0
+
+The archive models that the [Archive Old Records](../../platform-functionality/log-archival.md) system Job writes to have their own permissions, separate from the permissions on the live models they mirror. Granting a user `extras.view_archivedobjectchange` without `extras.view_objectchange` gives that user the archived history and not the recent history. Granting the reverse gives the recent history only. The warning above about `extras.view_objectchange` applies to `extras.view_archivedobjectchange` as well: `extras.view_archivedobjectchange` grants visibility into archived change records for all objects, whatever the user's permission on the changed object.
+
+The Job copies each record into an archive table and then deletes the original, so running the Job requires delete permission on each model it archives and add permission on the matching archive model:
+
+| To archive | The user running the Job needs |
+| --- | --- |
+| `extras.ObjectChange` | `extras.delete_objectchange`, `extras.add_archivedobjectchange` |
+| `extras.JobResult` | `extras.delete_jobresult`, `extras.add_archivedjobresult`, `extras.delete_joblogentry`, `extras.add_archivedjoblogentry`, `extras.delete_jobconsoleentry`, `extras.add_archivedjobconsoleentry` |
+
+The Job checks every permission above before it starts, and fails with a message naming the missing permission.
+
+A constraint on an archive model that excludes a record stops the Job archiving that record, and the Job reports that record among the records it skipped.
+
+#### Constraints on the Archive Models
+
+An archive model has none of the foreign keys its live counterpart has. Nautobot stores every reference to another object as a plain id or name column, so a constraint on an archive model can test that model's own columns and cannot follow a relationship.
+
+These constraints work on `ArchivedObjectChange`:
+
+- `{"user_name": "alice"}`, the user name copied into the record when the Job archived it.
+- `{"action": "update"}`
+- `{"change_context": "orm"}`
+- `{"changed_object_type_id": 42}`, the numeric `ContentType` id, which you have to look up yourself.
+
+These constraints raise a `FieldError` when a user opens the Archived Change Log, because `user` and `changed_object_type` are not fields on `ArchivedObjectChange`:
+
+- `{"user": "$user"}`
+- `{"changed_object_type__app_label": "dcim"}`
+
+Both of those are the examples given for `ObjectChange` in [Change Log](#change-log) above, and neither one works with `ArchivedObjectChange`. The same applies to `ArchivedJobResult`, where `{"job_model__name": "..."}` raises a `FieldError` and `{"job_model_id": "<uuid>"}` works.
+
+!!! warning "`$user` cannot be used in a constraint on an archive model"
+    Nautobot replaces `$user` in a constraint with the `User` object, and an archive model stores `user_id` as a plain `UUIDField`, so `{"user_id": "$user"}` raises a `ValidationError`. No constraint can limit a user to the archived records of their own changes.
+
+A constraint that uses a relationship fails at query time, which the user sees as a server error and not as an empty list. Test any constraint you add to an archive model by opening the corresponding list view as a user who holds only that permission.
 
 ### Object Metadata
 
@@ -332,6 +373,24 @@ When querying related objects via [GraphQL](../../platform-functionality/graphql
 
 Refer to [GraphQL Permissions Enforcement](../../platform-functionality/graphql.md#permissions-enforcement) for more details.
 
+### User-Authored Jinja2 Templates
+
+Several features render a user-authored Jinja2 template against live Nautobot data, including [Custom Links](../../platform-functionality/customlink.md), [Computed Fields](../../platform-functionality/computedfield.md), [Export Templates](../../platform-functionality/exporttemplate.md), [Job Buttons](../../platform-functionality/jobs/jobbutton.md), and [Secret](../../platform-functionality/secret.md) parameters. These templates receive a model instance (`obj`) or queryset (`queryset`) and can traverse its relations through the Django ORM, for example `obj.tenant.devices.all()`. [External Integration](../../platform-functionality/externalintegration.md) templates receive whatever context the calling Job or App supplies, which may also include model instances. ([Webhook](../../platform-functionality/webhook.md) templates, by contrast, receive only pre-serialized change data, not model instances.)
+
+**Object permissions are not enforced while a template is rendered.** A template sees the same data whoever wrote it and whoever views the result. Nautobot restricts these templates in other ways. They run in a sandbox that blocks raw SQL, Python modules and data-altering methods, and they cannot read fields a model declares as sensitive. Apart from that, a template can read any other object and field in the database.
+
+This is by design, not an oversight. Neither of the two possible principals can be enforced consistently:
+
+- **The viewer.** Many templates have no viewer at render time. Computed fields are rendered by a model method that receives only the object, and their values appear in REST API responses, GraphQL results, tables and exports. Values that changed with each viewer's permissions would make these outputs inconsistent. Secret parameters and External Integration templates are rendered by Jobs, Apps and background tasks with whatever context the caller passes, which need not include a user. Even where a user is known, as with an Export Template run by the export Job, only the top-level queryset is limited to that user. Relations traversed from each object in it are not.
+- **The author.** Template-bearing records do not store an "author" principal. Several users may edit them over time, and templates provided by a [Git repository](../../platform-functionality/gitrepository.md) have no human author at all. The author's own permissions may also change after the template is written.
+
+As a result, **permission to create or change a template-bearing record is effectively permission to read every non-sensitive field of every object in Nautobot, and to show that data to anyone who sees the rendered output.** For example, consider a user whose `dcim.view_device` permission is limited to a single Device but who has `extras.add_customlink`. That user can write a Custom Link whose text iterates `obj.tenant.devices.all()` and prints each Device's `serial`. The serials of Devices they cannot otherwise view then appear on the page, for them and for every other user who opens it. Requesting those Devices' detail pages directly still returns the expected 403 or 404 error. This is a much larger disclosure than the brief related-object identifiers described in [Related Objects in UI List and Detail Views](#related-objects-in-ui-list-and-detail-views) above.
+
+Grant the permissions that let a user create or change these records only to users you would trust with read access to the whole database. See [Permissions To Grant With Caution](#permissions-to-grant-with-caution).
+
+!!! tip
+    Where a template is rendered for a specific requesting user, the author can _choose_ to limit traversals to what that user may view, using the `restrict()` method that Nautobot querysets provide. For example, in a Custom Link or Job Button, `obj.tenant.devices.restrict(request.user, "view")` limits the list to Devices the viewer may see. This is good practice for the template author, but it is not a security boundary. Nautobot cannot force a template to use it, and it does not apply where no `request` or `user` is in the template context.
+
 ### `EXEMPT_VIEW_PERMISSIONS`
 
 The [`EXEMPT_VIEW_PERMISSIONS`](../configuration/settings.md#exempt_view_permissions) setting globally disables `view` permission enforcement for the listed models (or all models, with `"*"`). This applies to anonymous users as well as authenticated ones. The wildcard deliberately never exempts users, groups, or object permissions, but any other model listed becomes world-viewable. Audit this setting first when reviewing a deployment's exposure — it neutralizes every `view` constraint discussed on this page.
@@ -370,6 +429,8 @@ Broadly: **permissions about _who can do what_ (users, groups, permissions, toke
 ### Permissions To Grant With Caution
 
 Some other permissions, while not posing the same inherent security risks as those in the previous section, should still be granted with caution due to potential for wide-ranging impact.
+
+- Any permission that lets a user create or change a record containing a [user-authored Jinja2 template](#user-authored-jinja2-templates). This includes `add` and `change` on Custom Links, Computed Fields, Export Templates, Job Buttons, External Integrations and Secrets. Such templates are rendered without object-permission checks, so the author can read, and show to other users, any non-sensitive data in Nautobot, regardless of however their own `view` permissions are constrained.
 
 - [Data Validation rules](../../platform-functionality/data-validation.md) - misdefined validation rules can flag swathes of existing data as invalid, or even entirely prevent saving records.
 - [Computed Fields](../../platform-functionality/computedfield.md) - poorly defined (expensive to calculate/render) custom field Jinja2 templates can significantly reduce performance of list views and object detail views.
@@ -431,3 +492,28 @@ Create a Permission to allow users to download a job's output file(s), such as t
 
 !!! info
     Export jobs run with the permissions of the user that start the job.
+
+To let users export with an [Export Template](../../platform-functionality/exporttemplate.md), also grant _view_ permission on the Export Templates they may use (Object type: `Extras > Export template`). Only the templates a user can view appear in the **Actions** menu.
+
+### Import Job
+
+The Import action is the `Import Objects` system Job. See [Importing and Exporting Objects](../../feature-guides/import-and-export.md#permissions) for how its permissions apply to each imported record.
+
+Create a Permission to allow users to start an Import job:
+
+- Permission Name: `Start Import job`
+- Action: `run`
+- Users/Groups: Any user or restrict as needed
+- Constraints: `[{"module_name": "nautobot.core.jobs", "job_class_name": "ImportObjects"}]`
+
+Create a Permission to allow users to view the results of Import jobs they ran:
+
+- Permission Name: `View Import results`
+- Action: `View`
+- Users/Groups: Any user or restrict as needed
+- Constraints: `[{"user": "$user", "task_name": "nautobot.core.jobs.ImportObjects"}]`
+
+Users also need _add_ permission on each object type they may create by import, and _change_ permission on each object type they may update. Constraints on those permissions limit which objects an import may create or change.
+
+!!! info
+    Import jobs run with the permissions of the user that start the job.

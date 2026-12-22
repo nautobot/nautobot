@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
+from django.core.exceptions import ObjectDoesNotExist
 from django.db import transaction
 from django.db.models import ProtectedError
 from django.forms import ValidationError as FormsValidationError
@@ -16,6 +17,7 @@ from rest_framework.exceptions import MethodNotAllowed, PermissionDenied, Valida
 from rest_framework.parsers import JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+from rest_framework.viewsets import ViewSet
 
 from nautobot.core.api.authentication import TokenPermissions
 from nautobot.core.api.parsers import NautobotCSVParser
@@ -38,6 +40,7 @@ from nautobot.extras.choices import (
     JobExecutionType,
     JobQueueTypeChoices,
 )
+from nautobot.extras.conditions.presets import get_condition_presets
 from nautobot.extras.datasources import get_git_repository_for_sync
 from nautobot.extras.filters import RoleFilterSet
 from nautobot.extras.jobs import get_job
@@ -48,6 +51,9 @@ from nautobot.extras.models import (
     ApprovalWorkflowStage,
     ApprovalWorkflowStageDefinition,
     ApprovalWorkflowStageResponse,
+    ArchivedJobLogEntry,
+    ArchivedJobResult,
+    ArchivedObjectChange,
     ComputedField,
     ConfigContext,
     ConfigContextSchema,
@@ -93,7 +99,12 @@ from nautobot.extras.models import (
     Webhook,
 )
 from nautobot.extras.secrets.exceptions import SecretError
-from nautobot.extras.utils import get_job_queue, get_worker_count
+from nautobot.extras.utils import (
+    get_job_queue,
+    get_object_under_review_permission_error,
+    get_worker_count,
+    user_can_change_object_under_review,
+)
 
 from . import serializers
 
@@ -137,13 +148,18 @@ class NotesViewSetMixin:
             data["assigned_object_type"] = f"{content_type.app_label}.{content_type.model}"
             serializer = serializers.NoteSerializer(data=data, context={"request": request})
 
-            # Create the new Note.
+            # Create the new Note, rolling it back if it doesn't satisfy the user's add constraints.
             serializer.is_valid(raise_exception=True)
-            serializer.save(user=request.user)
+            try:
+                with transaction.atomic():
+                    note = serializer.save(user=request.user)
+                    Note.objects.restrict(request.user, "add").get(pk=note.pk)
+            except ObjectDoesNotExist as err:
+                raise PermissionDenied() from err
             return Response(serializer.data, status=status.HTTP_201_CREATED)
 
         else:
-            notes = self.paginate_queryset(obj.notes)
+            notes = self.paginate_queryset(obj.notes.restrict(request.user, "view"))
             serializer = serializers.NoteSerializer(notes, many=True, context={"request": request})
 
         return self.get_paginated_response(serializer.data)
@@ -162,6 +178,28 @@ class ComputedFieldViewSet(NotesViewSetMixin, ModelViewSet):
     queryset = ComputedField.objects.all()
     serializer_class = serializers.ComputedFieldSerializer
     filterset_class = filters.ComputedFieldFilterSet
+
+
+#
+# Condition presets
+#
+
+
+class ConditionPresetsViewSet(NautobotAPIVersionMixin, ViewSet):
+    """The condition presets this installation offers."""
+
+    permission_classes = [IsAuthenticated]
+
+    @extend_schema(responses={"200": serializers.ConditionPresetSerializer(many=True)})
+    def list(self, request):
+        """
+        Get the condition presets available for use in a `conditions` field.
+
+        Apps can register presets, so the catalog is not fixed even within one Nautobot version: a client
+        that builds condition rows reads it from here instead of keeping a copy that falls out of date.
+        """
+        catalog = [preset.as_dict() for preset in get_condition_presets()]
+        return Response(serializers.ConditionPresetSerializer(catalog, many=True).data)
 
 
 #
@@ -356,16 +394,8 @@ class ApprovalWorkflowStageViewSet(NautobotModelViewSet):
     filterset_class = filters.ApprovalWorkflowStageFilterSet
 
     def _validate_stage(self, stage):
-        """Checks if a workflow has an active stage."""
-        return stage.state == ApprovalWorkflowStateChoices.PENDING
-
-    def _has_change_permission(self, user, workflow):
-        """Checks whether the user has 'change' permission on the model under review."""
-        ct = workflow.object_under_review_content_type
-        model_name = ct.model
-        app_label = ct.app_label
-        change_perm = f"{app_label}.change_{model_name}"
-        return user.has_perm(change_perm)
+        """Checks that the stage is the workflow's current pending stage, so stages are decided in sequence order."""
+        return stage.is_active_stage
 
     def _is_user_approver(self, user, stage):
         """Checks if the user belongs to the group allowed to approve the current stage."""
@@ -391,12 +421,9 @@ class ApprovalWorkflowStageViewSet(NautobotModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         workflow = stage.approval_workflow
-        if not self._has_change_permission(user, workflow):
-            ct = workflow.object_under_review_content_type
-            model_name = ct.model
-            app_label = ct.app_label
+        if not user_can_change_object_under_review(user, workflow):
             return Response(
-                {"detail": f"You do not have 'change' permission on {app_label}.{model_name}."},
+                {"detail": get_object_under_review_permission_error(workflow)},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
@@ -684,7 +711,7 @@ class StaticGroupAssociationViewSet(NautobotModelViewSet):
             and "dynamic_group" in self.request.GET
             and self.action in ["list", "retrieve"]
         ):
-            self.queryset = StaticGroupAssociation.all_objects.all()
+            self.queryset = StaticGroupAssociation.all_objects.restrict(self.request.user, "view")
         return super().get_queryset()
 
 
@@ -863,8 +890,8 @@ class JobViewSetBase(
             ]:
                 if key in instance.field_attrs:
                     entry[key] = instance.field_attrs[key]
-            if "initial" in instance.field_attrs:
-                entry["default"] = instance.field_attrs["initial"]
+            if instance.default is not None:
+                entry["default"] = instance.default
             if "queryset" in instance.field_attrs:
                 content_type = ContentType.objects.get_for_model(instance.field_attrs["queryset"].model)
                 entry["model"] = f"{content_type.app_label}.{content_type.model}"
@@ -1469,6 +1496,29 @@ class ObjectChangeViewSet(ReadOnlyModelViewSet):
 
 
 #
+# Archived log models
+#
+
+
+class ArchivedObjectChangeViewSet(ReadOnlyModelViewSet):
+    queryset = ArchivedObjectChange.objects.all()
+    serializer_class = serializers.ArchivedObjectChangeSerializer
+    filterset_class = filters.ArchivedObjectChangeFilterSet
+
+
+class ArchivedJobResultViewSet(ReadOnlyModelViewSet):
+    queryset = ArchivedJobResult.objects.all()
+    serializer_class = serializers.ArchivedJobResultSerializer
+    filterset_class = filters.ArchivedJobResultFilterSet
+
+
+class ArchivedJobLogEntryViewSet(ReadOnlyModelViewSet):
+    queryset = ArchivedJobLogEntry.objects.all()
+    serializer_class = serializers.ArchivedJobLogEntrySerializer
+    filterset_class = filters.ArchivedJobLogEntryFilterSet
+
+
+#
 #  Relationships
 #
 
@@ -1530,7 +1580,7 @@ class SecretsViewSet(NautobotModelViewSet):
             message = "Passed"
         except SecretError as e:
             result = False
-            message = str(e)
+            message = e.message
         response = {"result": result, "message": message}
         return Response(response)
 

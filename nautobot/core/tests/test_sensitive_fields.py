@@ -49,7 +49,7 @@ class SensitiveFieldsMechanismTest(TestCase):
             instance = Manufacturer.objects.get(pk=self.manufacturer.pk)
             self.assertNotIn("description", instance.__dict__)
             with self.assertRaises(SensitiveFieldError):
-                instance.description  # useless-expression -- reading it is the operation under test
+                _ = instance.description  # reading it is the operation under test
 
     def test_value_assigned_in_python_remains_readable(self):
         # The protection is on values coming out of the database. A value the caller supplied is theirs.
@@ -164,14 +164,14 @@ class SensitiveFieldsMechanismTest(TestCase):
         with temporarily_sensitive_fields(Manufacturer, "description"):
             instance = Manufacturer.objects.only("pk", "description").get(pk=self.manufacturer.pk)
             with self.assertRaises(SensitiveFieldError):
-                instance.description  # useless-expression -- reading it is the operation under test
+                _ = instance.description  # reading it is the operation under test
 
     def test_select_related_still_blocks_attribute_access(self):
         # `select_related` builds the related instance from the joined row rather than through its manager.
         with temporarily_sensitive_fields(Manufacturer, "description"):
             device_type = DeviceType.objects.select_related("manufacturer").get(pk=self.device_type.pk)
             with self.assertRaises(SensitiveFieldError):
-                device_type.manufacturer.description  # useless-expression -- the operation under test
+                _ = device_type.manufacturer.description  # the operation under test
 
     def test_refresh_from_db_reblocks(self):
         with temporarily_sensitive_fields(Manufacturer, "description"):
@@ -179,7 +179,7 @@ class SensitiveFieldsMechanismTest(TestCase):
             self.assertEqual(instance.description, "not a secret")
             instance.refresh_from_db()
             with self.assertRaises(SensitiveFieldError):
-                instance.description  # useless-expression -- reading it is the operation under test
+                _ = instance.description  # reading it is the operation under test
 
     def test_refresh_from_db_naming_a_sensitive_field_warns(self):
         # Asking for the field by name is the one case where the caller clearly expected to get the value,
@@ -190,7 +190,7 @@ class SensitiveFieldsMechanismTest(TestCase):
                 instance.refresh_from_db(fields=["description"])
             self.assertIn("description", logs.output[0])
             with self.assertRaises(SensitiveFieldError):
-                instance.description  # useless-expression -- reading it is the operation under test
+                _ = instance.description  # reading it is the operation under test
 
     def test_refresh_from_db_without_naming_a_sensitive_field_does_not_warn(self):
         with temporarily_sensitive_fields(Manufacturer, "description"):
@@ -304,7 +304,7 @@ class SensitiveFieldsMechanismTest(TestCase):
         self.assertIn("name", Manufacturer.natural_key_field_lookups)
         with temporarily_sensitive_fields(Manufacturer, "name"):
             with self.assertRaises(AttributeError):
-                Manufacturer.natural_key_field_lookups  # useless-expression -- under test
+                _ = Manufacturer.natural_key_field_lookups
 
     def test_a_same_named_field_on_another_model_is_unaffected(self):
         # Guards against matching on the field name alone: the lookup path is resolved against its owning
@@ -397,7 +397,7 @@ class TokenSensitiveKeyTest(TestCase):
     def test_key_is_not_readable_on_a_reloaded_token(self):
         reloaded = Token.objects.get(pk=self.token.pk)
         with self.assertRaises(SensitiveFieldError):
-            reloaded.key  # useless-expression -- reading it is the operation under test
+            _ = reloaded.key  # reading it is the operation under test
 
     def test_key_cannot_be_projected(self):
         with self.assertRaises(SensitiveFieldError):
@@ -453,7 +453,7 @@ class TokenSensitiveKeyTest(TestCase):
         query projections. A regression here would show up as a per-request query rather than an error,
         which is why the query count is asserted and not just the behavior.
         """
-        user = User.objects.create_user(username="password-kept-testuser", password="s3cret-probe-value")  # noqa: S106
+        user = User.objects.create_user(username="password-kept-testuser", password="s3cret-probe-value")
         reloaded = User.objects.get(pk=user.pk)
 
         self.assertIn("password", reloaded.__dict__)

@@ -15,4 +15,4 @@ class DataValidationEngineConfig(NautobotConfig):
 
         register_custom_validators(custom_validators)
 
-        import nautobot.data_validation.signals  # noqa: F401  # unused-import -- but this import installs the signals
+        import nautobot.data_validation.signals  # ruff: ignore[unused-import]  # this import installs the signals

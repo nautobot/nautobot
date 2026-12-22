@@ -262,7 +262,7 @@ class Location(TreeModel, PrimaryModel):
             args.append(None)
         while len(args) > len(natural_key_field_lookups):
             natural_key_field_lookups.append(f"parent__{natural_key_field_lookups[-1]}")
-        return dict(zip(natural_key_field_lookups, args))
+        return dict(zip(natural_key_field_lookups, args, strict=True))
 
     def validate_unique(self, exclude=None):
         # Check for a duplicate name on a Location with no parent.

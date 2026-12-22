@@ -1,7 +1,9 @@
 from collections import OrderedDict
+import hashlib
 import logging
 import os
 import platform
+from uuid import uuid4
 
 from django import __version__ as DJANGO_VERSION, forms
 from django.apps import apps
@@ -13,9 +15,10 @@ from django.db import transaction
 from django.db.models import ProtectedError
 from django.db.models.fields.related import ForeignKey, ManyToManyField, RelatedField
 from django.db.models.fields.reverse_related import ManyToManyRel, ManyToOneRel, OneToOneRel
-from django.http.response import HttpResponseBadRequest
+from django.http.response import HttpResponseBadRequest, HttpResponseNotModified
 from django.shortcuts import get_object_or_404, redirect
 from django.utils.decorators import method_decorator
+from django.utils.http import parse_etags
 from django.views.decorators.gzip import gzip_page
 from drf_spectacular.plumbing import get_relative_url, set_query_parameters
 from drf_spectacular.renderers import OpenApiJsonRenderer
@@ -28,6 +31,7 @@ from graphql.execution import ExecutionResult
 from graphql.execution.middleware import MiddlewareManager
 from graphql.type.schema import GraphQLSchema
 from graphql.validation import validate
+import jinja2
 import redis.exceptions
 from rest_framework import routers, serializers as drf_serializers, status
 from rest_framework.exceptions import APIException, ParseError, PermissionDenied
@@ -43,8 +47,10 @@ from nautobot.core.api import BulkOperationSerializer
 from nautobot.core.api.exceptions import SerializerNotFound
 from nautobot.core.api.utils import get_serializer_for_model
 from nautobot.core.celery import app as celery_app
+from nautobot.core.constants import REST_API_MAX_DEPTH_DEFAULT
 from nautobot.core.exceptions import FilterSetFieldNotFound
 from nautobot.core.models.fields import TagsField
+from nautobot.core.utils.config import get_settings_or_config
 from nautobot.core.utils.data import is_uuid, render_jinja2
 from nautobot.core.utils.filtering import get_all_lookup_expr_for_field, get_filterset_parameter_form_field
 from nautobot.core.utils.lookup import get_form_for_model
@@ -231,10 +237,14 @@ class ModelViewSetMixin:
             try:
                 depth = int(self.request.query_params.get("depth", 0))
             except ValueError:
-                self.logger.warning("The depth parameter must be an integer between 0 and 10")
+                self.logger.warning("The depth parameter must be an integer")
 
-            if depth < 0 or depth > 10:
-                raise ParseError("The depth parameter must be an integer between 0 and 10")
+            max_depth = get_settings_or_config("REST_API_MAX_DEPTH", fallback=REST_API_MAX_DEPTH_DEFAULT)
+            max_depth = max(max_depth, 0)
+            max_depth = min(max_depth, 10)  # DRF enforced upper limit
+
+            if depth < 0 or depth > max_depth:
+                raise ParseError(f"The depth parameter must be an integer between 0 and {max_depth}")
 
             context["depth"] = depth
         else:
@@ -415,8 +425,8 @@ class ModelViewSet(
             with transaction.atomic():
                 instance = serializer.save()
                 self._validate_objects(instance)
-        except ObjectDoesNotExist:
-            raise PermissionDenied()
+        except ObjectDoesNotExist as err:
+            raise PermissionDenied() from err
 
     def perform_update(self, serializer):
         model = self.queryset.model
@@ -427,8 +437,8 @@ class ModelViewSet(
             with transaction.atomic():
                 instance = serializer.save()
                 self._validate_objects(instance)
-        except ObjectDoesNotExist:
-            raise PermissionDenied()
+        except ObjectDoesNotExist as err:
+            raise PermissionDenied() from err
 
     def perform_destroy(self, instance):
         model = self.queryset.model
@@ -679,37 +689,134 @@ class NautobotSpectacularRedocView(APIVersioningGetSchemaURLMixin, SpectacularRe
 
 @method_decorator(gzip_page, name="dispatch")
 class NautobotSpectacularAPIView(SpectacularAPIView):
+    # This class has no docstring on purpose: drf-spectacular would publish it in the schema as the description
+    # of this endpoint.
+
     def _get_schema_response(self, request):
+        """
+        Return the OpenAPI schema from the cache, with an ETag that is computed from the schema itself.
+
+        Generating the schema takes seconds, so it is generated once and cached for every Nautobot process that
+        uses the same cache. The ETag is the SHA-256 of the schema as it is rendered in the requested format, JSON
+        or YAML. Every process therefore returns the same ETag for the same schema, and the ETag changes only when
+        the schema changes. A request with `If-None-Match` gets `304 Not Modified` only if its ETag matches the
+        schema that is cached at that moment.
+
+        A separate schema is cached for each API version, Nautobot version, and value of `REST_API_MAX_DEPTH`.
+        A cached schema is kept for seven days unless it is deleted earlier:
+
+        - The OpenAPI invalidation signal deletes it when a custom field or a relationship changes.
+        - `nautobot-server clear_cache` deletes it, and `post_upgrade` runs that command.
+
+        Nothing else replaces a cached schema. After another setting changes or an App is installed, the old
+        schema is served until the cache is cleared.
+        """
         # version specified as parameter to the view always takes precedence. after
         # that we try to source version through the schema view's own versioning_class.
         version = self.api_version or request.version or self._get_version_parameter(request)
-        cache_key = f"openapi_schema_cache_{version}_{settings.VERSION}"  # Invalidate cache on Nautobot release
-        etag = f'W/"{hash(cache_key)}"'
 
-        # With combined browser cache and backend cache, we have three options:
-        # - cache expired on browser, but Etag is the same (no changes in nautobot) -> 70-100ms response
-        # - cache expired on browser, Etag is different, cache present on backend -> 400-600ms response
-        # - cache expired on browser, Etag is different, no cache on backend -> 3-4s response
+        # What is stored in the cache. Each entry is listed under the variable that holds its key:
+        #
+        # - `epoch_key` holds `epoch_id`: a random value that names the current epoch (see below for the
+        #   epoch definition).
+        # - `current_schema_id_key` holds `schema_id`: the id of the schema that is served now. Each
+        #   generated schema gets a new random id, so it can be associated with its content digests (JSON|YAML).
+        # - `schema_key` holds `schema`: the schema that has this id.
+        # - `digest_key` holds `digest`: the SHA-256 of that schema as it is rendered in one format, JSON
+        #   or YAML. The ETag is made from it.
+        #
+        # `key_prefix` is a join of the API and Nautobot versions, `REST_API_MAX_DEPTH`, and `epoch_id`, so a
+        # change in any of them selects a different cached schema.
+        #
+        # The schema and its digests are stored once and never overwritten, so a digest always belongs to
+        # the schema that has the same id.
 
-        if_none_match = request.META.get("HTTP_IF_NONE_MATCH", "")
-        if if_none_match == etag:
-            return Response(status=304)
+        # What is `epoch`: a time period between invalidations, identified by a unique `epoch_id`, which is
+        # part of every other cache key (a `key_prefix` component).
+        # Generating a schema takes seconds. If the cached schemas are invalidated while a request is
+        # generating one (e.g., due to a custom field/relationship change), the request's generated schema
+        # becomes outdated and, if cached, would keep being served to clients. Attaching schemas to their
+        # associated epochs solves this problem - an invalidation deletes every `openapi_schema_cache_*` key,
+        # including the `epoch_key`. The first request after that creates a new `epoch_id`, which is used for
+        # its schema cache entries. Requests that generated a schema during the invalidation complete with
+        # storing it under the keys of the old epoch, which will not be used to serve new requests and will
+        # auto-expire.
+        #
+        # Concurrency: no locking is needed, because:
+        # - `cache.add` is atomic (`SET NX` in Redis). If several requests find no epoch at the same
+        #   time, one of them starts it and the others use that one.
+        # - The id of an ended epoch is never used again, because a request never writes back an id
+        #   that it read earlier.
+        # - Entries stored under an ended epoch are never read. They expire after seven days.
+        epoch_key = "openapi_schema_cache_epoch"
+        epoch_id = cache.get(epoch_key)
+        if epoch_id is None:
+            candidate = uuid4().hex
+            if cache.add(epoch_key, candidate, timeout=settings.PERSISTENT_CACHE_TIMEOUT):
+                epoch_id = candidate
+            else:
+                # Another request started the epoch first.
+                epoch_id = cache.get(epoch_key)
+                if epoch_id is None:
+                    # The id of that epoch is not there: an invalidation ended the epoch before this
+                    # request could read the id, or a Redis replica that answered does not have it yet.
+                    # Generate the schema for this request only, without caching it and without an ETag.
+                    return super()._get_schema_response(request)
 
-        schema = cache.get(cache_key)
-        if not schema:
+        # Invalidate cache on a change in API version, a change in Nautobot version, or a change in REST_API_MAX_DEPTH
+        max_depth = get_settings_or_config("REST_API_MAX_DEPTH", fallback=REST_API_MAX_DEPTH_DEFAULT)
+        key_prefix = f"openapi_schema_cache_v2_{version}_{settings.VERSION}_{max_depth}_{epoch_id}"
+        current_schema_id_key = f"{key_prefix}_current_schema_id"
+        schema_id = cache.get(current_schema_id_key)
+        renderer = request.accepted_renderer
+        # `If-None-Match` is compared weakly: `W/"x"` and `"x"` are the same ETag.
+        validators = {tag.removeprefix("W/") for tag in parse_etags(request.headers.get("If-None-Match", ""))}
+        headers = {
+            "Cache-Control": f"max-age={3 * 24 * 60 * 60}, public",
+            "Vary": "Accept, Accept-Encoding",
+        }
+
+        schema = digest = None
+        if schema_id is not None:
+            schema_key = f"{key_prefix}_{schema_id}"
+            digest_key = f"{schema_key}_{renderer.format}_digest"
+            digest = cache.get(digest_key)
+            if digest is not None:
+                etag = f'"{digest}-{renderer.format}"'
+                # This check is defensive. An invalidation changes the epoch, which already makes this digest
+                # unreachable. Corner case it covers: schema entry being gone while its digest and the epoch
+                # remain - the request then regenerates the schema vs getting the 304 answer.
+                # `has_key` checks that without fetching the schema from Redis, so, it's cheap.
+                if (etag in validators or "*" in validators) and cache.has_key(schema_key):
+                    return HttpResponseNotModified(headers={**headers, "ETag": f"W/{etag}"})
+            schema = cache.get(schema_key)
+
+        cache_values = {}
+        if schema is None:
             generator = self.generator_class(urlconf=self.urlconf, api_version=version, patterns=self.patterns)
             schema = generator.get_schema(request=request, public=self.serve_public)
-            cache.set(cache_key, schema, timeout=60 * 60 * 24 * 7)
+            schema_id = uuid4().hex
+            schema_key = f"{key_prefix}_{schema_id}"
+            digest_key = f"{schema_key}_{renderer.format}_digest"
+            cache_values = {current_schema_id_key: schema_id, schema_key: schema}
+            digest = None
 
-        return Response(
-            data=schema,
-            headers={
-                "Content-Disposition": f'inline; filename="{self._get_filename(request, version)}"',
-                "Cache-Control": f"max-age={3 * 24 * 60 * 60}, public",
-                "ETag": etag,
-                "Vary": "Accept, Accept-Encoding",
-            },
-        )
+        if digest is None:
+            # The ETag is the SHA-256 of the schema as this renderer writes it with its default settings.
+            # JSON and YAML each get their own digest, because two schemas can be equal in one format
+            # and differ in the other. The ETag is weak (`W/`) because the response body is not always
+            # these exact bytes: a client can ask for indented JSON, and the response can be compressed.
+            digest = hashlib.sha256(renderer.render(schema)).hexdigest()
+            cache_values[digest_key] = digest
+            cache.set_many(cache_values, timeout=60 * 60 * 24 * 7)
+
+        etag = f'"{digest}-{renderer.format}"'
+        headers["ETag"] = f"W/{etag}"
+        if etag in validators or "*" in validators:
+            return HttpResponseNotModified(headers=headers)
+
+        headers["Content-Disposition"] = f'inline; filename="{self._get_filename(request, version)}"'
+        return Response(data=schema, headers=headers)
 
 
 #
@@ -846,8 +953,8 @@ class GraphQLDRFAPIView(NautobotAPIVersionMixin, APIView):
         elif content_type == "application/json":
             try:
                 return request.data
-            except ParseError:
-                raise HttpError(HttpResponseBadRequest("Request body contained Invalid JSON."))
+            except ParseError as err:
+                raise HttpError(HttpResponseBadRequest("Request body contained Invalid JSON.")) from err
 
         return {}
 
@@ -1062,8 +1169,15 @@ class RenderJinjaView(NautobotAPIVersionMixin, GenericAPIView):
         context = data.validated_data["context"]
         try:
             rendered_template = render_jinja2(template_code, context)
+        except jinja2.TemplateError as exc:
+            # Syntax errors, undefined variables and sandbox violations describe the user's own template.
+            if exc.message:
+                raise RenderJinjaError(f"Failed to render Jinja template: {exc.message}") from exc
+            raise RenderJinjaError() from exc
         except Exception as exc:
-            raise RenderJinjaError(f"Failed to render Jinja template: {exc}") from exc
+            # Anything else was raised by a filter or other code that the template called into.
+            logger.debug("Failed to render Jinja template", exc_info=True)
+            raise RenderJinjaError() from exc
         return Response(
             {
                 "rendered_template": rendered_template,

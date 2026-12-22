@@ -1,10 +1,30 @@
 import re
+from urllib.parse import urlparse
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import _lazy_re_compile, BaseValidator, RegexValidator, URLValidator
 
 from nautobot.core.utils.regex import regex_search
+
+# Leading characters browsers strip from a URL before resolving its scheme (ASCII control chars and space).
+_LEADING_URL_NOISE = "".join(chr(c) for c in range(0x21))
+
+
+def url_scheme_is_allowed(url):
+    """Check whether `url` uses a scheme in `settings.ALLOWED_URL_SCHEMES`; relative URLs have no scheme and pass."""
+    scheme = urlparse(str(url).lstrip(_LEADING_URL_NOISE)).scheme.lower()
+    return not scheme or scheme in settings.ALLOWED_URL_SCHEMES
+
+
+def validate_url_scheme(url):
+    """Raise a `ValidationError` unless `url` uses a scheme in `settings.ALLOWED_URL_SCHEMES` or is relative."""
+    if not url_scheme_is_allowed(url):
+        raise ValidationError(
+            # Formatted here, not via `params`, because callers re-raise with the raw `ValidationError.message`.
+            f"URL scheme is not allowed; use a relative URL or one of: {', '.join(settings.ALLOWED_URL_SCHEMES)}.",
+            code="invalid_scheme",
+        )
 
 
 class EnhancedURLValidator(URLValidator):
@@ -63,8 +83,8 @@ class ValidRegexValidator(RegexValidator):
     def __call__(self, value):
         try:
             return re.compile(value)
-        except (re.error, TypeError):
-            raise ValidationError(self.message, code=self.code, params={"value": value})
+        except (re.error, TypeError) as err:
+            raise ValidationError(self.message, code=self.code, params={"value": value}) from err
 
 
 class TimeLimitedRegexValidator(RegexValidator):

@@ -15,7 +15,7 @@ When viewing a device named Router4, this link would render as:
 <a href="https://nms.example.com/nodes/?name=Router4">View NMS</a>
 ```
 
-Custom links appear as buttons at the top right corner of the page. Numeric weighting can be used to influence the ordering of links.
+Custom links appear as buttons at the top right corner of the page. When more than one link or group applies to an object, they are collected into a single dropdown menu. A link's button class is applied to its entry in the menu, and to the button itself when only a single link or group applies. Numeric weighting can be used to influence the ordering of links.
 
 !!! note
     A link's URL must use a scheme from the [`ALLOWED_URL_SCHEMES`](../administration/configuration/settings.md#allowed_url_schemes) setting, or be a relative URL. Links with any other scheme are rendered disabled.
@@ -33,6 +33,9 @@ The following context data is available within the template when rendering a cus
 | `perms`    | The [permissions](https://docs.djangoproject.com/en/stable/topics/auth/default/#permissions) assigned to the user |
 
 All [built-in Jinja2 filters](./template-filters.md) are available and it's also possible to [develop and register a custom Jinja2 filters](../../development/apps/api/platform-features/jinja2-filters.md).
+
+!!! warning
+    Object permissions are not enforced when a custom link is rendered. A template that traverses relations (for example `obj.tenant.devices.all()`) can show data about objects that neither the link's author nor the user viewing the page has permission to view. Grant permission to create or change custom links only to trusted users. To limit a traversal to objects the viewing user may see, use `restrict()`, for example `obj.tenant.devices.restrict(request.user, "view")`. See [User-Authored Jinja2 Templates](../administration/guides/permissions.md#user-authored-jinja2-templates) for details.
 
 ## Conditional Rendering
 
@@ -59,4 +62,4 @@ The link will only appear when viewing a device with a manufacturer name of "Cis
 
 ## Link Groups
 
-Group names can be specified to organize links into groups. Links with the same group name will render as a dropdown menu beneath a single button bearing the name of the group.
+Group names can be specified to organize links into groups. Links with the same group name will render as a dropdown menu beneath a single button bearing the name of the group. When other links or groups are also present, each group appears as a labeled section within the combined dropdown menu.

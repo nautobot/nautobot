@@ -1,163 +1,83 @@
-import uuid
+"""Device bulk edit and bulk delete."""
 
-from django.urls import reverse
-from selenium.webdriver.common.by import By
-from selenium.webdriver.support import expected_conditions
-from selenium.webdriver.support.ui import WebDriverWait
+import pytest
 
-from nautobot.core.testing.integration import (
-    BulkOperationsTestCases,
-    SeleniumTestCase,
-)
-from nautobot.dcim.models import Controller, Device
-from nautobot.extras.tests.integration import create_test_device
+from nautobot.dcim.tests.integration.pages.devices_page import DevicesPage
+from nautobot.playwright import bulk_operations
 
 
-class DeviceBulkOperationsTestCase(BulkOperationsTestCases.BulkOperationsTestCase):
-    """
-    Test devices bulk edit / delete operations.
-    """
+class DeviceBulkOperationsTestCase(bulk_operations.BulkOperationsTestCase):
+    """Device bulk edit and bulk delete, through the shared bulk operations tests."""
 
-    model_menu_path = ("Devices", "Devices")
+    list_page_class = DevicesPage
     model_base_viewname = "dcim:device"
     model_edit_data = {"serial": "Test serial"}
-    model_filter_by = {"location": "Test Location 2"}
-    model_class = Device
+    model_filter_by = {"location": "{prefix}-location-2"}
 
-    def setup_items(self):
-        Controller.objects.all().delete()
-        Device.objects.all().delete()
-        test_uuid = str(uuid.uuid4())
-
-        # Create device for test
-        create_test_device("Test Device Integration Test 1", test_uuid=test_uuid)
-        create_test_device("Test Device Integration Test 2", test_uuid=test_uuid)
-        create_test_device("Test Device Integration Test 3", test_uuid=test_uuid)
-        create_test_device("Test Device Integration Test 4", "Test Location 2", test_uuid=test_uuid)
-        create_test_device("Test Device Integration Test 5", "Test Location 2", test_uuid=test_uuid)
-
-
-class DeviceBulkUrlParamTestCase(SeleniumTestCase):
-    """
-    Integration test to check that when a bulk edit is initiated from a filtered device list view it does not fill in bulk edit form.
-    """
-
-    def setUp(self):
-        super().setUp()
-        self.user.is_superuser = True
-        self.user.save()
-        self.login(self.user.username, self.password)
-
-        self.device1 = create_test_device("Device 1")
-
-    def tearDown(self):
-        self.logout()
-        super().tearDown()
-
-    def test_param_fills_device_type(self):
-        """
-        This test:
-         1 Go to device list page with param for device_type
-         2 Selects the row checkbox for the device with that device_type
-         3 Submits the bulk edit form
-         4 Checks that the device_type field is not prefilled (i.e. is "None") on the bulk edit form
-        """
-
-        # Go to Device list page
-        self.browser.visit(
-            self.live_server_url + reverse("dcim:device_list") + f"?device_type={self.device1.device_type.pk}"
+    def setup_items(self, create_object, status_for, prefix):
+        """Create five devices: three in one location, and two in the location that model_filter_by selects."""
+        location_type = create_object(
+            "dcim/location-types/", name=f"{prefix}-location-type", content_types=["dcim.device"]
         )
-
-        # 2) Check the row checkbox exactly matching the PK
-        pk = str(self.device1.pk)
-        cb_xpath = f'//input[@type="checkbox" and @name="pk" and @value="{pk}"]'
-        checkbox = WebDriverWait(self.browser.driver, 2).until(
-            expected_conditions.element_to_be_clickable((By.XPATH, cb_xpath))
-        )
-        self.browser.driver.execute_script("arguments[0].click();", checkbox)
-
-        # Click the bulk-edit button (it uses formaction)
-        bulk_url = reverse("dcim:device_bulk_edit")
-        btn_xpath = f'//button[@type="submit" and starts-with(@formaction, "{bulk_url}")]'
-        bulk_btn = WebDriverWait(self.browser.driver, 2).until(
-            expected_conditions.element_to_be_clickable((By.XPATH, btn_xpath))
-        )
-        # We know this works since if nothing is selected, you will be redirected back to the list view with a message
-        bulk_btn.click()
-
-        self.assertTrue(
-            WebDriverWait(self.browser.driver, 2).until(
-                lambda d: (
-                    d.find_element(By.ID, "select2-id_device_type-container")
-                    .find_element(By.CLASS_NAME, "select2-selection__placeholder")
-                    .text.strip()
-                    == "---------"
-                )
+        location_status = status_for("dcim.location")["id"]
+        other_location, filtered_location = [
+            create_object(
+                "dcim/locations/",
+                name=f"{prefix}-location-{index}",
+                location_type=location_type["id"],
+                status=location_status,
             )
-        )
+            for index in (1, 2)
+        ]
+        manufacturer = create_object("dcim/manufacturers/", name=f"{prefix}-manufacturer")
+        device_type = create_object("dcim/device-types/", model=f"{prefix}-model", manufacturer=manufacturer["id"])
+        role = create_object("extras/roles/", name=f"{prefix}-role", content_types=["dcim.device"])
+        device_status = status_for("dcim.device")["id"]
+        for index in (1, 2, 3):
+            create_object(
+                "dcim/devices/",
+                name=f"{prefix}-device-{index}",
+                location=other_location["id"],
+                device_type=device_type["id"],
+                role=role["id"],
+                status=device_status,
+            )
+        for index in (4, 5):
+            create_object(
+                "dcim/devices/",
+                name=f"{prefix}-device-{index}",
+                location=filtered_location["id"],
+                device_type=device_type["id"],
+                role=role["id"],
+                status=device_status,
+            )
 
 
-class DeviceBulkEditNullifyTestCase(SeleniumTestCase):
-    """
-    Dropdown (Select2) fields must hide when their "Set null" checkbox is checked on the
-    bulk-edit form.
+class DeviceBulkUrlParamTestCase:
+    """The bulk edit form, opened from a device list filtered by device type."""
+
+    @pytest.mark.behavioral
+    def test_param_fills_device_type(self, device_bulk_edit_form, created_device):
+        """The bulk edit form leaves Device Type unset, even though the list it came from is filtered by device type.
+
+        The device_type parameter is in the form's URL. If the form filled the field from
+        it, applying the form would set every selected device to that type.
+        """
+        device_bulk_edit_form.expect_url_contains(f"device_type={created_device['device_type']['id']}")
+        device_bulk_edit_form.expect_select2_field_unset("device_type")
+
+
+class DeviceBulkEditNullifyTestCase:
+    """Set null on the device bulk edit form.
 
     Regression test for https://github.com/nautobot/nautobot/issues/8981.
     """
 
-    PLATFORM_SELECT2_XPATH = (
-        '//select[@id="id_platform"]/following-sibling::span[contains(@class, "select2-container")]'
-    )
+    def test_set_null_hides_dropdown_field(self, device_bulk_edit_form):
+        """Checking a dropdown field's Set null box hides its Select2 widget."""
+        # Platform is a nullable dropdown, shown as a Select2 widget.
+        device_bulk_edit_form.expect_select2_field("platform")
 
-    def setUp(self):
-        super().setUp()
-        self.user.is_superuser = True
-        self.user.save()
-        self.login(self.user.username, self.password)
+        device_bulk_edit_form.set_null("platform")
 
-        self.device1 = create_test_device("Device 1")
-
-    def tearDown(self):
-        self.logout()
-        super().tearDown()
-
-    def _open_device_bulk_edit_form(self):
-        """Select the test device on the list view and open the bulk-edit form."""
-
-        self.browser.visit(
-            self.live_server_url + reverse("dcim:device_list") + f"?device_type={self.device1.device_type.pk}"
-        )
-
-        pk = str(self.device1.pk)
-        cb_xpath = f'//input[@type="checkbox" and @name="pk" and @value="{pk}"]'
-        checkbox = WebDriverWait(self.browser.driver, 2).until(
-            expected_conditions.element_to_be_clickable((By.XPATH, cb_xpath))
-        )
-        self.browser.driver.execute_script("arguments[0].click();", checkbox)
-
-        # The bulk-edit button submits via formaction.
-        bulk_url = reverse("dcim:device_bulk_edit")
-        btn_xpath = f'//button[@type="submit" and starts-with(@formaction, "{bulk_url}")]'
-        bulk_btn = WebDriverWait(self.browser.driver, 2).until(
-            expected_conditions.element_to_be_clickable((By.XPATH, btn_xpath))
-        )
-        bulk_btn.click()
-
-    def test_set_null_hides_dropdown_field(self):
-        """Checking a dropdown field's "Set null" checkbox hides its Select2 widget."""
-        self._open_device_bulk_edit_form()
-
-        # platform is a nullable dropdown, rendered as a Select2 widget and visible initially.
-        select2_widget = WebDriverWait(self.browser.driver, 2).until(
-            expected_conditions.visibility_of_element_located((By.XPATH, self.PLATFORM_SELECT2_XPATH))
-        )
-        self.assertTrue(select2_widget.is_displayed())
-
-        nullify_checkbox = self.browser.driver.find_element(By.ID, "id_platform_nullify")
-        self.browser.driver.execute_script("arguments[0].click();", nullify_checkbox)
-
-        # Checking "Set null" should hide the Select2 widget.
-        WebDriverWait(self.browser.driver, 2).until(
-            expected_conditions.invisibility_of_element_located((By.XPATH, self.PLATFORM_SELECT2_XPATH))
-        )
-        self.assertFalse(select2_widget.is_displayed())
+        device_bulk_edit_form.expect_select2_field_hidden("platform")

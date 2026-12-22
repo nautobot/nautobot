@@ -9,7 +9,9 @@ from django.contrib.auth import (
     logout as auth_logout,
     update_session_auth_hash,
 )
-from django.http import HttpResponseForbidden, HttpResponseRedirect
+from django.core.exceptions import ObjectDoesNotExist
+from django.db import transaction
+from django.http import HttpResponse, HttpResponseForbidden, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.decorators import method_decorator
@@ -26,6 +28,7 @@ from nautobot.core.forms import ConfirmationForm
 from nautobot.core.ui.titles import Titles
 from nautobot.core.utils.config import get_nautobot_edition
 from nautobot.core.views.generic import GenericView
+from nautobot.core.views.utils import get_add_another_url
 from nautobot.users.utils import serialize_user_without_config_and_views
 
 from ..core.views.mixins import GetReturnURLMixin
@@ -34,6 +37,7 @@ from .forms import (
     LoginForm,
     NavbarFavoritesAddForm,
     NavbarFavoritesRemoveForm,
+    NavbarFavoritesReorderForm,
     PasswordChangeForm,
     PreferenceProfileSettingsForm,
     TokenForm,
@@ -244,14 +248,25 @@ class UserConfigView(GenericView):
             return redirect("user:preferences")
 
 
+class UserNavbarFavoritesModalView(GetReturnURLMixin, GenericView):
+    def get(self, request):
+        if request.headers.get("HX-Request", False):
+            form = NavbarFavoritesAddForm(
+                initial={"link": request.GET.get("link", ""), "name": request.GET.get("name", "")},
+                auto_id="favorite_id_%s",
+            )
+            return render(request, "modals/inc/favorite_form.html", {"navbar_favorites_add_form": form})
+
+        return redirect(self.get_return_url(request))
+
+
 class UserNavbarFavoritesAddView(GetReturnURLMixin, GenericView):
     def post(self, request):
         if request.headers.get("HX-Request", False):
-            form = NavbarFavoritesAddForm(request.POST)
+            form = NavbarFavoritesAddForm(request.POST, user=request.user, auto_id="favorite_id_%s")
             if form.is_valid():
                 navbar_favorites = request.user.get_config("navbar_favorites", [])
                 navbar_favorites.append(form.cleaned_data)
-                navbar_favorites = sorted(navbar_favorites, key=lambda d: d.get("name", ""))
                 request.user.set_config("navbar_favorites", navbar_favorites, commit=True)
 
                 return render(
@@ -259,6 +274,23 @@ class UserNavbarFavoritesAddView(GetReturnURLMixin, GenericView):
                     "inc/nav_menu.html",
                     status=HTTPStatus.CREATED,
                 )
+
+            response = render(
+                request,
+                "modals/inc/favorite_form.html",
+                {"navbar_favorites_add_form": form},
+                status=HTTPStatus.BAD_REQUEST,
+            )
+            # The request asks for the favorites flyout, which is of no use when the form did not validate. Redirect
+            # the swap into the modal instead, so it stays open and shows what went wrong. Clearing the selection
+            # matters as well, as the form asks for a flyout this response does not carry, which would otherwise
+            # leave nothing to swap in. The error status keeps the client from treating this as a completed add,
+            # which would close the modal.
+            response["HX-Retarget"] = "#modal-content-container"
+            response["HX-Reselect"] = "unset"
+            response["HX-Reswap"] = "innerHTML"
+
+            return response
 
         return redirect(self.get_return_url(request))
 
@@ -269,7 +301,8 @@ class UserNavbarFavoritesDeleteView(GetReturnURLMixin, GenericView):
             form = NavbarFavoritesRemoveForm(request.POST)
             if form.is_valid():
                 navbar_favorites = request.user.get_config("navbar_favorites", [])
-                navbar_favorites = [item for item in navbar_favorites if item.get("link") != form.cleaned_data["link"]]
+                removed_link = form.cleaned_data["link"]
+                navbar_favorites = [item for item in navbar_favorites if item.get("link", "") != removed_link]
                 request.user.set_config("navbar_favorites", navbar_favorites, commit=True)
 
                 return render(
@@ -277,6 +310,27 @@ class UserNavbarFavoritesDeleteView(GetReturnURLMixin, GenericView):
                     "inc/nav_menu.html",
                     status=HTTPStatus.OK,
                 )
+
+        return redirect(self.get_return_url(request))
+
+
+class UserNavbarFavoritesReorderView(GetReturnURLMixin, GenericView):
+    def post(self, request):
+        if request.headers.get("HX-Request", False):
+            form = NavbarFavoritesReorderForm(request.POST)
+            if form.is_valid():
+                favorites_by_link = {favorite.get("link"): favorite for favorite in request.user.navbar_favorites}
+                # `link` as key, while iterating over a concatenated list of posted and stored links, prioritizes the
+                # posted order, collapses duplicates, and appends any potential omissions to the end.
+                reordered = {
+                    link: favorites_by_link[link]
+                    for link in [*form.cleaned_data["ordered_links"], *favorites_by_link]
+                    if link in favorites_by_link
+                }
+
+                request.user.set_config("navbar_favorites", list(reordered.values()), commit=True)
+
+                return HttpResponse(status=HTTPStatus.NO_CONTENT)
 
         return redirect(self.get_return_url(request))
 
@@ -364,17 +418,23 @@ class TokenListView(GenericView):
 
 
 class TokenEditView(GenericView):
+    @staticmethod
+    def _get_action(pk):
+        return "change" if pk is not None else "add"
+
+    @staticmethod
+    def _get_token(request, pk):
+        return get_object_or_404(
+            Token.objects.with_sensitive_fields("key").restrict(request.user, "change").filter(user=request.user),
+            pk=pk,
+        )
+
     def get(self, request, pk=None):
+        if not request.user.has_perm(f"users.{self._get_action(pk)}_token"):
+            return HttpResponseForbidden()
         if pk is not None:
-            if not request.user.has_perm("users.change_token"):
-                return HttpResponseForbidden()
-            token = get_object_or_404(
-                Token.objects.with_sensitive_fields("key").filter(user=request.user),
-                pk=pk,
-            )
+            token = self._get_token(request, pk)
         else:
-            if not request.user.has_perm("users.add_token"):
-                return HttpResponseForbidden()
             token = Token(user=request.user)
 
         form = TokenForm(instance=token)
@@ -392,11 +452,11 @@ class TokenEditView(GenericView):
         )
 
     def post(self, request, pk=None):
+        action = self._get_action(pk)
+        if not request.user.has_perm(f"users.{action}_token"):
+            return HttpResponseForbidden()
         if pk is not None:
-            token = get_object_or_404(
-                Token.objects.with_sensitive_fields("key").filter(user=request.user),
-                pk=pk,
-            )
+            token = self._get_token(request, pk)
             form = TokenForm(request.POST, instance=token)
         else:
             token = Token()
@@ -405,14 +465,19 @@ class TokenEditView(GenericView):
         if form.is_valid():
             token = form.save(commit=False)
             token.user = request.user
-            token.save()
-
-            msg = f"Modified token {token}" if pk else f"Created token {token}"
-            messages.success(request, msg)
-
-            if "_addanother" in request.POST:
-                return redirect(request.path)
+            try:
+                with transaction.atomic():
+                    token.save()
+                    # The saved token must still satisfy the user's token permission constraints.
+                    Token.objects.restrict(request.user, action).get(pk=token.pk)
+            except ObjectDoesNotExist:
+                form.add_error(None, "Token save failed due to object-level permissions violation")
             else:
+                msg = f"Modified token {token}" if pk else f"Created token {token}"
+                messages.success(request, msg)
+
+                if "_addanother" in request.POST:
+                    return redirect(get_add_another_url(request))
                 return redirect("user:token_list")
 
         return render(
@@ -430,7 +495,9 @@ class TokenEditView(GenericView):
 
 class TokenDeleteView(GenericView):
     def get(self, request, pk):
-        token = get_object_or_404(Token.objects.filter(user=request.user), pk=pk)
+        if not request.user.has_perm("users.delete_token"):
+            return HttpResponseForbidden()
+        token = get_object_or_404(Token.objects.restrict(request.user, "delete").filter(user=request.user), pk=pk)
         initial_data = {
             "return_url": reverse("user:token_list"),
         }
@@ -448,7 +515,9 @@ class TokenDeleteView(GenericView):
         )
 
     def post(self, request, pk):
-        token = get_object_or_404(Token.objects.filter(user=request.user), pk=pk)
+        if not request.user.has_perm("users.delete_token"):
+            return HttpResponseForbidden()
+        token = get_object_or_404(Token.objects.restrict(request.user, "delete").filter(user=request.user), pk=pk)
         form = ConfirmationForm(request.POST)
         if form.is_valid():
             token.delete()

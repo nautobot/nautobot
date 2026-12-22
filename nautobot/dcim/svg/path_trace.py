@@ -721,7 +721,7 @@ class CableTraceSVG:
         dwg["height"] = f"{y + self.GAP_Y}px"
         dwg["width"] = f"{total_width}px"
         dwg.viewbox(0, 0, total_width, y + self.GAP_Y)
-        return mark_safe(dwg.tostring())  # noqa: S308
+        return mark_safe(dwg.tostring())  # ruff: ignore[suspicious-mark-safe-usage]
 
     def _expand_trace_segments(self, segments):
         """Expand `trace()` three-tuples into entries with explicit pass-through hops.
@@ -1330,4 +1330,4 @@ class CableTraceSVG:
                 font_family=constants.FONT_FAMILY,
             )
         )
-        return mark_safe(dwg.tostring())  # noqa: S308
+        return mark_safe(dwg.tostring())  # ruff: ignore[suspicious-mark-safe-usage]

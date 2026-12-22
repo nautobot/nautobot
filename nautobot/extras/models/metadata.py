@@ -26,8 +26,9 @@ from nautobot.core.models import BaseManager, BaseModel
 from nautobot.core.models.fields import JSONArrayField
 from nautobot.core.models.generics import PrimaryModel
 from nautobot.core.models.querysets import RestrictedQuerySet
+from nautobot.core.models.validators import validate_url_scheme
 from nautobot.core.settings_funcs import is_truthy
-from nautobot.core.templatetags.helpers import render_boolean, render_json, render_markdown
+from nautobot.core.templatetags.helpers import hyperlinked_field, render_boolean, render_json, render_markdown
 from nautobot.core.utils.cache import construct_cache_key
 from nautobot.extras.choices import MetadataTypeDataTypeChoices
 from nautobot.extras.models.change_logging import ChangeLoggedModel
@@ -118,7 +119,7 @@ class MetadataType(PrimaryModel):
             field = forms.NullBooleanField(
                 required=required,
                 initial=initial,
-                widget=StaticSelect2(choices=((None, "---------"), (True, "True"), (False, "False"))),
+                widget=StaticSelect2(choices=((None, "—"), (True, "True"), (False, "False"))),
             )
         elif self.data_type == MetadataTypeDataTypeChoices.TYPE_DATE:
             field = NullableDateField(required=required, initial=initial, widget=DatePicker())
@@ -333,7 +334,7 @@ class ObjectMetadata(ChangeLoggedModel, BaseModel):
             return None
 
         if data_type == MetadataTypeDataTypeChoices.TYPE_URL:
-            return format_html('<a href="{}">{}</a>', value, value)
+            return hyperlinked_field(value)
         if data_type == MetadataTypeDataTypeChoices.TYPE_MARKDOWN:
             return render_markdown(value)
         if data_type == MetadataTypeDataTypeChoices.TYPE_JSON:
@@ -397,6 +398,8 @@ class ObjectMetadata(ChangeLoggedModel, BaseModel):
             ):
                 if not isinstance(value, str):
                     raise ValidationError("Value must be a string")
+                if metadata_type_data_type == MetadataTypeDataTypeChoices.TYPE_URL:
+                    validate_url_scheme(value)
                 # TODO uncomment this when MetaDataType validation_minimum, validation_maximum and validation_regex fields are implemented
                 # if self.metadata_type.validation_minimum is not None and len(value) < self.metadata_type.validation_minimum:
                 #     raise ValidationError(f"Value must be at least {self.metadata_type.validation_minimum} characters in length")
@@ -438,8 +441,8 @@ class ObjectMetadata(ChangeLoggedModel, BaseModel):
             elif metadata_type_data_type == MetadataTypeDataTypeChoices.TYPE_INTEGER:
                 try:
                     value = int(value)
-                except ValueError:
-                    raise ValidationError("Value must be an integer.")
+                except ValueError as err:
+                    raise ValidationError("Value must be an integer.") from err
                 # TODO uncomment this when MetaDataType validation_minimum, validation_maximum and validation_regex fields are implemented
                 # if self.metadata_type.validation_minimum is not None and value < self.metadata_type.validation_minimum:
                 #     raise ValidationError(f"Value must be at least {self.metadata_type.validation_minimum}")
@@ -449,8 +452,8 @@ class ObjectMetadata(ChangeLoggedModel, BaseModel):
             elif metadata_type_data_type == MetadataTypeDataTypeChoices.TYPE_FLOAT:
                 try:
                     value = float(value)
-                except ValueError:
-                    raise ValidationError("Value must be a float.")
+                except ValueError as err:
+                    raise ValidationError("Value must be a float.") from err
             # Validate boolean
             elif metadata_type_data_type == MetadataTypeDataTypeChoices.TYPE_BOOLEAN:
                 try:
@@ -463,10 +466,10 @@ class ObjectMetadata(ChangeLoggedModel, BaseModel):
                 if not isinstance(value, date):
                     try:
                         datetime.strptime(value, "%Y-%m-%d")
-                    except TypeError:
-                        raise ValidationError("Value must be a date or str object.")
-                    except ValueError:
-                        raise ValidationError("Date values must be in the format YYYY-MM-DD.")
+                    except TypeError as err:
+                        raise ValidationError("Value must be a date or str object.") from err
+                    except ValueError as err:
+                        raise ValidationError("Date values must be in the format YYYY-MM-DD.") from err
             # Validate datetime
             elif metadata_type_data_type == MetadataTypeDataTypeChoices.TYPE_DATETIME:
                 if isinstance(value, datetime):
@@ -487,12 +490,12 @@ class ObjectMetadata(ChangeLoggedModel, BaseModel):
                             # No time zone info entered so assume UTC timezone
                             datetime.strptime(value, "%Y-%m-%dT%H:%M:%S")
                             value += "+0000"
-                        except ValueError:
+                        except ValueError as err:
                             raise ValidationError(
                                 f"Datetime values must be in the following formats {acceptable_datetime_formats}"
-                            )
-                    except TypeError:
-                        raise ValidationError("Value must be a datetime or str object.")
+                            ) from err
+                    except TypeError as err:
+                        raise ValidationError("Value must be a datetime or str object.") from err
             # Validate selected choice
             elif metadata_type_data_type == MetadataTypeDataTypeChoices.TYPE_SELECT:
                 if value not in self.metadata_type.choices.values_list("value", flat=True):

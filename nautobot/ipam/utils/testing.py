@@ -57,7 +57,7 @@ CUMULATIVE_BY_MASK_LENGTH.reverse()
 # Chance to stop subdividing at any given prefix length and create a network Prefix with this length
 CHANCE_TO_STOP = [
     0 if not cumulative else frequency / cumulative
-    for frequency, cumulative in zip(FREQUENCY_BY_MASK_LENGTH, CUMULATIVE_BY_MASK_LENGTH)
+    for frequency, cumulative in zip(FREQUENCY_BY_MASK_LENGTH, CUMULATIVE_BY_MASK_LENGTH, strict=True)
 ]
 
 
@@ -68,7 +68,7 @@ def maybe_subdivide(network):
     Yields:
         IPNetwork: each constructed subdivision of the given network
     """
-    if random.random() < CHANCE_TO_STOP[network.prefixlen]:  # noqa: S311  # suspicious-non-cryptographic-random-usage
+    if random.random() < CHANCE_TO_STOP[network.prefixlen]:  # ruff: ignore[suspicious-non-cryptographic-random-usage]
         # Do not subdivide any further
         yield network
     else:
@@ -82,9 +82,9 @@ def maybe_random_instance(queryset, chance_of_none=0.75):
     """
     Helper function - randomly return either a random instance of the given queryset or None.
     """
-    if random.random() < chance_of_none:  # noqa: S311  # suspicious-non-cryptographic-random-usage
+    if random.random() < chance_of_none:  # ruff: ignore[suspicious-non-cryptographic-random-usage]
         return None
-    return random.choice(queryset)  # noqa: S311  # suspicious-non-cryptographic-random-usage
+    return random.choice(queryset)  # ruff: ignore[suspicious-non-cryptographic-random-usage]
 
 
 def create_prefixes_and_ips(initial_subnet: str, apps=apps, seed="Nautobot"):  # pylint: disable=redefined-outer-name
@@ -148,7 +148,7 @@ def create_prefixes(initial_subnet, all_tenants, all_vrfs, status_active, Prefix
     unique_prefix_count = 0
     duplicate_prefix_count = 0
     for subnet in maybe_subdivide(IPNetwork(initial_subnet)):
-        if random.random() < 0.95:  # noqa: S311  # suspicious-non-cryptographic-random-usage
+        if random.random() < 0.95:  # ruff: ignore[suspicious-non-cryptographic-random-usage]
             # 95% chance to create any given Prefix
             vrf = maybe_random_instance(all_vrfs)
             if hasattr(Prefix, "vrf"):
@@ -174,7 +174,7 @@ def create_prefixes(initial_subnet, all_tenants, all_vrfs, status_active, Prefix
 
             unique_prefix_count += 1
             if hasattr(Prefix, "vrf"):
-                while random.random() < 0.1:  # noqa: S311  # suspicious-non-cryptographic-random-usage
+                while random.random() < 0.1:  # ruff: ignore[suspicious-non-cryptographic-random-usage]
                     # 10% repeating chance to create a duplicate(s) of this Prefix
                     Prefix.objects.create(
                         network=str(subnet.network),
@@ -196,7 +196,7 @@ def create_ips(initial_subnet, all_tenants, all_vrfs, status_active, IPAddress):
     unique_ip_count = 0
     duplicate_ip_count = 0
     for ip in IPNetwork(initial_subnet):
-        if random.random() < 0.05:  # noqa: S311  # suspicious-non-cryptographic-random-usage
+        if random.random() < 0.05:  # ruff: ignore[suspicious-non-cryptographic-random-usage]
             # 5% chance to create any given IP address
             network = IPNetwork(ip)
             if hasattr(IPAddress, "prefix_length"):
@@ -218,7 +218,7 @@ def create_ips(initial_subnet, all_tenants, all_vrfs, status_active, IPAddress):
                 )
             unique_ip_count += 1
             if hasattr(IPAddress, "prefix_length"):
-                while random.random() < 0.1:  # noqa: S311  # suspicious-non-cryptographic-random-usage
+                while random.random() < 0.1:  # ruff: ignore[suspicious-non-cryptographic-random-usage]
                     # 10% repeating chance to create a duplicate(s) of this IP
                     IPAddress.objects.create(
                         host=str(network.ip),

@@ -249,6 +249,6 @@ class BulkDeleteObjects(Job):
         except ProtectedError as err:
             # TODO this error message needs to be cleaner, ideally using a variant of handle_protectederror
             self.logger.error(f"Caught ProtectedError while attempting to delete objects: `{err}`")
-            raise RunJobTaskFailed("Caught ProtectedError while attempting to delete objects")
+            raise RunJobTaskFailed("Caught ProtectedError while attempting to delete objects") from err
         msg = f"Deleted {deleted_count} {model._meta.verbose_name_plural}"
         self.logger.info(msg)

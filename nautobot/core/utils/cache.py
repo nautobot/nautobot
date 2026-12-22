@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager, suppress
 import contextvars
+from fnmatch import fnmatchcase
 import logging
 
 from django.conf import settings
@@ -79,6 +80,9 @@ def invalidate_cache(*, keys=(), patterns=()):
     """
     Delete the given cache `keys` and `patterns` now, and again once the current database transaction commits.
 
+    Matching entries are also dropped from the current `request_cache()` scope, if any, so that later lookups in the
+    same request don't keep returning the old values.
+
     The immediate delete lets the rest of the current transaction see its own changes. The second delete is needed
     because a concurrent request that misses the cache before this transaction commits still reads the old data from
     the database and can repopulate the cache with it; caches that never expire would otherwise stay stale until the
@@ -92,6 +96,13 @@ def invalidate_cache(*, keys=(), patterns=()):
     patterns = tuple(patterns)
 
     def _invalidate():
+        request_local_cache = get_request_cache()
+        if request_local_cache is not None:
+            for key in keys:
+                request_local_cache.pop(key, None)
+            for pattern in patterns:
+                for key in [key for key in request_local_cache if fnmatchcase(key, pattern)]:
+                    del request_local_cache[key]
         with suppress(redis.exceptions.ConnectionError):
             for key in keys:
                 cache.delete(key)

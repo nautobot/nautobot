@@ -1,13 +1,14 @@
 from datetime import date, datetime, timezone
-import json
 from unittest import skip
 import warnings
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import AnonymousUser
 from django.contrib.contenttypes.models import ContentType
 from django.db.models import Q
 from django.forms import CharField, ChoiceField, MultipleChoiceField
-from django.test import override_settings, TestCase
+from django.template import RequestContext, Template
+from django.test import override_settings, RequestFactory, TestCase
 
 from nautobot.dcim.forms import DeviceForm, LocationBulkEditForm, LocationForm
 import nautobot.dcim.models as dcim_models
@@ -99,74 +100,31 @@ class JobHookFormTestCase(TestCase):
             },
         )
 
-    def test_create_job_hooks_with_same_content_type_same_action_diff_job(self):
-        """
-        Create a new job hook with the same content_types, same action and different job from a job hook that exists
+    def test_job_hooks_like_an_existing_job_hook_are_saved(self):
+        """The existing job hook is on DCIM | device type, create and update, `TestJobHookReceiverLog`."""
+        cases = [
+            ("different job", self.job_hooks_data[0]),
+            ("different action", self.job_hooks_data[1]),
+            ("different content type", self.job_hooks_data[2]),
+            ("same content type, same job and a common action", self.job_hooks_data[3]),
+        ]
+        for label, data in cases:
+            with self.subTest(label):
+                form = JobHookForm(data=data)
 
-        Example:
-            Job hook 1: DCIM | device type, create, update, Job(job_class_name="TestJobHookReceiverLog")
-            Job hook 2: DCIM | device type, create, update, Job(job_class_name="TestJobHookReceiverChange")
-        """
-        form = JobHookForm(data=self.job_hooks_data[0])
+                self.assertTrue(form.is_valid(), form.errors)
+                form.save()
 
-        self.assertTrue(form.is_valid())
-        form.save()
+                self.assertEqual(JobHook.objects.filter(name=data["name"]).count(), 1)
 
-        self.assertEqual(JobHook.objects.filter(name=self.job_hooks_data[0]["name"]).count(), 1)
-
-    def test_create_job_hooks_with_same_content_type_same_job_diff_action(self):
-        """
-        Create a new job hook with the same content_types, same job and different actions from a job hook that exists
-
-        Example:
-            Job hook 1: DCIM | device type, create, update, Job(job_class_name="TestJobHookReceiverLog")
-            Job hook 2: DCIM | device type, delete, Job(job_class_name="TestJobHookReceiverLog")
-        """
-        form = JobHookForm(data=self.job_hooks_data[1])
-
-        self.assertTrue(form.is_valid())
-        form.save()
-
-        self.assertEqual(JobHook.objects.filter(name=self.job_hooks_data[1]["name"]).count(), 1)
-
-    def test_create_job_hooks_with_same_job_same_action_diff_content_type(self):
-        """
-        Create a new job hook with the same job, same actions and different content types from a job hook that exists
-
-        Example:
-            Job hook 1: DCIM | device type, create, update, Job(job_class_name="TestJobHookReceiverLog")
-            Job hook 2: DCIM | location, create, update, Job(job_class_name="TestJobHookReceiverLog")
-        """
-        form = JobHookForm(data=self.job_hooks_data[2])
-
-        self.assertTrue(form.is_valid())
-        form.save()
-
-        self.assertEqual(JobHook.objects.filter(name=self.job_hooks_data[2]["name"]).count(), 1)
-
-    def test_create_job_hooks_with_same_job_common_action_same_content_type(self):
-        """
-        Create a new job hook with the same job, common actions and same content types as a job hook that exists
-
-        Example:
-            Job hook 1: DCIM | device type, create, update, Job(job_class_name="TestJobHookReceiverLog")
-            Job hook 2: DCIM | device type, create, update, delete, Job(job_class_name="TestJobHookReceiverLog")
-        """
-        form = JobHookForm(data=self.job_hooks_data[3])
-
-        self.assertFalse(form.is_valid())
-        error_msg = json.loads(form.errors.as_json())
-
-        self.assertEqual(JobHook.objects.filter(name=self.job_hooks_data[3]["name"]).count(), 0)
-        self.assertIn("type_create", error_msg)
-        self.assertEqual(
-            error_msg["type_create"][0]["message"],
-            "A job hook already exists for create on DCIM | device type to job TestJobHookReceiverLog",
+    def test_conditions_are_accepted_as_json_text(self):
+        """One case is enough: `conditions` is the same field as on the webhook form, which covers the rest."""
+        form = JobHookForm(
+            data={**self.job_hooks_data[0], "conditions": '[{"type": "expression", "source": "data.name"}]'}
         )
-        self.assertEqual(
-            error_msg["type_update"][0]["message"],
-            "A job hook already exists for update on DCIM | device type to job TestJobHookReceiverLog",
-        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["conditions"], [{"type": "expression", "source": "data.name"}])
 
 
 class JobButtonFormTestCase(TestCase):
@@ -1046,59 +1004,50 @@ class WebhookFormTestCase(TestCase):
             },
         ]
 
-    def test_create_webhooks_with_diff_content_type_same_url_same_action(self):
-        """
-        Create a new webhook with different content_types, same url and same action with a webhook that exists
+    def test_webhooks_like_an_existing_webhook_are_saved(self):
+        """The existing webhook is on DCIM | console port, create and update, http://example.com/test."""
+        cases = [
+            ("different content type", self.webhooks_data[0]),
+            ("different action", self.webhooks_data[1]),
+            ("same content type, same URL and a common action", self.webhooks_data[2]),
+        ]
+        for label, data in cases:
+            with self.subTest(label):
+                form = WebhookForm(data=data)
 
-        Example:
-            Webhook 1: DCIM | console port, create, update, http://localhost
-            Webhook 2: DCIM | location, create, http://localhost
-        """
-        form = WebhookForm(data=self.webhooks_data[0])
+                self.assertTrue(form.is_valid(), form.errors)
+                form.save()
 
-        self.assertTrue(form.is_valid())
-        form.save()
+                self.assertEqual(Webhook.objects.filter(name=data["name"]).count(), 1)
 
-        self.assertEqual(Webhook.objects.filter(name=self.webhooks_data[0]["name"]).count(), 1)
+    def test_conditions_are_accepted_as_json_text(self):
+        form = WebhookForm(
+            data={**self.webhooks_data[0], "conditions": '[{"type": "expression", "source": "data.name"}]'}
+        )
 
-    def test_create_webhooks_with_same_content_type_same_url_diff_action(self):
-        """
-        Create a new webhook with same content_types, same url and diff action with a webhook that exists
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertEqual(form.cleaned_data["conditions"], [{"type": "expression", "source": "data.name"}])
 
-        Example:
-            Webhook 1: DCIM | console port, create, update, http://localhost
-            Webhook 2: DCIM | console port, delete, http://localhost
-        """
-        form = WebhookForm(data=self.webhooks_data[1])
+    def test_an_empty_conditions_field_is_accepted(self):
+        """Conditions are optional: without them the webhook fires on every change of its object types."""
+        form = WebhookForm(data={**self.webhooks_data[0], "conditions": ""})
 
-        self.assertTrue(form.is_valid())
-        form.save()
+        self.assertTrue(form.is_valid(), form.errors)
 
-        self.assertEqual(Webhook.objects.filter(name=self.webhooks_data[1]["name"]).count(), 1)
-
-    def test_create_webhooks_with_same_content_type_same_url_common_action(self):
-        """
-        Create a new webhook with same content_types, same url and common action with a webhook that exists
-
-        Example:
-            Webhook 1: DCIM | console port, create, update, http://localhost
-            Webhook 2: DCIM | console port, create, update, delete, http://localhost
-        """
-        form = WebhookForm(data=self.webhooks_data[2])
+    def test_a_bad_condition_row_is_reported_against_the_field(self):
+        """The form adds no rules of its own; this message comes from `ConditionsField` via `full_clean()`."""
+        row = '[{"type": "preset", "preset": "no_such_preset"}]'
+        form = WebhookForm(data={**self.webhooks_data[0], "conditions": row})
 
         self.assertFalse(form.is_valid())
-        error_msg = json.loads(form.errors.as_json())
+        self.assertIn("Condition 1: ", form.errors["conditions"][0])
+        self.assertIn("no_such_preset", form.errors["conditions"][0])
 
-        self.assertEqual(Webhook.objects.filter(name=self.webhooks_data[2]["name"]).count(), 0)
-        self.assertIn("type_create", error_msg)
-        self.assertEqual(
-            error_msg["type_create"][0]["message"],
-            "A webhook already exists for create on DCIM | console port to URL http://example.com/test",
-        )
-        self.assertEqual(
-            error_msg["type_update"][0]["message"],
-            "A webhook already exists for update on DCIM | console port to URL http://example.com/test",
-        )
+    def test_conditions_that_are_not_json_are_reported_against_the_field(self):
+        form = WebhookForm(data={**self.webhooks_data[0], "conditions": "data.name"})
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("conditions", form.errors)
 
 
 @skip(reason="Skipping until we have items that need to be deprecated again.")
@@ -1278,6 +1227,18 @@ class ObjectMetadataFormTestCase(TestCase):
         value_field = form.fields["value"]
         self.assertIs(type(value_field), CharField)
         self.assertIn(str(self.text_mdt), value_field.help_text)
+
+    def test_value_field_help_text_escapes_metadata_type_name(self):
+        """Markup in the metadata type name is rendered as text in the value field help text."""
+        self.text_mdt.name = "<em>Marked</em> MDT"
+        self.text_mdt.validated_save()
+        form = ObjectMetadataForm(instance=self.text_om)
+        request = RequestFactory().get("/")
+        request.user = AnonymousUser()
+        context = RequestContext(request, {"form": form})
+        rendered = Template("{% load form_helpers %}{% render_field form.value %}").render(context)
+        self.assertIn("&lt;em&gt;Marked&lt;/em&gt; MDT", rendered)
+        self.assertNotIn("<em>", rendered)
 
     def test_clean_flattens_date_value_to_iso_string(self):
         """`clean()` flattens a `date` object to an ISO date string so JSONField can serialize it."""

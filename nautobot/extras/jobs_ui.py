@@ -39,7 +39,7 @@ class JobKeyValueOverrideValueTablePanel(KeyValueTablePanel):
             value (str): The content to display.
             prefix (str): The label shown before the value (default: 'default is').
         """
-        return format_html('<span class="text-secondary">overridden; default is {}</span>', mark_safe(text))  # noqa: S308
+        return format_html('<span class="text-secondary">overridden; default is {}</span>', mark_safe(text))  # ruff: ignore[suspicious-mark-safe-usage]
 
     def _render_overridden_block(self, content):
         """

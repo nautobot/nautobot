@@ -14,6 +14,8 @@ router.register("approval-workflows", views.ApprovalWorkflowUIViewSet)
 router.register("approval-workflow-definitions", views.ApprovalWorkflowDefinitionUIViewSet)
 router.register("approval-workflow-stages", views.ApprovalWorkflowStageUIViewSet)
 router.register("approval-workflow-stage-definitions", views.ApprovalWorkflowStageDefinitionUIViewSet)
+router.register("archived-job-results", views.ArchivedJobResultUIViewSet)
+router.register("archived-object-changes", views.ArchivedObjectChangeUIViewSet)
 router.register("computed-fields", views.ComputedFieldUIViewSet)
 router.register("config-context-schemas", views.ConfigContextSchemaUIViewSet)
 router.register("config-contexts", views.ConfigContextUIViewSet)
@@ -53,6 +55,9 @@ urlpatterns = [
     path("approver-dashboard/", views.ApproverDashboardView.as_view({"get": "list"}), name="approver_dashboard"),
     # Approvee Dashboard
     path("approvee-dashboard/", views.ApproveeDashboardView.as_view({"get": "list"}), name="approvee_dashboard"),
+    # Conditions
+    path("conditions/row/", views.ConditionRowView.as_view(), name="condition_row"),
+    path("conditions/rows/", views.ConditionRowsView.as_view(), name="condition_rows"),
     # contacts
     path("contact-associations/add-new-contact/", views.ObjectNewContactView.as_view(), name="object_contact_add"),
     path("contact-associations/add-new-team/", views.ObjectNewTeamView.as_view(), name="object_team_add"),
