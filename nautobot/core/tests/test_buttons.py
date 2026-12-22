@@ -226,7 +226,7 @@ class BulkActionTriggerAttrsTest(TestCase):
         return bulk_action_trigger_attrs(context, Device, "core.bulk_delete_objects")
 
     def _omitted_when_all_selected(self, query_string):
-        """The job inputs the trigger drops when the user asks to act on everything."""
+        """Return the job inputs that the trigger lists in `omitted_fields` when the user selects all objects."""
         omitted = self._attrs(query_string)["hx-vals"].split("omitted_fields: window.nb.checkbox.areAllSelected() ? ")[
             1
         ]
