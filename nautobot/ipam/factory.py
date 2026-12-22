@@ -221,10 +221,10 @@ class VLANFactory(PrimaryModelFactory):
             "has_location",
         )
 
-    # TODO: VID and name do not need to be globally unique, but must be unique within a group (if any)
-    # As with VLANGroup, with fully random names and vids, non-uniqueness is unlikely but possible,
-    # and we might want to consider intentionally reusing non-unique values for test purposes?
-    vid = factory.Faker("pyint", min_value=1, max_value=4094)
+    # VID and name only need to be unique within a group (if any), but fully random VIDs could still collide in the
+    # same group, so keep them unique across all generated VLANs. The name includes the VID, so it's unique too.
+    # TODO: we might want to consider intentionally reusing VIDs across different groups for test purposes?
+    vid = UniqueFaker("pyint", min_value=1, max_value=4094)
     # Generate names like "vlan__0001__purple__GROUP__Floor-1__242_Vasquez_Freeway" or "vlan__1234__easy",
     # depending on which of (group, location) are defined, if any.
     name = factory.LazyAttribute(

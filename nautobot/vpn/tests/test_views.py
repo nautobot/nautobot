@@ -5,9 +5,10 @@ from django.test import override_settings
 from django.urls import reverse
 
 from nautobot.core.testing.views import ViewTestCases
-from nautobot.dcim.models import Interface
+from nautobot.dcim.models import Interface, Location
 from nautobot.extras.models import DynamicGroup, Status
 from nautobot.ipam.models import Prefix, VLAN, VLANGroup
+from nautobot.tenancy.models import Tenant
 from nautobot.virtualization.models import Cluster, ClusterType, VirtualMachine, VMInterface
 from nautobot.vpn import choices, models
 
@@ -182,6 +183,65 @@ class VPNPhase2PolicyViewTestCase(ViewTestCases.PrimaryObjectViewTestCase):
             "pfs_group": choices.DhGroupChoices.group5,
             "lifetime": 15,
         }
+
+
+class VPNGroupViewTestCase(ViewTestCases.PrimaryObjectViewTestCase):
+    # pylint: disable=too-many-ancestors
+    """Test the VPNGroup views."""
+
+    model = models.VPNGroup
+
+    @classmethod
+    def setUpTestData(cls):
+        """Set up test data."""
+        super().setUpTestData()
+
+        cls.form_data = {
+            "name": "VPN Group View Test",
+            "description": "Fabric A",
+            "location": Location.objects.get_for_model(models.VPNGroup).first().pk,
+            "service_type": choices.VPNServiceTypeChoices.TYPE_VXLAN_EVPN,
+            "range": "10000-19999",
+            "tenant": Tenant.objects.first().pk,
+        }
+
+        cls.update_data = {
+            "name": "VPN Group View Test Updated",
+            "description": "Fabric B",
+            "service_type": choices.VPNServiceTypeChoices.TYPE_VXLAN,
+            "range": "10000-19999,30000",
+        }
+
+        cls.bulk_edit_data = {
+            "description": "Bulk updated",
+            "service_type": choices.VPNServiceTypeChoices.TYPE_VXLAN_EVPN,
+            "range": "1-100000",
+        }
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_detail_lists_vpns_and_available_vpn_ids(self):
+        evpn = choices.VPNServiceTypeChoices.TYPE_VXLAN_EVPN
+        vpn_group = models.VPNGroup.objects.create(name="Detail View Group", range="10000-10009", service_type=evpn)
+        models.VPN.objects.create(name="Detail View VPN", vpn_group=vpn_group, vpn_id="10001", service_type=evpn)
+        self.add_permissions("vpn.add_vpn")
+
+        response = self.client.get(vpn_group.get_absolute_url())
+        self.assertBodyContains(response, "Detail View VPN")
+        self.assertBodyContains(response, "1 ID available (10000)")
+        self.assertBodyContains(response, "8 IDs available (10002-10009)")
+        # Both the first available-IDs row and the "Add a VPN" button add a VPN with the next available ID.
+        add_url = f"{reverse('vpn:vpn_add')}?vpn_group={vpn_group.pk}&amp;vpn_id=10000&amp;service_type={evpn}"
+        self.assertBodyContains(response, add_url, count=2)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_detail_of_full_group_has_no_add_vpn_link(self):
+        vpn_group = models.VPNGroup.objects.create(name="Full Group", range="10000")
+        models.VPN.objects.create(name="Full Group VPN", vpn_group=vpn_group, vpn_id="10000")
+        self.add_permissions("vpn.add_vpn")
+
+        response = self.client.get(vpn_group.get_absolute_url())
+        self.assertBodyContains(response, "Full Group VPN")
+        self.assertNotIn(f"vpn_group={vpn_group.pk}&amp;vpn_id=", response.content.decode())
 
 
 class VPNViewTestCase(ViewTestCases.PrimaryObjectViewTestCase):

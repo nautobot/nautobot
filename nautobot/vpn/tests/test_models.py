@@ -1,13 +1,17 @@
 """Test vpn models."""
 
+from itertools import islice
+
 from django.contrib.contenttypes.models import ContentType
-from django.core.exceptions import ValidationError
+from django.core.exceptions import NON_FIELD_ERRORS, ValidationError
+from django.db import connection, IntegrityError, transaction
+from django.db.models import ProtectedError
 from django.test import TestCase
 
 from nautobot.core.testing.models import ModelTestCases
 from nautobot.dcim.choices import InterfaceTypeChoices
 from nautobot.dcim.factory import DeviceFactory
-from nautobot.dcim.models import Device, Interface, Module
+from nautobot.dcim.models import Device, Interface, Location, LocationType, Module
 from nautobot.extras.models import Status
 from nautobot.ipam.models import IPAddress, VLAN, VLANGroup
 from nautobot.tenancy.factory import TenantFactory
@@ -354,6 +358,34 @@ class VPNOverlayModelTestCase(VPNTerminationFixtureMixin, TestCase):
             vpn.full_clean()
         self.assertIn("vpn_id", context.exception.message_dict)
 
+    def test_vpn_id_vxlan_requires_plain_digits(self):
+        """int() accepts all of these as 100 or 1000, but a VNI must be written with the digits 0-9 only."""
+        for vpn_id in (
+            "+100",
+            "1_000",
+            "\u0661\u0660\u0660",  # 100 in Arabic-Indic digits
+            "\uff11\uff10\uff10",  # 100 in fullwidth digits
+        ):
+            with self.subTest(vpn_id=vpn_id):
+                vpn = models.VPN(
+                    name=f"Non-plain VNI {vpn_id}",
+                    service_type=choices.VPNServiceTypeChoices.TYPE_VXLAN,
+                    status=self.status,
+                    vpn_id=vpn_id,
+                )
+                with self.assertRaises(ValidationError) as context:
+                    vpn.full_clean()
+                self.assertIn("vpn_id", context.exception.message_dict)
+
+    def test_vpn_id_vxlan_leading_zeros_allowed(self):
+        vpn = models.VPN(
+            name="Leading Zeros VNI Test",
+            service_type=choices.VPNServiceTypeChoices.TYPE_VXLAN,
+            status=self.status,
+            vpn_id="0100",
+        )
+        vpn.full_clean()
+
     def test_vpn_id_non_vxlan_type_allows_large_value(self):
         vpn = models.VPN(
             name="Large VPLS ID Test",
@@ -362,6 +394,75 @@ class VPNOverlayModelTestCase(VPNTerminationFixtureMixin, TestCase):
             vpn_id="99999999",
         )
         vpn.full_clean()
+
+    # (vpn_id, the vpn_id_numeric derived from it)
+    VPN_ID_NUMERIC_CASES = (
+        ("100", 100),
+        ("0100", 100),
+        ("", None),
+        ("abc", None),
+        ("+100", None),
+        ("65000:100", None),
+        ("9223372036854775807", 9223372036854775807),  # the largest value the column can hold
+        ("9223372036854775808", None),  # too large for the column
+        (100, 100),  # set as a number in code; the database stores it as "100"
+    )
+
+    def test_vpn_id_numeric_is_derived_on_save(self):
+        """vpn_id_numeric holds the number when vpn_id is written with the digits 0-9 only, otherwise None."""
+        for vpn_id, expected in self.VPN_ID_NUMERIC_CASES:
+            with self.subTest(vpn_id=vpn_id):
+                vpn = models.VPN.objects.create(name=f"Numeric {vpn_id!r}", status=self.status, vpn_id=vpn_id)
+                vpn.refresh_from_db()
+                self.assertEqual(vpn.vpn_id_numeric, expected)
+
+    def test_vpn_id_numeric_is_derived_on_bulk_create(self):
+        """bulk_create() doesn't call save(), but VPN.objects.bulk_create() derives vpn_id_numeric in the same way."""
+        vpns = models.VPN.objects.bulk_create(
+            # A generator, which can be iterated only once.
+            models.VPN(name=f"Numeric {vpn_id!r}", status=self.status, vpn_id=vpn_id)
+            for vpn_id, _ in self.VPN_ID_NUMERIC_CASES
+        )
+        for vpn, (vpn_id, expected) in zip(vpns, self.VPN_ID_NUMERIC_CASES, strict=True):
+            with self.subTest(vpn_id=vpn_id):
+                vpn.refresh_from_db()
+                self.assertEqual(vpn.vpn_id_numeric, expected)
+
+    def test_vpn_id_numeric_follows_vpn_id_changes(self):
+        vpn = models.VPN.objects.create(name="Numeric Follows Test", status=self.status, vpn_id="100")
+        vpn.vpn_id = "abc"
+        vpn.save()
+        vpn.refresh_from_db()
+        self.assertIsNone(vpn.vpn_id_numeric)
+
+        vpn.vpn_id = "200"
+        vpn.save(update_fields=["vpn_id"])
+        vpn.refresh_from_db()
+        self.assertEqual(vpn.vpn_id_numeric, 200)
+
+        vpn.vpn_id = "300"
+        models.VPN.objects.bulk_update([vpn], ["vpn_id"])
+        vpn.refresh_from_db()
+        self.assertEqual(vpn.vpn_id_numeric, 300)
+
+        # A bulk_create() that updates the existing VPN with the same name, rather than adding one
+        models.VPN.objects.bulk_create(
+            [models.VPN(name=vpn.name, status=self.status, vpn_id="400")],
+            update_conflicts=True,
+            # PostgreSQL needs the fields whose conflict triggers the update; MySQL uses every unique field.
+            unique_fields=["name"] if connection.features.supports_update_conflicts_with_target else None,
+            update_fields=["vpn_id"],
+        )
+        vpn.refresh_from_db()
+        self.assertEqual(vpn.vpn_id_numeric, 400)
+
+    def test_vpn_id_numeric_orders_numerically(self):
+        """Ordering by vpn_id puts "10" before "9"; ordering by vpn_id_numeric does not."""
+        for vpn_id in ("10", "9", "100"):
+            models.VPN.objects.create(name=f"Ordering {vpn_id}", status=self.status, vpn_id=vpn_id)
+        vpns = models.VPN.objects.filter(name__startswith="Ordering ")
+        self.assertEqual(list(vpns.order_by("vpn_id").values_list("vpn_id", flat=True)), ["10", "100", "9"])
+        self.assertEqual(list(vpns.order_by("vpn_id_numeric").values_list("vpn_id", flat=True)), ["9", "10", "100"])
 
     def test_tenant_relationship(self):
         tenant = self._ensure_tenant()
@@ -465,3 +566,187 @@ class VPNTerminationModelTestCase(VPNTerminationFixtureMixin, ModelTestCases.Bas
 
         vpn.delete()
         self.assertFalse(models.VPNTermination.objects.filter(pk=termination_pk).exists())
+
+
+class VPNGroupModelTestCase(ModelTestCases.BaseModelTestCase):
+    """Generic and behavioral tests for VPNGroup."""
+
+    model = models.VPNGroup
+
+    def test_range_is_required(self):
+        group = models.VPNGroup(name="No Range Group")
+        with self.assertRaises(ValidationError) as context:
+            group.full_clean()
+        self.assertIn("range", context.exception.message_dict)
+
+    def test_range_accepts_the_full_vni_range(self):
+        models.VPNGroup(name="Full Range Group", range="1-16777214").full_clean()
+
+    def test_range_outside_vni_bounds_is_rejected(self):
+        for vpn_range in ("0-100", "16777000-16777215"):
+            with self.subTest(range=vpn_range):
+                group = models.VPNGroup(name=f"Out Of Bounds Group {vpn_range}", range=vpn_range)
+                with self.assertRaises(ValidationError) as context:
+                    group.full_clean()
+                self.assertIn("range", context.exception.message_dict)
+
+    def test_range_is_normalized(self):
+        group = models.VPNGroup(name="Normalized Range Group", range="300-399, 100-199,200-299")
+        group.full_clean()
+        self.assertEqual(group.range, "100-399")
+
+    def test_location_type_must_allow_vpn_groups(self):
+        location_type = LocationType.objects.create(name="VPN Group Test Location Type")
+        location = Location.objects.create(
+            name="VPN Group Test Location",
+            location_type=location_type,
+            status=Status.objects.get_for_model(Location).first(),
+        )
+        group = models.VPNGroup(name="Located Group", range="1-100", location=location)
+        with self.assertRaises(ValidationError) as context:
+            group.full_clean()
+        self.assertIn("location", context.exception.message_dict)
+
+        location_type.content_types.add(ContentType.objects.get_for_model(models.VPNGroup))
+        group.full_clean()
+
+    def test_str(self):
+        self.assertEqual(str(models.VPNGroup(name="Group A", range="1-10")), "Group A")
+
+
+class VPNGroupMembershipTestCase(TestCase):
+    """Rules for VPNs in a VPN group."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.vpn_group = models.VPNGroup.objects.create(name="Membership Group", range="10000-10999,20000")
+        for vpn_id in ("10000", "10001", "10002"):
+            models.VPN.objects.create(name=f"Member {vpn_id}", vpn_group=cls.vpn_group, vpn_id=vpn_id)
+
+    def new_vpn(self, vpn_id, **kwargs):
+        return models.VPN(name=f"New VPN {vpn_id!r}", vpn_group=self.vpn_group, vpn_id=vpn_id, **kwargs)
+
+    def assert_invalid(self, instance, field_name):
+        """Assert that full_clean() rejects `instance` with an error on `field_name`, and return those errors."""
+        with self.assertRaises(ValidationError) as context:
+            instance.full_clean()
+        self.assertIn(field_name, context.exception.message_dict)
+        return context.exception.message_dict[field_name]
+
+    def test_vpn_id_in_group_range_is_valid(self):
+        for vpn_id in ("10003", "10999", "20000"):
+            with self.subTest(vpn_id=vpn_id):
+                vpn = self.new_vpn(vpn_id)
+                vpn.full_clean()
+                self.assertEqual(vpn.vpn_id_numeric, int(vpn_id))
+
+    def test_vpn_id_must_be_digits_without_leading_zeros(self):
+        for vpn_id in ("", "abc", "65000:100", "+10003", " 10003", "010003"):
+            with self.subTest(vpn_id=vpn_id):
+                self.assert_invalid(self.new_vpn(vpn_id), "vpn_id")
+
+    def test_vpn_id_must_be_in_group_range(self):
+        for vpn_id in ("0", "9999", "11000", "19999", "20001", "99999999999999999999"):
+            with self.subTest(vpn_id=vpn_id):
+                errors = self.assert_invalid(self.new_vpn(vpn_id), "vpn_id")
+                self.assertEqual(errors, ["Identifier is not contained in VPN group range (10000-10999,20000)."])
+
+    def test_vpn_id_must_be_unique_in_group(self):
+        errors = self.assert_invalid(self.new_vpn("10000"), NON_FIELD_ERRORS)
+        self.assertEqual(errors, ["A VPN with this identifier already exists in this VPN group."])
+
+    def test_vpn_id_may_repeat_outside_the_group(self):
+        other_group = models.VPNGroup.objects.create(name="Other Group", range="10000-10999")
+        models.VPN(name="Other Group VPN", vpn_group=other_group, vpn_id="10000").full_clean()
+        models.VPN(name="Ungrouped VPN", vpn_id="10000").full_clean()
+
+    def test_database_rejects_duplicate_vpn_id_in_group(self):
+        """The database enforces uniqueness by numeric value, even for code that skips validation or save()."""
+        member = self.vpn_group.vpns.get(vpn_id="10002")
+        for vpn_id in ("10000", "010000", 10000):
+            with self.subTest(vpn_id=vpn_id):
+                with self.assertRaises(IntegrityError), transaction.atomic():
+                    models.VPN.objects.create(name=f"Duplicate {vpn_id!r}", vpn_group=self.vpn_group, vpn_id=vpn_id)
+                with self.assertRaises(IntegrityError), transaction.atomic():
+                    models.VPN.objects.bulk_create([self.new_vpn(vpn_id)])
+                member.vpn_id = vpn_id
+                with self.assertRaises(IntegrityError), transaction.atomic():
+                    models.VPN.objects.bulk_update([member], ["vpn_id"])
+
+    def test_service_type_must_match_the_group(self):
+        evpn = choices.VPNServiceTypeChoices.TYPE_VXLAN_EVPN
+        evpn_group = models.VPNGroup.objects.create(name="EVPN Group", range="1-100", service_type=evpn)
+        for service_type in ("", choices.VPNServiceTypeChoices.TYPE_VXLAN):
+            with self.subTest(service_type=service_type):
+                vpn = models.VPN(name="EVPN Member", vpn_group=evpn_group, vpn_id="1", service_type=service_type)
+                self.assert_invalid(vpn, "service_type")
+        models.VPN(name="EVPN Member", vpn_group=evpn_group, vpn_id="1", service_type=evpn).full_clean()
+
+    def test_group_without_service_type_allows_any_service_type(self):
+        for service_type in ("", choices.VPNServiceTypeChoices.TYPE_VXLAN, choices.VPNServiceTypeChoices.TYPE_VPLS):
+            with self.subTest(service_type=service_type):
+                self.new_vpn("10003", service_type=service_type).full_clean()
+
+    def test_group_with_vpns_cannot_be_deleted(self):
+        with self.assertRaises(ProtectedError):
+            self.vpn_group.delete()
+
+    def test_group_range_must_keep_its_vpn_ids(self):
+        self.vpn_group.range = "10002-10999"
+        errors = self.assert_invalid(self.vpn_group, "range")
+        self.assertEqual(errors, ["VPN group range may not be re-sized due to existing VPNs (IDs: 10000-10001)."])
+
+        self.vpn_group.range = "10000-10002"
+        self.vpn_group.full_clean()
+
+    def test_group_service_type_must_match_its_vpns(self):
+        vxlan = choices.VPNServiceTypeChoices.TYPE_VXLAN
+        self.vpn_group.service_type = vxlan
+        self.assert_invalid(self.vpn_group, "service_type")
+
+        self.vpn_group.vpns.update(service_type=vxlan)
+        self.vpn_group.full_clean()
+
+
+class VPNGroupAvailabilityTestCase(TestCase):
+    """Finding the identifiers in a VPN group that no VPN uses."""
+
+    def create_vpn_group(self, vpn_range, used_ids=()):
+        vpn_group = models.VPNGroup.objects.create(name=f"Availability {vpn_range} {used_ids}", range=vpn_range)
+        for vpn_id in used_ids:
+            models.VPN.objects.create(name=f"{vpn_group.name} VPN {vpn_id}", vpn_group=vpn_group, vpn_id=str(vpn_id))
+        return vpn_group
+
+    def test_free_vpn_id_intervals(self):
+        for vpn_range, used_ids, expected in (
+            ("1-10", (), [(1, 10)]),
+            ("1-10", (1, 5, 10), [(2, 4), (6, 9)]),
+            ("1-3", (1, 2, 3), []),
+            ("1-5,10-15", (5, 10), [(1, 4), (11, 15)]),
+            ("1-16777214", (100,), [(1, 99), (101, 16777214)]),
+        ):
+            with self.subTest(range=vpn_range, used_ids=used_ids):
+                vpn_group = self.create_vpn_group(vpn_range, used_ids)
+                self.assertEqual(vpn_group.free_vpn_id_intervals(), expected)
+
+    def test_free_vpn_id_intervals_ignore_ids_outside_the_range(self):
+        """A VPN saved without validation may have an identifier outside the range; it doesn't change the result."""
+        vpn_group = self.create_vpn_group("10-20", (5, 15, 25))
+        self.assertEqual(vpn_group.free_vpn_id_intervals(), [(10, 14), (16, 20)])
+
+    def test_free_vpn_id_intervals_take_one_query_whatever_the_range_size(self):
+        vpn_group = self.create_vpn_group("1-16777214", (1,))
+        with self.assertNumQueries(1):
+            self.assertEqual(vpn_group.free_vpn_id_intervals(), [(2, 16777214)])
+
+    def test_iter_available_vpn_ids(self):
+        vpn_group = self.create_vpn_group("1-3,10-16777214", (2, 10))
+        self.assertEqual(list(islice(vpn_group.iter_available_vpn_ids(), 4)), [1, 3, 11, 12])
+
+    def test_get_next_available_vpn_id(self):
+        vpn_group = self.create_vpn_group("5-6")
+        self.assertEqual(vpn_group.get_next_available_vpn_id(), 5)
+        models.VPN.objects.create(name="Next Available 5", vpn_group=vpn_group, vpn_id="5")
+        self.assertEqual(vpn_group.get_next_available_vpn_id(), 6)
+        models.VPN.objects.create(name="Next Available 6", vpn_group=vpn_group, vpn_id="6")
+        self.assertIsNone(vpn_group.get_next_available_vpn_id())

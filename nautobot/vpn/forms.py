@@ -14,6 +14,11 @@ from nautobot.core.forms.fields import (
 )
 from nautobot.core.forms.widgets import APISelect, StaticSelect2, StaticSelect2Multiple
 from nautobot.dcim.choices import InterfaceTypeChoices
+from nautobot.dcim.form_mixins import (
+    LocatableModelBulkEditFormMixin,
+    LocatableModelFilterFormMixin,
+    LocatableModelFormMixin,
+)
 from nautobot.dcim.models import Device, Interface
 from nautobot.extras.forms import (
     NautobotBulkEditForm,
@@ -398,6 +403,85 @@ class VPNPhase2PolicyFilterForm(NautobotFilterForm, TenancyFilterForm):  # pylin
     ]
 
 
+class VPNGroupForm(LocatableModelFormMixin, NautobotModelForm, TenancyForm):  # pylint: disable=too-many-ancestors
+    """Form for creating and updating VPNGroup."""
+
+    service_type = forms.ChoiceField(
+        required=False,
+        choices=add_blank_choice(choices.VPNServiceTypeChoices),
+        widget=StaticSelect2,
+        label="Service Type",
+    )
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.VPNGroup
+        fields = [
+            "name",
+            "description",
+            "location",
+            "service_type",
+            "range",
+            "tenant_group",
+            "tenant",
+            "tags",
+        ]
+
+
+class VPNGroupBulkEditForm(LocatableModelBulkEditFormMixin, TagsBulkEditFormMixin, NautobotBulkEditForm):  # pylint: disable=too-many-ancestors
+    """VPNGroup bulk edit form."""
+
+    pk = forms.ModelMultipleChoiceField(queryset=models.VPNGroup.objects.all(), widget=forms.MultipleHiddenInput)
+    description = forms.CharField(required=False, label="Description")
+    service_type = forms.ChoiceField(
+        required=False,
+        choices=add_blank_choice(choices.VPNServiceTypeChoices),
+        widget=StaticSelect2,
+        label="Service Type",
+    )
+    range = forms.CharField(required=False, label="Range")
+    tenant = DynamicModelChoiceField(
+        queryset=Tenant.objects.all(),
+        required=False,
+        label="Tenant",
+    )
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.VPNGroup
+        nullable_fields = [
+            "description",
+            "location",
+            "service_type",
+            "tenant",
+        ]
+
+
+class VPNGroupFilterForm(NautobotFilterForm, LocatableModelFilterFormMixin, TenancyFilterForm):  # pylint: disable=too-many-ancestors
+    """Filter form for VPNGroup."""
+
+    model = models.VPNGroup
+
+    q = forms.CharField(required=False, label="Search")
+    service_type = forms.MultipleChoiceField(
+        choices=choices.VPNServiceTypeChoices,
+        required=False,
+        widget=StaticSelect2Multiple(),
+    )
+    tags = TagFilterField(model)
+
+    field_order = [
+        "q",
+        "location",
+        "service_type",
+        "tenant_group",
+        "tenant",
+        "tags",
+    ]
+
+
 class VPNForm(NautobotModelForm, TenancyForm):  # pylint: disable=too-many-ancestors
     """Form for creating and updating VPN."""
 
@@ -405,6 +489,11 @@ class VPNForm(NautobotModelForm, TenancyForm):  # pylint: disable=too-many-ances
         queryset=models.VPNProfile.objects.all(),
         required=False,
         label="VPN Profile",
+    )
+    vpn_group = DynamicModelChoiceField(
+        queryset=models.VPNGroup.objects.all(),
+        required=False,
+        label="VPN Group",
     )
     service_type = forms.ChoiceField(
         required=False,
@@ -425,6 +514,16 @@ class VPNForm(NautobotModelForm, TenancyForm):  # pylint: disable=too-many-ances
         model = models.VPN
         fields = "__all__"
 
+    def _get_validation_exclusions(self):
+        """
+        By default Django excludes "vpn_id_numeric" from model validation because it is not a form field.
+
+        This is wrong since we need it to be included in the check that identifiers are unique within a VPN group!
+        """
+        exclude = super()._get_validation_exclusions()
+        exclude.remove("vpn_id_numeric")
+        return exclude
+
 
 class VPNBulkEditForm(
     TagsBulkEditFormMixin, StatusModelBulkEditFormMixin, RoleModelBulkEditFormMixin, NautobotBulkEditForm
@@ -437,6 +536,11 @@ class VPNBulkEditForm(
         queryset=models.VPNProfile.objects.all(),
         required=False,
         label="VPN Profile",
+    )
+    vpn_group = DynamicModelChoiceField(
+        queryset=models.VPNGroup.objects.all(),
+        required=False,
+        label="VPN Group",
     )
     tenant = DynamicModelChoiceField(
         queryset=Tenant.objects.all(),
@@ -458,6 +562,7 @@ class VPNBulkEditForm(
         nullable_fields = [
             "description",
             "vpn_profile",
+            "vpn_group",
             "vpn_id",
             "service_type",
             "status",
@@ -475,6 +580,11 @@ class VPNFilterForm(NautobotFilterForm, RoleModelFilterFormMixin, TenancyFilterF
         queryset=models.VPNProfile.objects.all(),
         label="VPN Profile",
     )
+    vpn_group = DynamicModelMultipleChoiceField(
+        required=False,
+        queryset=models.VPNGroup.objects.all(),
+        label="VPN Group",
+    )
     service_type = forms.MultipleChoiceField(
         choices=choices.VPNServiceTypeChoices,
         required=False,
@@ -485,6 +595,7 @@ class VPNFilterForm(NautobotFilterForm, RoleModelFilterFormMixin, TenancyFilterF
 
     field_order = [
         "vpn_profile",
+        "vpn_group",
         "service_type",
         "role",
         "vpn_id",

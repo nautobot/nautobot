@@ -1,5 +1,6 @@
 """Tables for the vpn models."""
 
+from django.db.models import F
 from django.utils.html import format_html
 import django_tables2 as tables
 
@@ -8,6 +9,17 @@ from nautobot.extras.tables import RoleTableMixin, StatusTableMixin
 from nautobot.tenancy.tables import TenantColumn
 
 from . import models
+
+VPN_ID_OR_AVAILABLE_VPN_IDS = """
+{% load helpers %}
+{% if record.present_in_database %}
+    {{ record.vpn_id|placeholder }}
+{% elif perms.vpn.add_vpn %}
+    <a href="{{ record.add_url }}" class="btn btn-xs btn-success">{{ record.available }} ID{{ record.available|pluralize }} available ({{ record.range }})</a>
+{% else %}
+    {{ record.available }} ID{{ record.available|pluralize }} available ({{ record.range }})
+{% endif %}
+"""
 
 
 class VPNProfileTable(RoleTableMixin, BaseTable):
@@ -221,6 +233,47 @@ class VPNProfilePhase2PolicyAssignmentTable(BaseTable):
         )
 
 
+class VPNGroupTable(BaseTable):
+    # pylint: disable=too-few-public-methods
+    """Table for VPNGroup list view."""
+
+    pk = ToggleColumn()
+    name = tables.Column(linkify=True)
+    location = tables.Column(linkify=True)
+    vpn_count = LinkedCountColumn(viewname="vpn:vpn_list", url_params={"vpn_group": "pk"}, verbose_name="VPNs")
+    tenant = TenantColumn()
+    tags = TagColumn(url_name="vpn:vpngroup_list")
+    actions = ButtonsColumn(models.VPNGroup)
+
+    class Meta(BaseTable.Meta):
+        """Meta attributes."""
+
+        model = models.VPNGroup
+        fields = (
+            "pk",
+            "name",
+            "description",
+            "service_type",
+            "range",
+            "vpn_count",
+            "location",
+            "tenant",
+            "tags",
+            "actions",
+        )
+        default_columns = (
+            "pk",
+            "name",
+            "service_type",
+            "range",
+            "vpn_count",
+            "location",
+            "tenant",
+            "description",
+            "actions",
+        )
+
+
 class VPNTable(StatusTableMixin, RoleTableMixin, BaseTable):
     # pylint: disable=too-few-public-methods
     """Table for VPN list view."""
@@ -238,9 +291,22 @@ class VPNTable(StatusTableMixin, RoleTableMixin, BaseTable):
         url_params={"vpn": "pk"},
     )
     vpn_profile = tables.Column(linkify=True)
+    vpn_group = tables.Column(linkify=True)
     tenant = TenantColumn()
     actions = ButtonsColumn(models.VPN)
     tags = TagColumn(url_name="vpn:vpn_list")
+
+    def order_vpn_id(self, queryset, is_descending):
+        """Sort numeric identifiers by value, followed by the others as text.
+
+        Empty values of vpn_id_numeric are put last explicitly, because PostgreSQL and MySQL disagree on where NULLs go.
+        """
+        vpn_id_numeric = F("vpn_id_numeric")
+        queryset = queryset.order_by(
+            vpn_id_numeric.desc(nulls_last=True) if is_descending else vpn_id_numeric.asc(nulls_last=True),
+            "-vpn_id" if is_descending else "vpn_id",
+        )
+        return (queryset, True)
 
     class Meta(BaseTable.Meta):
         """Meta attributes."""
@@ -253,6 +319,7 @@ class VPNTable(StatusTableMixin, RoleTableMixin, BaseTable):
             "tunnel_count",
             "termination_count",
             "vpn_profile",
+            "vpn_group",
             "vpn_id",
             "service_type",
             "status",
@@ -266,6 +333,7 @@ class VPNTable(StatusTableMixin, RoleTableMixin, BaseTable):
             "description",
             "tunnel_count",
             "termination_count",
+            "vpn_group",
             "vpn_id",
             "service_type",
             "status",
@@ -274,6 +342,44 @@ class VPNTable(StatusTableMixin, RoleTableMixin, BaseTable):
             "actions",
         )
         order_by = ["name"]
+
+
+class VPNGroupVPNTable(VPNTable):
+    # pylint: disable=too-few-public-methods
+    """Table of the VPNs in a VPN group, which may include a row for each block of available identifiers."""
+
+    vpn_id = tables.TemplateColumn(template_code=VPN_ID_OR_AVAILABLE_VPN_IDS, verbose_name="Identifier")
+
+    class Meta(VPNTable.Meta):
+        """Meta attributes."""
+
+        fields = (
+            "vpn_id",
+            "name",
+            "service_type",
+            "status",
+            "role",
+            "tenant",
+            "vpn_profile",
+            "tunnel_count",
+            "termination_count",
+            "description",
+        )
+        default_columns = (
+            "vpn_id",
+            "name",
+            "service_type",
+            "status",
+            "role",
+            "tenant",
+            "description",
+        )
+        # Rows for available identifiers can't be selected, edited or sorted, and every VPN is in the same group.
+        exclude = ("pk", "actions", "vpn_group")
+        orderable = False
+        row_attrs = {
+            "class": lambda record: "" if isinstance(record, models.VPN) else "table-success",
+        }
 
 
 class VPNTunnelTable(StatusTableMixin, RoleTableMixin, BaseTable):

@@ -344,11 +344,11 @@ class FilterTestCases:
                 with self.subTest(f"{self.filterset.__name__} RelatedMembershipBooleanFilter {filter_name} (True)"):
                     filterset_result = self.filterset({filter_name: True}, self.queryset).qs  # pylint: disable=not-callable
                     qs_result = self.queryset.filter(**{f"{field_name}__isnull": filter_object.exclude}).distinct()
-                    self.assertQuerySetEqualAndNotEmpty(filterset_result, qs_result)
+                    self.assertQuerySetEqualAndNotEmpty(filterset_result, qs_result, ordered=False)
                 with self.subTest(f"{self.filterset.__name__} RelatedMembershipBooleanFilter {filter_name} (False)"):
                     filterset_result = self.filterset({filter_name: False}, self.queryset).qs  # pylint: disable=not-callable
                     qs_result = self.queryset.exclude(**{f"{field_name}__isnull": filter_object.exclude}).distinct()
-                    self.assertQuerySetEqualAndNotEmpty(filterset_result, qs_result)
+                    self.assertQuerySetEqualAndNotEmpty(filterset_result, qs_result, ordered=False)
 
         def test_tags_filter(self):
             """Test the `tags` filter which should be present on all PrimaryModel filtersets."""

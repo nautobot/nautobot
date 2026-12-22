@@ -86,6 +86,16 @@ class VPNProfilePhase2PolicyAssignmentSerializer(ValidatedModelSerializer):
         fields = "__all__"
 
 
+class VPNGroupSerializer(TaggedModelSerializerMixin, NautobotModelSerializer):  # pylint: disable=too-many-ancestors
+    """VPNGroup Serializer."""
+
+    class Meta:
+        """Meta attributes."""
+
+        model = models.VPNGroup
+        fields = "__all__"
+
+
 class VPNSerializer(TaggedModelSerializerMixin, NautobotModelSerializer):  # pylint: disable=too-many-ancestors
     """VPN Serializer."""
 

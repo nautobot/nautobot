@@ -26,10 +26,12 @@ flowchart LR
     subgraph vpn_models["<b>VPN Models</b>"]
         VPN["<b>VPN</b>"]
         VPNProfile["<b>VPN Profile</b>"]
+        VPNGroup["<b>VPN Group</b>"]
         VPNTermination["<b>VPN Termination</b>"]
 
         VPN -- "many" --> VPNTermination
         VPN -. "optional" .-> VPNProfile
+        VPN -. "optional" .-> VPNGroup
     end
 
     subgraph attachment["<b>Attachment Points</b> (exactly one)"]
@@ -163,6 +165,7 @@ erDiagram
 erDiagram
     "nautobot_vpn_models.VPN"[VPN] {
         VPNProfile vpn_profile
+        VPNGroup vpn_group
         string name
         string description
         string vpn_id
@@ -173,12 +176,22 @@ erDiagram
         Role role
     }
 
+    "nautobot_vpn_models.VPNGroup"[VPNGroup] {
+        string name
+        string description
+        Location location
+        Tenant tenant
+        choices service_type
+        string range
+    }
+
     "nautobot_vpn_models.VPNTermination"[VPNTermination] {}
 
     "ipam.VLAN"[VLAN] {}
     "dcim.Interface"[Interface] {}
     "virtualization.VMInterface"[VMInterface] {}
 
+    "nautobot_vpn_models.VPN" }o--o| "nautobot_vpn_models.VPNGroup" : "may have"
     "nautobot_vpn_models.VPN" ||--o{ "nautobot_vpn_models.VPNTermination" : "has"
     "nautobot_vpn_models.VPNTermination" |o--o| "ipam.VLAN" : "may have"
     "nautobot_vpn_models.VPNTermination" |o--o| "dcim.Interface" : "may have"

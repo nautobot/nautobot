@@ -26,6 +26,18 @@ menu_items = (
                         ),
                     ),
                     NavMenuItem(
+                        link="vpn:vpngroup_list",
+                        name="VPN Groups",
+                        weight=100,
+                        permissions=["vpn.view_vpngroup"],
+                        buttons=(
+                            NavMenuAddButton(
+                                link="vpn:vpngroup_add",
+                                permissions=["vpn.add_vpngroup"],
+                            ),
+                        ),
+                    ),
+                    NavMenuItem(
                         link="vpn:vpntunnel_list",
                         name="VPN Tunnels",
                         weight=100,

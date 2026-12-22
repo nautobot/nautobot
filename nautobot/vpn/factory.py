@@ -11,7 +11,7 @@ from nautobot.core.factory import (
     UniqueFaker,
 )
 from nautobot.dcim.choices import InterfaceTypeChoices
-from nautobot.dcim.models import Interface
+from nautobot.dcim.models import Interface, Location
 from nautobot.extras.models import DynamicGroup, Role, SecretsGroup, Status
 from nautobot.ipam.models import Prefix, VLAN
 from nautobot.tenancy.models import Tenant
@@ -217,6 +217,41 @@ class VPNProfilePhase1PolicyAssignmentFactory(BaseModelFactory):
 class VPNProfilePhase2PolicyAssignmentFactory(BaseModelFactory):
     class Meta:
         model = models.VPNProfilePhase2PolicyAssignment
+
+
+class VPNGroupFactory(PrimaryModelFactory):
+    class Meta:
+        model = models.VPNGroup
+        exclude = (
+            "has_description",
+            "has_location",
+            "has_service_type",
+            "has_tenant",
+        )
+
+    name = UniqueFaker("word")
+    has_description = NautobotBoolIterator()
+    description = factory.Maybe("has_description", factory.Faker("sentence"), "")
+    has_location = NautobotBoolIterator()
+    location = factory.Maybe(
+        "has_location",
+        random_instance(lambda: Location.objects.get_for_model(models.VPNGroup), allow_null=False),
+        None,
+    )
+    has_service_type = NautobotBoolIterator()
+    service_type = factory.Maybe(
+        "has_service_type",
+        factory.Faker("random_element", elements=choices.VPNServiceTypeChoices.VXLAN_TYPES),
+        "",
+    )
+    has_tenant = NautobotBoolIterator()
+    tenant = factory.Maybe("has_tenant", random_instance(Tenant), None)
+
+    @factory.lazy_attribute
+    def range(self):
+        """A block of 1000 VNIs, such as "41000-41999"."""
+        start = faker.Faker().pyint(min_value=1, max_value=16776) * 1000
+        return f"{start}-{start + 999}"
 
 
 class VPNFactory(PrimaryModelFactory):

@@ -13,7 +13,7 @@ from django.utils.functional import cached_property
 import netaddr
 
 from nautobot.core.constants import CHARFIELD_MAX_LENGTH
-from nautobot.core.forms.utils import parse_numeric_range
+from nautobot.core.forms.utils import parse_numeric_range, parse_numeric_range_to_intervals
 from nautobot.core.models import BaseManager, BaseModel
 from nautobot.core.models.fields import JSONArrayField, PositiveRangeNumberTextField
 from nautobot.core.models.generics import OrganizationalModel, PrimaryModel
@@ -2406,14 +2406,23 @@ class VLANGroup(PrimaryModel):
                 )
 
         # Validate ranges for related VLANs.
-        _expanded_range = self.expanded_range
-        out_of_range_vids = [_vlan.vid for _vlan in self.vlans.all() if _vlan.vid not in _expanded_range]
-        if out_of_range_vids:
-            raise ValidationError(
-                {
-                    "range": f"VLAN group range may not be re-sized due to existing VLANs (IDs: {','.join(map(str, out_of_range_vids))})."
-                }
-            )
+        try:
+            range_intervals = parse_numeric_range_to_intervals(self.range)
+        except (TypeError, ValueError):
+            # The range itself is invalid; clean_fields() has already reported that on the "range" field.
+            pass
+        else:
+            out_of_range_vids = [
+                _vlan.vid
+                for _vlan in self.vlans.all()
+                if not any(start <= _vlan.vid <= end for start, end in range_intervals)
+            ]
+            if out_of_range_vids:
+                raise ValidationError(
+                    {
+                        "range": f"VLAN group range may not be re-sized due to existing VLANs (IDs: {','.join(map(str, out_of_range_vids))})."
+                    }
+                )
 
     def __str__(self):
         return self.name

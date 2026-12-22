@@ -144,6 +144,7 @@ class Command(BaseCommand):
             from nautobot.users.factory import UserFactory
             from nautobot.vpn.factory import (
                 VPNFactory,
+                VPNGroupFactory,
                 VPNPhase1PolicyFactory,
                 VPNPhase2PolicyFactory,
                 VPNProfileFactory,
@@ -385,6 +386,7 @@ class Command(BaseCommand):
         _create_batch(VPNPhase1PolicyFactory, 20)
         _create_batch(VPNPhase2PolicyFactory, 20)
         _create_batch(VPNProfileFactory, 30)
+        _create_batch(VPNGroupFactory, 10)
         _create_batch(VPNFactory, 10)
         _create_batch(VPNTerminationFactory, 9)
         _create_batch(VPNTunnelEndpointFactory, 20)
