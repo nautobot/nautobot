@@ -32,8 +32,7 @@ def created_prefix_hierarchy(create_object, status_for):
 class PrefixHierarchyTest:
     """The indented Prefix tree in Prefix tables, and the warning toast for a page size above the maximum."""
 
-    # pytest collects only classes named Test* or *TestCase. `__test__ = True` makes pytest collect this class anyway,
-    # so that it can keep the name of the Selenium test that it replaces.
+    # pytest collects only classes named Test* or *TestCase. `__test__ = True` makes pytest collect this class too.
     __test__ = True
 
     @pytest.mark.behavioral

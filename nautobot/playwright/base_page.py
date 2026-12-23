@@ -114,9 +114,10 @@ class BasePage:
         expect(self.page.locator(self._FLASH_MESSAGES).filter(has_text=text)).to_be_visible()
 
     def expect_toast(self, status, text):
-        """Assert (auto-retrying) that exactly one *status* toast is visible and that its body is *text*.
+        """Assert (auto-retrying) that the page has one *status* toast, that it is visible, and that its body is *text*.
 
-        A toast hides itself after a few seconds, so call this straight after the action that shows it.
+        A toast hides itself after a few seconds, so call this straight after the action that shows it. A hidden toast
+        stays in the page, so an earlier toast with the same status makes this check fail.
         """
         toast = self.page.locator(self._STATUS_TOASTS.format(status=status))
         expect(toast).to_have_count(1)

@@ -1,6 +1,6 @@
 """Page object for the Namespace detail view (/ipam/namespaces/<pk>/) and its Prefixes view."""
 
-from nautobot.ipam.tests.integration.pages.prefixes_page import PrefixTreeMixin
+from nautobot.ipam.tests.integration.pages.prefix_tree_mixin import PrefixTreeMixin
 from nautobot.playwright.detail_page import DetailPage
 
 
