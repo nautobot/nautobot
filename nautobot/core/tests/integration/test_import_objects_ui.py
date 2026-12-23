@@ -19,18 +19,20 @@ class ImportObjectsUITestCase:
         import_page = ImportObjectsPage(auth_page, base_url)
         import_page.open_full_form()
 
-        import_page.expect_field("shipping_address")
-        import_page.expect_field("facility", description="Local facility ID or description")
+        import_page.expect_fields_table_row("shipping_address")
+        import_page.expect_fields_table_row("facility", description="Local facility ID or description")
 
         import_page.clear_select2_field("content_type")
-        import_page.expect_no_field("shipping_address")
-        import_page.expect_no_field("facility")
+        import_page.expect_no_fields_table_row("shipping_address")
+        import_page.expect_no_fields_table_row("facility")
 
         import_page.select2_filter_pick(
             "content_type", search="circuit termination", pick_text="Circuits | circuit termination"
         )
-        import_page.expect_field("upstream_speed", description="Upstream speed, if different from port speed")
-        import_page.expect_no_field("shipping_address")
+        import_page.expect_fields_table_row(
+            "upstream_speed", description="Upstream speed, if different from port speed"
+        )
+        import_page.expect_no_fields_table_row("shipping_address")
 
     @pytest.mark.behavioral
     def test_import_objects_ui_custom_field_label_and_choices_rendered_as_text(
@@ -46,7 +48,9 @@ class ImportObjectsUITestCase:
         import_page = ImportObjectsPage(auth_page, base_url)
         import_page.open_full_form()
 
-        import_page.expect_field(field_name, description=custom_field["label"])
-        choices = import_page.open_field_choices(field_name)
+        import_page.expect_fields_table_row(field_name, description=custom_field["label"])
+        choices = import_page.open_fields_table_row_choices(field_name)
         expect(choices).to_contain_text(choice["value"])
-        import_page.expect_no_element_with_class(field_name, created_html_select_custom_field["marker"])
+        import_page.expect_no_element_with_class_in_fields_table_row(
+            field_name, created_html_select_custom_field["marker"]
+        )
