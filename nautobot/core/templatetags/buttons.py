@@ -1,6 +1,7 @@
 import json
 
 from django import template
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import FieldDoesNotExist
 from django.db.models import CharField
 from django.urls import NoReverseMatch, reverse
@@ -9,6 +10,7 @@ from django.utils.html import format_html, format_html_join
 from nautobot.core.templatetags.helpers import bettertitle
 from nautobot.core.templatetags.perms import can_add, can_change, can_delete
 from nautobot.core.utils import lookup
+from nautobot.core.utils.requests import convert_querydict_to_dict
 from nautobot.core.views import utils as views_utils
 from nautobot.extras import models as extras_models
 from nautobot.extras.registry import registry
@@ -184,6 +186,101 @@ def render_tag_attrs(attrs_dict):
     return format_html_join(" ", '{}="{}"', list(attrs_dict.items()))
 
 
+LEGACY_BULK_ACTION_NAMES = {"core.bulk_delete_objects": "_delete"}
+JOB_INPUTS_NEVER_SHOWN = ("pk_list",)
+JOB_INPUTS_IGNORED_WHEN_SOME_SELECTED = ("delete_all", "edit_all", "saved_view_id")
+PAGE_SOURCED_JOB_INPUTS = {
+    "pk_list": "window.nb.checkbox.getSelectedPks()",
+    "delete_all": "window.nb.checkbox.areAllSelected()",
+    "edit_all": "window.nb.checkbox.areAllSelected()",
+}
+
+
+def _disabled_trigger_attrs(button_id, title):
+    attrs = {
+        "disabled": "true",
+        # Store permanent disabled state in a separate attribute, otherwise the `#select_all` handler could enable it.
+        "data-nb-keep-disabled": "true",
+        "title": title,
+    }
+    if button_id in LEGACY_BULK_ACTION_NAMES:
+        attrs["name"] = LEGACY_BULK_ACTION_NAMES[button_id]
+    return attrs
+
+
+def bulk_action_trigger_attrs(context, model, button_id):
+    """Build the attributes that open a bulk action job modal for the current selection.
+
+    The `fixed_fields` of the registered button list the inputs that the Job takes. The browser computes
+    the inputs that describe the selection (`pk_list`, `delete_all`, `edit_all`) when the user clicks the
+    button. This function computes the inputs that describe the list view (`content_type`,
+    `filter_query_params`, `saved_view_id`). Inputs that the Job ignores for the current selection are
+    left out of the form and out of the request.
+    """
+    button = registry["job_modal_buttons"].get(button_id)
+    request = context["request"]
+    if button is None:
+        return _disabled_trigger_attrs(button_id, "This action is not available.")
+    saved_view_id = request.GET.get("saved_view", "")
+    trigger = button.build_trigger_context(
+        user=context["user"],
+        extra_hx_vals={
+            "content_type": str(ContentType.objects.get_for_model(model).pk),
+            "filter_query_params": json.dumps(convert_querydict_to_dict(request.GET)),
+            "saved_view_id": saved_view_id,
+        },
+    )
+    if trigger["disabled"]:
+        return _disabled_trigger_attrs(button_id, trigger["disabled_title"])
+
+    hx_vals_entries = ["..." + json.dumps(trigger["hx_vals"])]
+    for field, js_expression in PAGE_SOURCED_JOB_INPUTS.items():
+        if field in button.fixed_fields:
+            hx_vals_entries.append(f"{field}: {js_expression}")
+
+    # There are two ways to exclude fields from job modal forms - either as hidden, with the field visually hidden from
+    # the form but its value still included in `hx-vals` and submitted, or by completely omitting them, hence not only
+    # hiding them, but not including in the submit request at all. The other two branches are "some", when
+    # only selected PKs apply, and "all", when all items matching filter query params and/or saved view apply.
+    never_shown = [field for field in button.fixed_fields if field in JOB_INPUTS_NEVER_SHOWN]
+    hidden_when_some = list(never_shown)
+    omitted_when_all = list(never_shown)
+    omitted_when_some = [field for field in button.fixed_fields if field in JOB_INPUTS_IGNORED_WHEN_SOME_SELECTED]
+    # When only some rows are selected, those rows are what gets deleted, so `saved_view_id` is always
+    # omitted. When all are selected, the saved view decides what "all" covers, so it is kept unless
+    # there is no saved view.
+    if not saved_view_id and "saved_view_id" in button.fixed_fields:
+        omitted_when_all.append("saved_view_id")
+    if not request.GET and "filter_query_params" in button.fixed_fields:
+        omitted_when_all.append("filter_query_params")
+        omitted_when_some.append("filter_query_params")
+    elif "filter_query_params" in button.fixed_fields:
+        hidden_when_some.append("filter_query_params")
+    hx_vals_entries.append(f"hidden_fields: window.nb.checkbox.areAllSelected() ? [] : {json.dumps(hidden_when_some)}")
+    hx_vals_entries.append(
+        f"omitted_fields: window.nb.checkbox.areAllSelected() "
+        f"? {json.dumps(omitted_when_all)} : {json.dumps(omitted_when_some)}"
+    )
+
+    attrs = {
+        "data-bs-toggle": "modal",
+        "data-bs-target": "#nautobot-generic-modal",
+        "hx-post": trigger["url"],
+        "hx-target": "#modal-content-container",
+        "hx-swap": "innerHTML",
+        "hx-vals": "javascript:{" + ", ".join(hx_vals_entries) + "}",
+    }
+    if button_id in LEGACY_BULK_ACTION_NAMES:
+        attrs["name"] = LEGACY_BULK_ACTION_NAMES[button_id]
+    return attrs
+
+
+@register.simple_tag(takes_context=True)
+def bulk_action_trigger(context, model, button_id):
+    """Render the attributes that open a bulk action job modal, for use on a button in a template."""
+    return render_tag_attrs(bulk_action_trigger_attrs(context, model, button_id))
+
+
 @register.inclusion_tag("buttons/consolidated_bulk_action_buttons.html", takes_context=True)
 def consolidate_bulk_action_buttons(context):
     """
@@ -228,11 +325,7 @@ def consolidate_bulk_action_buttons(context):
                 "icon": "mdi mdi-trash-can-outline",
                 "btn_class": "btn btn-sm btn-danger",
                 "dropdown_class": "dropdown-item text-danger",
-                "attrs": {
-                    "type": "submit",
-                    "name": "_delete",
-                    "formaction": reverse(context["bulk_delete_url"]) + query_string,
-                },
+                "attrs": {**bulk_action_trigger_attrs(context, model, "core.bulk_delete_objects"), "type": "button"},
                 "divider_after": True,
             }
         )

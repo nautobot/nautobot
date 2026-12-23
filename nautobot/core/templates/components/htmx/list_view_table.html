@@ -37,11 +37,10 @@
                             </button>
                         {% endif %}
                         {% if bulk_delete_url and permissions.delete %}
-                            <button type="submit"
-                                    name="_delete"
-                                    formaction="{% url bulk_delete_url %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}"
-                                    class="btn btn-danger btn-sm"
-                                    disabled>
+                            <button class="btn btn-danger btn-sm"
+                                    disabled
+                                    type="button"
+                                    {% bulk_action_trigger content_type.model_class "core.bulk_delete_objects" %}>
                                 <span class="mdi mdi-trash-can-outline me-4" aria-hidden="true"></span>Delete All
                             </button>
                         {% endif %}

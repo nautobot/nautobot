@@ -2977,6 +2977,43 @@ class JobUIViewSet(NautobotUIViewSet):
         ],
     )
 
+    def _skips_run_job_permission(self):
+        """Return whether this request requires its button's permissions instead of `extras.run_job`.
+
+        The button in the request must set `skip_run_job_permission`, and its `class_path` must match the Job
+        in the URL. Otherwise, a request could send that button's ID to run a Job that requires `extras.run_job`.
+        Only an authenticated user who runs the Job immediately is exempt. Scheduling requires `extras.run_job`
+        because the `ScheduledJob` still exists after the request ends. Anonymous users are never exempt,
+        because a button that requires no permissions would let them run the Job.
+        """
+        if not self.request.user.is_authenticated:
+            return False
+        if self.action not in ("run", "run_by_class_path"):
+            return False
+        schedule_type = self.request.POST.get("_schedule_type", JobExecutionType.TYPE_IMMEDIATELY)
+        if schedule_type != JobExecutionType.TYPE_IMMEDIATELY:
+            return False
+        button = registry["job_modal_buttons"].get(self.request.POST.get("job_modal_button", ""))
+        if not getattr(button, "skip_run_job_permission", False):
+            return False
+        class_path = self.kwargs.get("class_path")
+        return class_path is not None and button.class_path == class_path
+
+    def get_required_permission(self):
+        permissions = super().get_required_permission()
+        if not self._skips_run_job_permission():
+            return permissions
+        button = registry["job_modal_buttons"][self.request.POST["job_modal_button"]]
+        return [
+            permission for permission in permissions if permission != "extras.run_job"
+        ] + button.get_required_permissions(self.request)
+
+    def get_queryset(self):
+        if self._skips_run_job_permission():
+            # `super()` restricts by `extras.run_job`, which this Job does not need.
+            return self.queryset.all()
+        return super().get_queryset()
+
     def get_object(self):
         obj = super().get_object()
         # Edits always reload to pick up the latest Job code. The detail view reloads only when this process has
@@ -3178,6 +3215,31 @@ class JobUIViewSet(NautobotUIViewSet):
         job_modal_button = registry["job_modal_buttons"].get(button_id) if button_id else None
         return getattr(job_modal_button, "fixed_fields", ())
 
+    def _resolve_run_button_label(self, request):
+        """The text for the button that submits the Job form, derived on the server when the button is registered."""
+        button_id = request.POST.get("job_modal_button", "")
+        job_modal_button = registry["job_modal_buttons"].get(button_id) if button_id else None
+        if job_modal_button is None:
+            return request.POST.get("run_button_label", "Run Job Now")
+        return job_modal_button.get_run_button_label(request)
+
+    def _resolve_modal_warning(self, request):
+        """The warning text that the registered button supplies for the object the modal acts on."""
+        button_id = request.POST.get("job_modal_button", "")
+        job_modal_button = registry["job_modal_buttons"].get(button_id) if button_id else None
+        get_modal_warning = getattr(job_modal_button, "get_modal_warning", None)
+        return get_modal_warning(request) if get_modal_warning else ""
+
+    def _resolve_declared_fields(self, request, key):
+        """The Job fields the request names under `key`, narrowed to those its registered button declares."""
+        button_id = request.POST.get("job_modal_button", "")
+        job_modal_button = registry["job_modal_buttons"].get(button_id) if button_id else None
+        declared = {
+            *getattr(job_modal_button, "hidden_fields", ()),
+            *getattr(job_modal_button, "fixed_fields", ()),
+        }
+        return [name for name in request.POST.getlist(key) if name in declared]
+
     def _render_response(self, request, job_model, job_class, job_form, job_execution_form, schedule_form):
         """Helper function to render the appropriate response, including handling HTMX modals."""
         htmx_request = self.request.headers.get("HX-Request", False)
@@ -3186,10 +3248,19 @@ class JobUIViewSet(NautobotUIViewSet):
         if htmx_request:
             job_modal_button_registry_id = request.POST.get("job_modal_button", "")
             title = job_model.name
-            run_button_label = request.POST.get("run_button_label", "Run Job Now")
+            run_button_label = self._resolve_run_button_label(request)
+            modal_warning = self._resolve_modal_warning(request)
+            can_run_job = request.user.has_perm("extras.run_job") or self._skips_run_job_permission()
             job_result_key = request.POST.get("job_result_key")
             refresh_on_close_if_done = request.POST.get("refresh_on_close_if_done", "false")
             advanced_field_names = request.POST.getlist("advanced_fields")
+            hidden_field_names = self._resolve_declared_fields(request, "hidden_fields")
+            omitted_field_names = self._resolve_declared_fields(request, "omitted_fields")
+            advanced_field_names = [
+                name
+                for name in advanced_field_names
+                if name not in hidden_field_names and name not in omitted_field_names
+            ]
             advanced_fields = [job_form[name] for name in advanced_field_names if name in job_form.fields]
             enable_scheduling = self._resolve_enable_scheduling(request, job_model)
             template_name = self._get_template_name(job_class=job_class, htmx_modal=True)
@@ -3197,15 +3268,32 @@ class JobUIViewSet(NautobotUIViewSet):
                 "job_modal_button": job_modal_button_registry_id,
                 "job_form_modal": True,
                 "job_result_key": job_result_key,
-                "run_button_label": run_button_label,
                 "refresh_on_close_if_done": refresh_on_close_if_done,
                 "advanced_fields": advanced_field_names,
+                "hidden_fields": hidden_field_names,
+                "omitted_fields": omitted_field_names,
             }
+            if not registry["job_modal_buttons"].get(job_modal_button_registry_id):
+                # The button is not in the registry, so the next request cannot look up the label there.
+                # Store the label in hx-vals so that the re-rendered form sends it again.
+                hx_vals_dict["run_button_label"] = run_button_label
             # When scheduling is disabled, force immediate execution by injecting _schedule_type into hx-vals.
             # When scheduling is enabled, omit it so that the form's <select> value is submitted unchanged
             # (hx-vals would override the form field with the same name if present).
             if not enable_scheduling:
                 hx_vals_dict["_schedule_type"] = JobExecutionType.TYPE_IMMEDIATELY
+            # Dropped from the form rather than hidden in it: `render_form` emits `form.hidden_fields`
+            # whatever their widget, which would submit a second copy of a value hx-vals already carries.
+            for field_name in hidden_field_names:
+                if field_name in job_form.fields:
+                    if field_name in request.POST:
+                        hx_vals_dict[field_name] = request.POST[field_name]
+                    del job_form.fields[field_name]
+            # Remove each omitted field from the form and its value from hx-vals, so that the next submit
+            # does not send an input that the Job ignores.
+            for field_name in omitted_field_names:
+                job_form.fields.pop(field_name, None)
+                hx_vals_dict.pop(field_name, None)
             # Fields the launching context decided are shown but not editable here. A disabled input
             # submits nothing, so each one's value rides in hx-vals the same way, and only fields the
             # trigger actually supplied are fixed -- otherwise a modal opened without one would offer a
@@ -3221,6 +3309,8 @@ class JobUIViewSet(NautobotUIViewSet):
                     "class_path": job_model.class_path,
                     "title": title,
                     "run_button_label": run_button_label,
+                    "modal_warning": modal_warning,
+                    "can_run_job": can_run_job,
                     "job_model": job_model,
                     "job_form": job_form,
                     "advanced_fields": advanced_fields,
@@ -3301,7 +3391,7 @@ class JobUIViewSet(NautobotUIViewSet):
         job_form = job_class.as_form(request.POST, request.FILES) if job_class is not None else None
         if job_form is not None:
             # Object variables only accept objects that the user may view
-            restrict_form_fields(job_form, request.user)
+            restrict_form_fields(job_form, request.user, exclude=self._resolve_fixed_fields(request))
         job_form_is_valid = job_form is not None and job_form.is_valid()
         job_execution_form = job_class.as_execution_form(request.POST) if job_class is not None else None
 
@@ -3309,7 +3399,7 @@ class JobUIViewSet(NautobotUIViewSet):
         if self.request.headers.get("HX-Request", False) and request.POST.get("render_job_form"):
             initial_form_data = normalize_querydict(request.POST, form_class=job_class.as_form_class())
             job_form = job_class.as_form(initial=initial_form_data)
-            restrict_form_fields(job_form, request.user)
+            restrict_form_fields(job_form, request.user, exclude=self._resolve_fixed_fields(request))
             job_execution_form = job_class.as_execution_form(initial=initial_form_data)
             if self._resolve_enable_scheduling(request, job_model):
                 schedule_form = forms.JobScheduleForm(initial=initial_form_data)

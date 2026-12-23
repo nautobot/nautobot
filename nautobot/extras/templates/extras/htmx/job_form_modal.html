@@ -7,7 +7,7 @@
     <form hx-post="{% url 'extras:job_run_by_class_path' class_path=class_path %}"
           hx-target="#modal-content-container"
           id="job-form-modal"
-          hx-vals='{{ hx_vals|safe }}'
+          hx-vals='{{ hx_vals }}'
           enctype="multipart/form-data">
         {% csrf_token %}
         <div class="modal-body" style="max-height: 70vh; overflow-y: auto;">
@@ -25,6 +25,9 @@
                     <div class="alert alert-info">
                         <span aria-hidden="true" class="mdi mdi-info"></span>This job is read-only in its operation.
                     </div>
+                {% endif %}
+                {% if modal_warning %}
+                    <div class="alert alert-warning">{{ modal_warning }}</div>
                 {% endif %}
                 {% with runtime=job_model.runtime_statistics %}
                     {% if runtime %}
@@ -87,7 +90,7 @@
                     id="id__run"
                     type="submit"
                     data-base-text="{{ run_button_label }}"
-                    {% if not perms.extras.run_job or not job_model.runnable %}disabled{% endif %}
+                    {% if not can_run_job or not job_model.runnable %}disabled{% endif %}
                 >
                     <span aria-hidden="true" class="mdi mdi-play me-4"></span>
                     <span class="run-button-text">{{ run_button_label }}</span>

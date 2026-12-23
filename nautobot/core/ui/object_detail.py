@@ -13,14 +13,17 @@ from urllib.parse import urlencode
 import uuid
 
 from django.contrib.contenttypes.models import ContentType
-from django.core.exceptions import FieldDoesNotExist, ObjectDoesNotExist
+from django.core.exceptions import FieldDoesNotExist, ObjectDoesNotExist, ValidationError
 from django.db import models
 from django.db.models import CharField, JSONField, Q, URLField
 from django.db.models.constants import LOOKUP_SEP
 from django.db.models.fields.related import ManyToManyField
-from django.template import Context
+from django.http import Http404
+from django.shortcuts import get_object_or_404
+from django.template import Context, TemplateDoesNotExist
 from django.template.defaultfilters import date as format_date, truncatechars
-from django.template.loader import render_to_string
+from django.template.loader import render_to_string, select_template
+from django.template.loader_tags import BlockNode
 from django.templatetags.l10n import localize
 from django.urls import NoReverseMatch, resolve, reverse
 from django.utils import timezone
@@ -53,7 +56,7 @@ from nautobot.core.ui.utils import render_component_template
 from nautobot.core.utils.lookup import get_filterset_for_model, get_route_for_model, get_view_for_model
 from nautobot.core.utils.permissions import get_permission_for_model
 from nautobot.core.views.paginator import EnhancedPaginator, get_paginate_count
-from nautobot.core.views.utils import get_obj_from_context
+from nautobot.core.views.utils import get_bulk_queryset_from_view, get_obj_from_context
 from nautobot.data_validation.tables import DataComplianceTable
 from nautobot.dcim.models import Rack
 from nautobot.extras.choices import CustomFieldTypeChoices, JobExecutionType
@@ -2900,6 +2903,10 @@ class _JobModalButton(Button):
 
     class_path = None
     advanced_fields = ()
+    # Fields whose values the launching context already supplies. The modal does not render these fields.
+    # `advanced_fields` only moves a field into the collapsed Advanced Settings section; these fields are
+    # removed from the form.
+    hidden_fields = ()
     # Fields the launching context decides, and so are not the user's to change once the modal is open.
     # Only ever applied in the modal, and only to a field the trigger actually supplied a value for; the
     # Job's own form leaves them editable, that form having no launching context behind it.
@@ -2911,6 +2918,8 @@ class _JobModalButton(Button):
     redirect_button_callback = None
     button_id = ""
     enable_scheduling = False
+    # Set to `True` when the related Job should skip the check that the user has `extras.run_job`.
+    skip_run_job_permission = False
 
     def __init__(self, **kwargs):
         """
@@ -2921,6 +2930,12 @@ class _JobModalButton(Button):
             label (str): The text of this button, not including any icon.
             color (ButtonColorChoices, optional): The color (class) of this button.
             advanced_fields (tuple, optional): A tuple of job fields to only render on the Advanced Settings section of the Modal.
+            hidden_fields (tuple, optional): A tuple of job fields that the modal does not render. The
+                form's `hx-vals` contains their values instead. Use this for inputs that the launching
+                context fully determines and that the user has no reason to see. Use `advanced_fields`
+                instead for a field the user must still be able to reach. Requires `button_id` to be set:
+                the view keeps only the requested fields that appear in the `hidden_fields` or
+                `fixed_fields` of the registered button.
             fixed_fields (tuple, optional): A tuple of job fields that the launching context decides, and
                 that the modal therefore renders as disabled. Their values are carried in the form's
                 `hx-vals` so that submitting still sends them, a disabled input submitting nothing.
@@ -3016,6 +3031,23 @@ class _JobModalButton(Button):
         """Override the default `get_link()` behavior since this button opens a modal."""
         return None
 
+    def get_run_button_label(self, request):
+        """Return the text for the button that submits the Job form in the modal.
+
+        Args:
+            request (HttpRequest): The request that opens the modal. It contains the inputs that the trigger posted.
+
+        Returns:
+            (str): `self.run_button_label`, unless a subclass computes a label from the user's selection.
+        """
+        return self.run_button_label
+
+    def get_required_permissions(self, request):
+        """Return the permissions that the user must have to open and submit this Job modal."""
+        if self.skip_run_job_permission:
+            return []
+        return ["extras.run_job"]
+
     def build_trigger_context(self, user=None, obj=None, extra_hx_vals=None, render_form=True):
         """Compute the HTMX wiring for a trigger that opens this Job's modal.
 
@@ -3049,8 +3081,12 @@ class _JobModalButton(Button):
             hx_vals["job_form_modal"] = True
             hx_vals["_schedule_type"] = JobExecutionType.TYPE_IMMEDIATELY
         hx_vals["job_modal_button"] = self.button_id
+        if not self.button_id:
+            # Without a `button_id`, the button is not in the registry, so the run view cannot ask it for the label.
+            # Send the label in hx-vals instead; the run view uses that value.
+            hx_vals["run_button_label"] = self.run_button_label
         hx_vals["advanced_fields"] = self.advanced_fields
-        hx_vals["run_button_label"] = self.run_button_label
+        hx_vals["hidden_fields"] = self.hidden_fields
         hx_vals["job_result_key"] = self.job_result_key
         hx_vals["refresh_on_close_if_done"] = self.refresh_on_close_if_done
         if extra_hx_vals:
@@ -3062,7 +3098,7 @@ class _JobModalButton(Button):
         disabled_title = ""
         try:
             jobs = Job.objects
-            if user is not None:
+            if user is not None and not self.skip_run_job_permission:
                 jobs = jobs.restrict(user, "run")
             job = jobs.get_for_class_path(self.class_path)
             if not job.enabled:
@@ -3177,5 +3213,84 @@ class ImportObjectsModalButton(_JobModalButton):
 
     def __init__(self, **kwargs):
         kwargs.setdefault("label", "Import from file")
+        kwargs.setdefault("weight", 100)
+        super().__init__(**kwargs)
+
+
+class BulkDeleteObjectsModalButton(_JobModalButton):
+    """Registry entry for the list-view bulk delete job modal (BulkDeleteObjects).
+
+    Not rendered directly: the bulk actions dropdown and the select-all banner build their own
+    descriptors and take the HTMX wiring from `build_trigger_context()`. Every input the Job takes
+    describes the launching view rather than anything the user answers, so the modal renders the ones
+    that apply as disabled and leaves out the rest.
+    """
+
+    class_path = "nautobot.core.jobs.bulk_actions.BulkDeleteObjects"
+    button_id = "core.bulk_delete_objects"
+    run_button_label = "Delete"
+    enable_scheduling = False
+    refresh_on_close_if_done = True
+    advanced_fields = ("delete_all", "filter_query_params", "saved_view_id")
+    fixed_fields = ("content_type", "pk_list", "delete_all", "filter_query_params", "saved_view_id")
+    skip_run_job_permission = True
+
+    def get_run_button_label(self, request):
+        """Return a label that states how many objects of which type the Job would delete.
+
+        The count uses `get_bulk_queryset_from_view()`, the same function that the Job uses to select the objects.
+
+        Args:
+            request (HttpRequest): The request that opens the modal. It contains the selection that the
+                trigger posted.
+
+        Returns:
+            (str): A label that states the count and the model, or `run_button_label` when the posted
+                selection cannot be resolved to a queryset. The label is only cosmetic, so a payload that
+                the Job would reject returns the static label instead of raising an exception.
+        """
+        try:
+            content_type = ContentType.objects.get(pk=request.POST["content_type"])
+            queryset = get_bulk_queryset_from_view(
+                user=request.user,
+                content_type=content_type,
+                filter_query_params=json.loads(request.POST.get("filter_query_params") or "{}"),
+                pk_list=json.loads(request.POST.get("pk_list") or "[]"),
+                saved_view_id=request.POST.get("saved_view_id") or None,
+                action="delete",
+                is_all=request.POST.get("delete_all") == "true",
+            )
+            count = queryset.count()
+            model_meta = content_type.model_class()._meta
+        except (AttributeError, KeyError, ObjectDoesNotExist, RuntimeError, TypeError, ValidationError, ValueError):
+            logger.warning("Could not derive a bulk delete label from the posted selection", exc_info=True)
+            return self.run_button_label
+        if count == 1:
+            return f"Delete this {model_meta.verbose_name}"
+        return f"Delete these {count} {model_meta.verbose_name_plural}"
+
+    def get_required_permissions(self, request):
+        model = get_object_or_404(ContentType, pk=request.POST.get("content_type")).model_class()
+        if model is None:
+            raise Http404
+        return [get_permission_for_model(model, "delete")]
+
+    def get_modal_warning(self, request):
+        """Return the warning that the bulk delete confirmation page showed for this model, if it has one."""
+        try:
+            content_type = ContentType.objects.get(pk=request.POST["content_type"])
+            model_meta = content_type.model_class()._meta
+            template = select_template([f"{model_meta.app_label}/{model_meta.model_name}_bulk_destroy.html"])
+        except (AttributeError, KeyError, ObjectDoesNotExist, TemplateDoesNotExist, ValueError):
+            return ""
+        for node in template.template.nodelist.get_nodes_by_type(BlockNode):
+            if node.name == "message_extra":
+                context = Context({"obj_type_plural": model_meta.verbose_name_plural})
+                with context.bind_template(template.template):
+                    return node.render(context)
+        return ""
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("label", "Delete Selected")
         kwargs.setdefault("weight", 100)
         super().__init__(**kwargs)

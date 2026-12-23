@@ -1,35 +1,43 @@
-from unittest.mock import MagicMock
+import json
+from unittest.mock import patch
 
 from django.core.exceptions import FieldDoesNotExist
 from django.db.models import CharField
 from django.template import Context, Template
-from django.test import RequestFactory, TestCase
+from django.test import RequestFactory
 
-from nautobot.core.templatetags.buttons import consolidate_bulk_action_buttons
+from nautobot.core.templatetags.buttons import bulk_action_trigger_attrs, consolidate_bulk_action_buttons
+from nautobot.core.testing import TestCase
+from nautobot.dcim.models import Device
 
 
 class ConsolidateBulkActionButtonsTest(TestCase):
     """Tests for the consolidate_bulk_action_buttons templatetag."""
 
     def setUp(self):
+        super().setUp()
         self.factory = RequestFactory()
-        self.user = MagicMock()
-        self.user.has_perms.return_value = True
+        self.user.is_superuser = True
+        self.user.save()
+
+    def _model_patches(self, has_rename, is_dg_associable):
+        """Vary what the tag reads from the model, which a real model class answers one way only."""
+        get_field = patch.object(
+            Device._meta,
+            "get_field",
+            return_value=CharField() if has_rename else None,
+            side_effect=None if has_rename else FieldDoesNotExist,
+        )
+        associable = patch.object(Device, "is_dynamic_group_associable_model", is_dg_associable)
+        return get_field, associable
 
     def _make_context(self, has_rename=True, is_dg_associable=True, has_edit=True, has_delete=True):
         """Build a minimal template context for the templatetag."""
-        model = MagicMock()
-        if has_rename:
-            model._meta.get_field.return_value = CharField()
-        else:
-            model._meta.get_field.side_effect = FieldDoesNotExist
-        model.is_dynamic_group_associable_model = is_dg_associable
-
         request = self.factory.get("/")
 
         return {
             "request": request,
-            "model": model,
+            "model": Device,
             "user": self.user,
             "bulk_edit_url": "dcim:device_bulk_edit" if has_edit else "",
             "bulk_delete_url": "dcim:device_bulk_delete" if has_delete else "",
@@ -42,14 +50,14 @@ class ConsolidateBulkActionButtonsTest(TestCase):
 
     def _get_buttons_html(self, **kwargs):
         """Call the templatetag and return the joined HTML of all buttons."""
-        context = self._make_context(**kwargs)
-        result = consolidate_bulk_action_buttons(context)
-        return "".join(str(b) for b in result["bulk_action_buttons"])
+        return "".join(str(b) for b in self._get_buttons_list(**kwargs))
 
-    def _get_buttons_list(self, **kwargs):
+    def _get_buttons_list(self, has_rename=True, is_dg_associable=True, **kwargs):
         """Call the templatetag and return the raw button list."""
-        context = self._make_context(**kwargs)
-        return consolidate_bulk_action_buttons(context)["bulk_action_buttons"]
+        context = self._make_context(has_rename=has_rename, is_dg_associable=is_dg_associable, **kwargs)
+        get_field, associable = self._model_patches(has_rename, is_dg_associable)
+        with get_field, associable:
+            return consolidate_bulk_action_buttons(context)["bulk_action_buttons"]
 
     def test_all_four_buttons(self):
         """Edit + Delete + StaticGroup + Rename → split dropdown with all items."""
@@ -202,3 +210,38 @@ class CopyButtonTest(TestCase):
     def test_no_target_or_text_renders_nothing(self):
         """Without `target` or `text`, no button is rendered."""
         self.assertNotIn("<button", self._render())
+
+
+class BulkActionTriggerAttrsTest(TestCase):
+    """Tests for the bulk_action_trigger_attrs templatetag helper."""
+
+    def setUp(self):
+        super().setUp()
+        self.factory = RequestFactory()
+        self.user.is_superuser = True
+        self.user.save()
+
+    def _attrs(self, query_string=""):
+        context = {"request": self.factory.get(f"/dcim/devices/{query_string}"), "user": self.user}
+        return bulk_action_trigger_attrs(context, Device, "core.bulk_delete_objects")
+
+    def _omitted_when_all_selected(self, query_string):
+        """Return the job inputs that the trigger lists in `omitted_fields` when the user selects all objects."""
+        omitted = self._attrs(query_string)["hx-vals"].split("omitted_fields: window.nb.checkbox.areAllSelected() ? ")[
+            1
+        ]
+        return json.loads(omitted.split(" : ")[0])
+
+    def test_filter_query_params_sent_when_the_query_holds_only_non_filter_params(self):
+        self.assertNotIn(
+            "filter_query_params",
+            self._omitted_when_all_selected(
+                "?saved_view=2ca0d4b4-6b4d-4f4a-9d6e-1c4d9f0b7e3a&all_filters_removed=true"
+            ),
+        )
+
+    def test_filter_query_params_dropped_when_the_query_is_empty(self):
+        self.assertIn("filter_query_params", self._omitted_when_all_selected(""))
+
+    def test_trigger_keeps_the_name_the_bulk_delete_button_carried_before_the_modal(self):
+        self.assertEqual(self._attrs()["name"], "_delete")

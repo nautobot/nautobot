@@ -140,12 +140,21 @@ def form_from_model(model, fields):
     return type("FormFromModel", (django_forms.Form,), form_fields)
 
 
-def restrict_form_fields(form, user, action="view"):
+def restrict_form_fields(form, user, action="view", exclude=()):
     """
     Restrict all form fields which reference a queryset to the objects on which `user` may perform `action` (see
     `restrict_queryset()`). This ensures that users see, and may submit, only permitted objects as choices.
+
+    Args:
+        form (Form): The form whose fields are restricted in place.
+        user (User): The user whose permissions determine which objects remain in each field's queryset.
+        action (str): The permission to require, "view" by default.
+        exclude (Iterable[str]): Names of fields to leave unrestricted. The user can submit any object in the
+            queryset of these fields, including objects that the user has no permission to view.
     """
-    for field in form.fields.values():
+    for field_name, field in form.fields.items():
+        if field_name in exclude:
+            continue
         queryset = getattr(field, "queryset", None)
         # A field may name something else `queryset`, as an App's own field class might
         if isinstance(queryset, (QuerySet, Manager)):
