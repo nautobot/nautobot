@@ -12,6 +12,7 @@ from nautobot.core.testing import (
 from nautobot.core.testing.api import APITestCase, APITransactionTestCase, APIViewTestCases
 from nautobot.core.testing.filters import FilterTestCases
 from nautobot.core.testing.forms import FormTestCases
+from nautobot.core.testing.jobs import JobTestCases
 from nautobot.core.testing.migrations import NautobotDataMigrationTest
 from nautobot.core.testing.mixins import NautobotTestCaseMixin, NautobotTestClient
 from nautobot.core.testing.models import ModelTestCases
@@ -73,6 +74,7 @@ __all__ = (
     "BulkOperationsTestCases",
     "FilterTestCases",
     "FormTestCases",
+    "JobTestCases",
     "ModelTestCase",
     "ModelTestCases",
     "ModelViewTestCase",
