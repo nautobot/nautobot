@@ -1141,7 +1141,9 @@ class ApprovalWorkflowStageViewTestCase(
         """Test the approve endpoint."""
         approval_workflow_stage = ApprovalWorkflowStage.objects.first()
         self.client.force_login(self.user)
-        self.add_permissions("extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage")
+        self.add_permissions(
+            "extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage", "extras.change_scheduledjob"
+        )
 
         # Try GET with model-level permission but not belonging to the approver group
         url = reverse("extras:approvalworkflowstage_approve", args=[approval_workflow_stage.pk])
@@ -1188,6 +1190,38 @@ class ApprovalWorkflowStageViewTestCase(
         self.assertBodyContains(response, "Approval Date")  # Assert the approval date is present
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_approve_and_deny_require_change_permission_on_the_object_under_review(self):
+        approval_workflow_stage = ApprovalWorkflowStage.objects.first()
+        object_under_review = approval_workflow_stage.approval_workflow.object_under_review
+        other_scheduled_job = ScheduledJob.objects.exclude(pk=object_under_review.pk).first()
+        approval_workflow_stage.approval_workflow_stage_definition.approver_group.user_set.add(self.user)
+        self.add_permissions("extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage")
+        self.add_permissions("extras.change_scheduledjob", constraints={"pk": str(other_scheduled_job.pk)})
+        responses = ApprovalWorkflowStageResponse.objects.filter(approval_workflow_stage=approval_workflow_stage)
+
+        for action in ("approve", "deny"):
+            url = reverse(f"extras:approvalworkflowstage_{action}", args=[approval_workflow_stage.pk])
+            with self.subTest(action=action, method="GET"):
+                response = self.client.get(url, follow=True)
+                self.assertBodyContains(
+                    response,
+                    "You do not have the extras.change_scheduledjob permission on the scheduled job under review.",
+                )
+            with self.subTest(action=action, method="POST"):
+                response = self.client.post(url, data=post_data({"comments": "Decided"}), follow=True)
+                self.assertBodyContains(
+                    response,
+                    "You do not have the extras.change_scheduledjob permission on the scheduled job under review.",
+                )
+                self.assertFalse(responses.exists())
+
+        self.remove_permissions("extras.change_scheduledjob")
+        self.add_permissions("extras.change_scheduledjob", constraints={"pk": str(object_under_review.pk)})
+        url = reverse("extras:approvalworkflowstage_approve", args=[approval_workflow_stage.pk])
+        self.client.post(url, data=post_data({"comments": "Approved"}), follow=True)
+        self.assertTrue(responses.filter(state=ApprovalWorkflowStateChoices.APPROVED).exists())
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_approve_stage_with_existing_comment_endpoint(self):
         """Test the approve stage with existing comment endpoint."""
         approval_workflow_stage = ApprovalWorkflowStage.objects.first()
@@ -1204,7 +1238,9 @@ class ApprovalWorkflowStageViewTestCase(
             1,
         )
         self.client.force_login(self.user)
-        self.add_permissions("extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage")
+        self.add_permissions(
+            "extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage", "extras.change_scheduledjob"
+        )
 
         # Try GET with model-level permission
         approval_workflow_stage.approval_workflow_stage_definition.approver_group.user_set.add(self.user)
@@ -1252,7 +1288,9 @@ class ApprovalWorkflowStageViewTestCase(
     def test_deny_endpoint(self):
         """Test the deny endpoint."""
         approval_workflow_stage = ApprovalWorkflowStage.objects.first()
-        self.add_permissions("extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage")
+        self.add_permissions(
+            "extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage", "extras.change_scheduledjob"
+        )
 
         # Try GET with model-level permission but not belonging to the approver group
         url = reverse("extras:approvalworkflowstage_deny", args=[approval_workflow_stage.pk])
@@ -1315,7 +1353,9 @@ class ApprovalWorkflowStageViewTestCase(
             1,
         )
         self.client.force_login(self.user)
-        self.add_permissions("extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage")
+        self.add_permissions(
+            "extras.change_approvalworkflowstage", "extras.view_approvalworkflowstage", "extras.change_scheduledjob"
+        )
 
         # Try GET with model-level permission
         approval_workflow_stage.approval_workflow_stage_definition.approver_group.user_set.add(self.user)
@@ -2284,6 +2324,100 @@ class ContactTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         self.assertEqual(contact_association.role.pk, self.form_data["role"])
         self.assertEqual(contact_association.status.pk, self.form_data["status"])
 
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_create_new_contact_add_another(self):
+        """With `_addanother`, creating and assigning a contact redirects back to the form, keeping the query string
+        that identifies the object to assign the next contact to."""
+        self.add_permissions("extras.add_contact", "extras.add_contactassociation")
+        circuit = Circuit.objects.first()
+        circuit_type = ContentType.objects.get_for_model(Circuit)
+        url = (
+            f"{reverse('extras:object_contact_add')}"
+            f"?associated_object_type={circuit_type.pk}&associated_object_id={circuit.pk}"
+        )
+        data = {
+            **self.form_data,
+            "associated_object_type": circuit_type.pk,
+            "associated_object_id": circuit.pk,
+            "role": Role.objects.get_for_model(ContactAssociation).first().pk,
+            "status": Status.objects.get_for_model(ContactAssociation).first().pk,
+            "_addanother": "",
+        }
+        response = self.client.post(url, data=post_data(data))
+        self.assertHttpStatus(response, 302)
+        self.assertEqual(response.url, url)
+        self.assertTrue(
+            ContactAssociation.objects.filter(contact__name="new contact", associated_object_id=circuit.pk).exists()
+        )
+
+    def test_new_contact_and_new_team_forms_check_the_new_contact_association(self):
+        permitted_circuit, hidden_circuit = Circuit.objects.all()[:2]
+        contact_association_type = ContentType.objects.get_for_model(ContactAssociation)
+        role = Role.objects.create(name="Permitted contact role")
+        other_role = Role.objects.create(name="Other contact role")
+        role.content_types.add(contact_association_type)
+        other_role.content_types.add(contact_association_type)
+        non_contact_role = Role.objects.create(name="Role without contact associations")
+        association_data = {
+            "associated_object_type": ContentType.objects.get_for_model(Circuit).pk,
+            "role": role.pk,
+            "status": Status.objects.get_for_model(ContactAssociation).first().pk,
+        }
+        new_object_forms = (
+            ("extras:object_contact_add", "extras.add_contact", Contact, "contact", self.form_data),
+            ("extras:object_team_add", "extras.add_team", Team, "team", {"name": "New team"}),
+        )
+
+        def post(url, form_data, circuit, **overrides):
+            data = {**form_data, **association_data, "associated_object_id": circuit.pk, **overrides}
+            return self.client.post(url, data=post_data(data))
+
+        for url_name, add_permission, model, association_field, form_data in new_object_forms:
+            ObjectPermission.objects.all().delete()
+            self.add_permissions(add_permission, "extras.view_role", "extras.view_status")
+            self.add_permissions("circuits.view_circuit", constraints={"pk": str(permitted_circuit.pk)})
+            url = reverse(url_name)
+            created = model.objects.filter(name=form_data["name"])
+
+            with self.subTest(url_name, case="without extras.add_contactassociation"):
+                self.assertHttpStatus(post(url, form_data, permitted_circuit), 200)
+                self.assertFalse(created.exists())
+
+            self.add_permissions("extras.add_contactassociation", constraints={"role": str(other_role.pk)})
+            with self.subTest(url_name, case="association outside the add permission constraints"):
+                self.assertHttpStatus(post(url, form_data, permitted_circuit), 200)
+                self.assertFalse(created.exists())
+
+            self.remove_permissions("extras.add_contactassociation")
+            self.add_permissions("extras.add_contactassociation")
+            with self.subTest(url_name, case="associated object that the user cannot view"):
+                self.assertHttpStatus(post(url, form_data, hidden_circuit), 200)
+                self.assertFalse(created.exists())
+
+            with self.subTest(url_name, case="content type that cannot have contacts"):
+                content_type = ContentType.objects.get_for_model(ContentType).pk
+                self.assertHttpStatus(post(url, form_data, permitted_circuit, associated_object_type=content_type), 200)
+                self.assertFalse(created.exists())
+
+            with self.subTest(url_name, case="role that is not valid for contact associations"):
+                self.assertHttpStatus(post(url, form_data, permitted_circuit, role=non_contact_role.pk), 200)
+                self.assertFalse(created.exists())
+
+            with self.subTest(url_name, case="validation error on a field that the form does not have"):
+                error = ValidationError({association_field: "Rejected by a custom validator."})
+                with mock.patch.object(ContactAssociation, "clean", side_effect=error):
+                    response = post(url, form_data, permitted_circuit)
+                self.assertBodyContains(response, "Rejected by a custom validator.")
+                self.assertFalse(created.exists())
+
+            with self.subTest(url_name, case="permitted"):
+                self.assertHttpStatus(post(url, form_data, permitted_circuit), 302)
+                self.assertTrue(
+                    ContactAssociation.objects.filter(
+                        **{f"{association_field}__in": created}, associated_object_id=permitted_circuit.pk
+                    ).exists()
+                )
+
 
 class ContactAssociationTestCase(
     ViewTestCases.BulkDeleteObjectsViewTestCase,
@@ -3151,6 +3285,35 @@ class CustomLinkRenderingTestCase(TestCase):
                 )
 
 
+class CustomFieldRenderingTestCase(TestCase):
+    """Tests for the rendering of custom field values on object detail views."""
+
+    user_permissions = ["dcim.view_location"]
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.cf_url = CustomField.objects.create(type=CustomFieldTypeChoices.TYPE_URL, label="Doc Link")
+        cls.cf_url.content_types.set([ContentType.objects.get_for_model(Location)])
+        location_type = LocationType.objects.get(name="Campus")
+        status = Status.objects.get_for_model(Location).first()
+        cls.location = Location.objects.create(name="CF Render Location", location_type=location_type, status=status)
+
+    def test_url_custom_field_renders_link(self):
+        self.location._custom_field_data[self.cf_url.key] = "https://example.com/docs"
+        self.location.validated_save()
+        response = self.client.get(self.location.get_absolute_url())
+        self.assertBodyContains(response, '<a href="https://example.com/docs">https://example.com/docs</a>', html=True)
+
+    def test_url_custom_field_with_disallowed_scheme_renders_text(self):
+        """A stored URL value whose scheme is not allowed (e.g. saved before validation existed) is not a link."""
+        self.location._custom_field_data[self.cf_url.key] = "javascript:alert('cf-xss')"
+        self.location.save()  # bypass validation to simulate a pre-existing value
+        response = self.client.get(self.location.get_absolute_url())
+        content = extract_page_body(response.content.decode(response.charset))
+        self.assertIn("javascript:alert(&#x27;cf-xss&#x27;)", content, content)
+        self.assertNotIn('href="javascript:', content, content)
+
+
 class DynamicGroupTestCase(
     ViewTestCases.CreateObjectViewTestCase,
     ViewTestCases.DeleteObjectViewTestCase,
@@ -3709,7 +3872,21 @@ class DynamicGroupTestCase(
         self.assertHttpStatus(response, 200)
         # TODO check for specific form validation error?
 
-    # TODO: negative tests for bulk assign - global and object-level permission violations, invalid data, etc.
+    def test_bulk_assign_all_only_assigns_objects_the_user_can_view(self):
+        location_ct = ContentType.objects.get_for_model(Location)
+        permitted_location = Location.objects.first()
+        group = DynamicGroup.objects.create(
+            content_type=location_ct, name="Bulk Assign All", group_type=DynamicGroupTypeChoices.TYPE_STATIC
+        )
+        self.add_permissions("extras.add_dynamicgroup", "extras.view_dynamicgroup", "extras.add_staticgroupassociation")
+        self.add_permissions("dcim.view_location", constraints={"pk": str(permitted_location.pk)})
+
+        data = post_data({"content_type": location_ct.pk, "add_to_groups": [group.pk], "_all": "true"})
+        self.client.post(reverse("extras:dynamicgroup_bulk_assign"), data=data)
+        self.assertQuerySetEqual(group.members, [permitted_location])
+
+    # TODO: more negative tests for bulk assign - missing global permissions, `add` constraints on static group
+    # associations and dynamic groups, invalid data, etc.
 
 
 class ExportTemplateTestCase(
@@ -4066,6 +4243,19 @@ class MetadataTypeTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         self.assertIn(str(text_mdt), content)
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_value_widget_escapes_metadata_type_name_in_help_text(self):
+        """Markup in the metadata type name is rendered as text in the value field help text."""
+        mdt = MetadataType.objects.create(name="<em>Marked</em> MDT", data_type=MetadataTypeDataTypeChoices.TYPE_TEXT)
+        response = self.client.get(
+            reverse("extras:metadatatype_value_widget", kwargs={"pk": mdt.pk}),
+            headers={"HX-Request": "true"},
+        )
+        self.assertHttpStatus(response, 200)
+        content = response.content.decode(response.charset)
+        self.assertIn("&lt;em&gt;Marked&lt;/em&gt; MDT", content)
+        self.assertNotIn("<em>", content)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_value_widget_returns_empty_for_contact_team_metadata_type(self):
         """For CONTACT_TEAM types, `MetadataType.to_form_field` returns None, so the value
         widget endpoint renders an empty fragment (no input). HTMX swaps in nothing, removing
@@ -4187,6 +4377,18 @@ class NoteTestCase(
         self.add_permissions("dcim.change_location")
         response = self.client.post(reverse("dcim:location_bulk_edit"), data={"pk": self.location.pk})
         self.assertNotContains(response, self.expected_object_note, html=True)
+
+    def test_object_notes_tab_lists_only_viewable_notes(self):
+        permitted_note = Note.objects.get(note="Location has been placed on maintenance.")
+        hidden_note = Note.objects.get(note="Location is under duress.")
+        self.add_permissions("dcim.view_location")
+        self.add_permissions("extras.view_note", constraints={"pk": str(permitted_note.pk)})
+
+        response = self.client.get(reverse("dcim:location_notes", kwargs={"pk": self.location.pk}))
+        self.assertBodyContains(response, permitted_note.note)
+        self.assertNotContains(response, hidden_note.note)
+        # The badge on the tab shows the number of notes that the user can view, not the total.
+        self.assertContains(response, 'Notes<span class="badge bg-primary">1</span>')
 
 
 class SavedViewTest(ModelViewTestCase):
@@ -4760,6 +4962,32 @@ class SavedViewTest(ModelViewTestCase):
         self.assertEqual(instance.name, "Moderated Name")
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_moderating_other_users_saved_views_honors_permission_constraints(self):
+        permitted_view = self._other_user_saved_view(name="Permitted Saved View", is_shared=True)
+        forbidden_view = self._other_user_saved_view(
+            name="Forbidden Saved View", view="ipam:prefix_list", is_shared=True
+        )
+        self.add_permissions(
+            "extras.change_savedview", "extras.delete_savedview", constraints={"view": "dcim:location_list"}
+        )
+
+        for saved_view, permitted in ((forbidden_view, False), (permitted_view, True)):
+            with self.subTest(saved_view=saved_view.name):
+                new_name = f"{saved_view.name} Renamed"
+                self.client.post(
+                    self.get_edit_form_url(saved_view), data=post_data({"name": new_name, "is_shared": True})
+                )
+                self.client.get(
+                    reverse("extras:savedview_update_config", kwargs={"pk": saved_view.pk}), {"per_page": 12}
+                )
+                saved_view.refresh_from_db()
+                self.assertEqual(saved_view.name == new_name, permitted)
+                self.assertEqual(saved_view.config.get("pagination_count") == 12, permitted)
+
+                self.client.post(reverse("extras:savedview_delete", kwargs={"pk": saved_view.pk}), {"confirm": True})
+                self.assertEqual(SavedView.objects.filter(pk=saved_view.pk).exists(), not permitted)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_set_global_default_as_owner_without_change_permission(self):
         instance = SavedView.objects.create(owner=self.user, name="My Own View", view="dcim:location_list")
         response = self.client.post(
@@ -4786,6 +5014,30 @@ class SavedViewTest(ModelViewTestCase):
         instance.refresh_from_db()
         self.assertTrue(instance.is_global_default)
         self.assertTrue(instance.is_shared)
+
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_set_global_default_requires_change_permission_on_the_current_default(self):
+        current_default = SavedView.objects.create(
+            owner=User.objects.create(username="Default owner"),
+            name="Admin default",
+            view="dcim:location_list",
+            is_global_default=True,
+        )
+        instance = SavedView.objects.create(owner=self.user, name="My Own View", view="dcim:location_list")
+        self.add_permissions("extras.change_savedview", constraints={"owner": "$user"})
+        response = self.client.post(
+            self.get_edit_form_url(instance),
+            data=post_data({"name": instance.name, "is_global_default": True}),
+            follow=True,
+            headers={"HX-Request": "true"},
+        )
+        instance.refresh_from_db()
+        self.assertFalse(instance.is_global_default)
+        current_default.refresh_from_db()
+        self.assertTrue(current_default.is_global_default)
+        self.assertBodyContains(
+            response, "You do not have permission to change the current global default Saved View for this view."
+        )
 
     @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
     def test_rename_own_global_default_view_without_change_permission(self):
@@ -7153,6 +7405,27 @@ class JobTestCase(
             ),
             content,
         )
+
+    def test_rerun_prefill_requires_view_permission_on_job_result(self):
+        other_user = User.objects.create(username="Rerun Prefill Owner", is_active=True)
+        permitted_result = JobResult.objects.create(
+            job_model=self.test_required_args, user=self.user, task_kwargs={"var": "permitted-input"}
+        )
+        hidden_result = JobResult.objects.create(
+            job_model=self.test_required_args, user=other_user, task_kwargs={"var": "hidden-input"}
+        )
+        self.add_permissions("extras.run_job")
+        self.add_permissions("extras.view_jobresult", constraints={"pk": str(permitted_result.pk)})
+        run_url = reverse("extras:job_run", kwargs={"pk": self.test_required_args.pk})
+
+        for job_result, prefilled_value, permitted in (
+            (hidden_result, "hidden-input", False),
+            (permitted_result, "permitted-input", True),
+        ):
+            with self.subTest(job_result=prefilled_value):
+                response = self.client.get(f"{run_url}?kwargs_from_job_result={job_result.pk}")
+                self.assertHttpStatus(response, 200)
+                self.assertEqual(prefilled_value in response.content.decode(response.charset), permitted)
 
     def test_rerun_job_restores_queue_for_all_queue_types(self):
         """Verify rerun restores selected queue regardless of queue type."""

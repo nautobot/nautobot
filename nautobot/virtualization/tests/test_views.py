@@ -3,7 +3,7 @@ from django.test import override_settings
 from django.urls import reverse
 from netaddr import EUI
 
-from nautobot.core.testing import post_data, ViewTestCases
+from nautobot.core.testing import extract_page_body, post_data, ViewTestCases
 from nautobot.dcim.choices import InterfaceModeChoices
 from nautobot.dcim.models import Device, Location, LocationType, Platform, SoftwareVersion
 from nautobot.extras.choices import CustomFieldTypeChoices, DynamicGroupTypeChoices, RelationshipTypeChoices
@@ -17,7 +17,7 @@ from nautobot.extras.models import (
     Status,
     Tag,
 )
-from nautobot.ipam.models import VLAN, VLANGroup, VRF
+from nautobot.ipam.models import IPAddress, Namespace, Prefix, VLAN, VLANGroup, VRF
 from nautobot.virtualization.factory import ClusterGroupFactory, ClusterTypeFactory
 from nautobot.virtualization.models import (
     Cluster,
@@ -283,6 +283,44 @@ class VirtualMachineTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         self.assertBodyContains(response, "Virtual Machine 1")
         self.assertBodyContains(response, "Virtual Machine 2")
         self.assertBodyContains(response, "Virtual Machine 3")
+
+    def test_virtual_machine_primary_ip_choices_exclude_ips_without_view_permission(self):
+        """Only viewable interface and NAT IPs are offered as primary IP choices."""
+        virtual_machine = VirtualMachine.objects.get(name="Virtual Machine 1")
+        vm_interface = VMInterface.objects.create(
+            virtual_machine=virtual_machine,
+            name="Interface 1",
+            status=Status.objects.get_for_model(VMInterface).first(),
+        )
+        namespace = Namespace.objects.create(name="Primary IP Permissions Namespace")
+        prefix_status = Status.objects.get_for_model(Prefix).first()
+        ip_status = Status.objects.get_for_model(IPAddress).first()
+        Prefix.objects.create(prefix="10.0.0.0/24", namespace=namespace, status=prefix_status)
+        Prefix.objects.create(prefix="2001:db8::/64", namespace=namespace, status=prefix_status)
+        visible_ip4, hidden_ip4, visible_ip6, hidden_ip6 = (
+            IPAddress.objects.create(address=address, namespace=namespace, status=ip_status)
+            for address in ("10.0.0.1/24", "10.0.0.2/24", "2001:db8::1/64", "2001:db8::2/64")
+        )
+        vm_interface.add_ip_addresses([visible_ip4, hidden_ip4, visible_ip6, hidden_ip6])
+        visible_nat = IPAddress.objects.create(
+            address="10.0.0.3/24", namespace=namespace, status=ip_status, nat_inside=hidden_ip4
+        )
+        hidden_nat = IPAddress.objects.create(
+            address="10.0.0.4/24", namespace=namespace, status=ip_status, nat_inside=visible_ip4
+        )
+        self.add_permissions("virtualization.change_virtualmachine")
+        self.add_permissions(
+            "ipam.view_ipaddress",
+            constraints={"pk__in": [str(ip.pk) for ip in (visible_ip4, visible_ip6, visible_nat)]},
+        )
+
+        response = self.client.get(self._get_url("edit", virtual_machine))
+        for ip in (visible_ip4, visible_ip6, visible_nat):
+            self.assertBodyContains(response, f'value="{ip.pk}"')
+        body = extract_page_body(response.content.decode(response.charset))
+        for ip in (hidden_ip4, hidden_ip6, hidden_nat):
+            self.assertNotIn(str(ip.pk), body)
+            self.assertNotIn(str(ip.address), body)
 
 
 class VMInterfaceTestCase(ViewTestCases.DeviceComponentViewTestCase):

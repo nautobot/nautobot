@@ -59,9 +59,13 @@ class EmbeddedModal:
         self._open(f"Search {verbose_name_plural}")
         expect(self.root.locator(self._RESULTS_TABLE)).to_be_attached()
 
+    def action_button(self, label):
+        """Locator for the parent form's "Add a new …" or "Search …" button labelled *label*."""
+        return self.page.locator(self._ACTION_BUTTON.format(label=label))
+
     def _open(self, label):
         """Click the parent form button labelled *label* and wait for the modal titled *label*."""
-        self.page.locator(self._ACTION_BUTTON.format(label=label)).click()
+        self.action_button(label).click()
         self.expect_title(label)
 
     def expect_title(self, text):

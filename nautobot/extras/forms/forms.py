@@ -13,6 +13,7 @@ from django.core.validators import MinValueValidator
 from django.db.models.fields import TextField
 from django.forms import inlineformset_factory, ModelMultipleChoiceField, MultipleHiddenInput
 from django.urls.base import reverse, reverse_lazy
+from django.utils.html import format_html
 from django.utils.timezone import get_current_timezone_name
 
 from nautobot.core.constants import CHARFIELD_MAX_LENGTH
@@ -2240,7 +2241,7 @@ class ObjectMetadataForm(BootstrapMixin, forms.ModelForm):
         if new_field is None:
             return
         new_field.label = "Value"
-        new_field.help_text = f"Value for metadata type '{mt}' ({mt.get_data_type_display()})."
+        new_field.help_text = format_html("Value for metadata type '{}' ({}).", mt, mt.get_data_type_display())
         self.fields["value"] = new_field
 
     def clean(self):

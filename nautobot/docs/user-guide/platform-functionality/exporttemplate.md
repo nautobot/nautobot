@@ -23,6 +23,9 @@ Height: {{ rack.u_height }}U
 
     Similarly, to access `computed fields` of an object within a template, use the `get_computed_field()` method. For example, `{{ obj.get_computed_field("site_code") }}` will return the value (if any) for the computed field with a key of `site_code` on `obj`.
 
+!!! warning
+    Only the `queryset` itself is limited to objects the user running the export may view. Object permissions are not enforced on relations the template traverses from those objects (for example `{{ rack.tenant.devices.all() }}`), so an export can include data about objects that neither the template's author nor the user running the export has permission to view. Grant permission to create or change export templates only to trusted users. See [User-Authored Jinja2 Templates](../administration/guides/permissions.md#user-authored-jinja2-templates) for details.
+
 A file extension can optionally be defined for each export template; it is added to the name of the exported file. A MIME type can also be defined, but exports from the list view don't currently use it.
 
 ## Example
