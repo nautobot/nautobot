@@ -455,6 +455,33 @@ class CustomFieldTest(ModelTestCases.BaseModelTestCase, TestCase):
         with self.assertRaisesMessage(ValidationError, "catastrophic backtracking"):
             location.validated_save()
 
+    def test_url_scheme_validation(self):
+        """A URL custom field value must use a scheme in `ALLOWED_URL_SCHEMES` or be relative."""
+        obj_type = ContentType.objects.get_for_model(Location)
+        cf = CustomField(type=CustomFieldTypeChoices.TYPE_URL, label="cf_test_url_scheme", required=False)
+        cf.validated_save()
+        cf.content_types.set([obj_type])
+        location = Location.objects.first()
+
+        for value in ["javascript:alert(1)", "  JavaScript:alert(1)", "data:text/html,hello"]:
+            with self.subTest(value=value):
+                location.cf[cf.key] = value
+                with self.assertRaisesMessage(ValidationError, "URL scheme"):
+                    location.validated_save()
+
+        for value in ["https://example.com/", "ssh://host.example.com", "/dcim/locations/", "mailto:a@example.com"]:
+            with self.subTest(value=value):
+                location.cf[cf.key] = value
+                location.validated_save()
+                location.refresh_from_db()
+                self.assertEqual(location.cf[cf.key], value)
+
+    def test_url_scheme_validation_of_default(self):
+        """A URL custom field cannot be given a default value with a disallowed scheme."""
+        cf = CustomField(type=CustomFieldTypeChoices.TYPE_URL, label="cf_test_url_default", default="javascript:1")
+        with self.assertRaisesMessage(ValidationError, "URL scheme"):
+            cf.validated_save()
+
     def test_json_regex_validation_is_time_bounded(self):
         """The JSON branch serializes the value before matching, and must be bounded too."""
         obj_type = ContentType.objects.get_for_model(Location)
@@ -1345,6 +1372,14 @@ class CustomFieldDataAPITest(APITestCase):
             else:
                 self.assertEqual(location.cf[cf.key], original_cfvs[cf.key])
 
+    def test_url_with_disallowed_scheme_is_rejected(self):
+        """The REST API applies the same URL scheme allow-list as the UI form."""
+        data = {"custom_fields": {self.cf_url.key: "javascript:alert(1)"}}
+        response = self.client.patch(self.detail_url, data, format="json", **self.header)
+        self.assertHttpStatus(response, status.HTTP_400_BAD_REQUEST)
+        self.locations[1].refresh_from_db()
+        self.assertEqual(self.locations[1].cf[self.cf_url.key], "http://example.com/2")
+
     def test_integer_minimum_maximum_values_validation(self):
         self.cf_integer.validation_minimum = 10
         self.cf_integer.validation_maximum = 20
@@ -1922,6 +1957,50 @@ class CustomFieldModelTest(TestCase):
 
         location.cf["baz"] = "def"
         location.clean()
+
+    def test_clean_with_deleted_custom_field_data(self):
+        """
+        clean() should skip leftover data for a deleted custom field and log a warning, not raise a ValidationError.
+        Valid data for the remaining custom fields should still pass validation and save.
+        """
+        cf_integer = CustomField.objects.create(
+            key="remaining_integer", type=CustomFieldTypeChoices.TYPE_INTEGER, label="Remaining Integer"
+        )
+        cf_integer.content_types.set([ContentType.objects.get_for_model(Location)])
+
+        location = Location(name="Test Location", status=self.location_status, location_type=self.lt)
+        # Simulate leftover data from a custom field that was deleted before DeleteCustomFieldData cleaned it up
+        location._custom_field_data["deleted_custom_field"] = "leftover value"
+        location._custom_field_data["foo"] = "abc"
+        location._custom_field_data["remaining_integer"] = 42
+        self.assertFalse(CustomField.objects.filter(key="deleted_custom_field").exists())
+
+        # clean() logs a warning that includes the unknown key and skips it. The valid values of the other custom
+        # fields pass validation.
+        with self.assertLogs("nautobot.extras.models.customfields", level="WARNING") as cm:
+            location.full_clean()
+        self.assertIn("deleted_custom_field", location._custom_field_data)
+        expected = f"Unknown field key 'deleted_custom_field' in custom field data for {location} ({location.pk})."
+        self.assertIn(f"WARNING:nautobot.extras.models.customfields:{expected}", cm.output)
+
+        location.save()
+        location.refresh_from_db()
+        self.assertEqual(location._custom_field_data["deleted_custom_field"], "leftover value")
+        self.assertEqual(location.cf["foo"], "abc")
+        self.assertEqual(location.cf["remaining_integer"], 42)
+
+    def test_clean_validates_remaining_fields_after_deleted_custom_field_data(self):
+        """Skipping leftover data for a deleted custom field does not stop validation of the fields after it."""
+        cf_integer = CustomField.objects.create(
+            key="remaining_integer", type=CustomFieldTypeChoices.TYPE_INTEGER, label="Remaining Integer"
+        )
+        cf_integer.content_types.set([ContentType.objects.get_for_model(Location)])
+        location = Location(name="Test Location", status=self.location_status, location_type=self.lt)
+        # Put the unknown key first, so that clean() skips it before it validates the invalid value.
+        location._custom_field_data = {"deleted_custom_field": "leftover value", "remaining_integer": "not an integer"}
+        with self.assertLogs("nautobot.extras.models.customfields", level="WARNING"):
+            with self.assertRaisesRegex(ValidationError, "Invalid value for custom field 'remaining_integer'"):
+                location.full_clean()
 
     #
     # test computed field components
@@ -4452,6 +4531,15 @@ class CustomFieldTableTest(TestCase):
 
                 rendered_value = bound_row.get_cell(internal_col_name)  # pylint: disable=no-member
                 self.assertHTMLEqual(str(rendered_value), str(col_expected_value))
+
+    def test_custom_field_table_render_url_with_disallowed_scheme(self):
+        """A stored URL value whose scheme is not allowed (e.g. saved before validation existed) renders as text."""
+        self.location._custom_field_data["url_field"] = "javascript:alert(1)"
+        self.location.save()  # bypass validation to simulate a pre-existing value
+        location_table = LocationTable(Location.objects.filter(pk=self.location.pk))
+        rendered_value = str(location_table.rows[0].get_cell("cf_url_field"))  # pylint: disable=no-member
+        self.assertNotIn("<a", rendered_value)
+        self.assertEqual(rendered_value, "javascript:alert(1)")
 
 
 class CustomFieldFilterFormTest(TestCase):

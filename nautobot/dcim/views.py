@@ -19,7 +19,7 @@ from django.forms import (
     ModelMultipleChoiceField,
     MultipleHiddenInput,
 )
-from django.http.response import HttpResponseBadRequest, HttpResponseRedirect
+from django.http.response import HttpResponse, HttpResponseBadRequest, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template import Context
 from django.template.loader import render_to_string
@@ -27,6 +27,7 @@ from django.urls import reverse
 from django.utils.encoding import iri_to_uri
 from django.utils.html import format_html, format_html_join, mark_safe
 from django.utils.http import url_has_allowed_host_and_scheme, urlencode
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.generic import View
 from django_tables2 import RequestConfig
 from rest_framework.decorators import action
@@ -723,7 +724,7 @@ class MigrateLocationDataToContactView(generic.ObjectEditView):
                     )
                     contact.validated_save()
                     # Trigger permission check
-                    Contact.objects.restrict(request.user, "view").get(pk=contact.pk)
+                    Contact.objects.restrict(request.user, "add").get(pk=contact.pk)
                 elif migrate_action == LocationDataToContactActionChoices.CREATE_AND_ASSIGN_NEW_TEAM:
                     if not helpers.has_perms(request.user, ["extras.add_team"]):
                         raise PermissionDenied("ObjectPermission extras.add_team is needed to perform this action")
@@ -734,7 +735,7 @@ class MigrateLocationDataToContactView(generic.ObjectEditView):
                     )
                     team.validated_save()
                     # Trigger permission check
-                    Team.objects.restrict(request.user, "view").get(pk=team.pk)
+                    Team.objects.restrict(request.user, "add").get(pk=team.pk)
                 elif migrate_action == LocationDataToContactActionChoices.ASSOCIATE_EXISTING_CONTACT:
                     contact = Contact.objects.restrict(request.user, "view").get(pk=request.POST.get("contact"))
                 elif migrate_action == LocationDataToContactActionChoices.ASSOCIATE_EXISTING_TEAM:
@@ -747,12 +748,12 @@ class MigrateLocationDataToContactView(generic.ObjectEditView):
                     team=team,
                     associated_object_type=associated_object_content_type,
                     associated_object_id=associated_object_id,
-                    status=Status.objects.get(pk=request.POST.get("status")),
-                    role=Role.objects.get(pk=request.POST.get("role")),
+                    status=Status.objects.restrict(request.user, "view").get(pk=request.POST.get("status")),
+                    role=Role.objects.restrict(request.user, "view").get(pk=request.POST.get("role")),
                 )
                 association.validated_save()
                 # Trigger permission check
-                ContactAssociation.objects.restrict(request.user, "view").get(pk=association.pk)
+                ContactAssociation.objects.restrict(request.user, "add").get(pk=association.pk)
 
                 # Clear out contact fields from location
                 location = self.get_object(kwargs)
@@ -870,6 +871,27 @@ class RackGroupUIViewSet(NautobotUIViewSet):
 #
 
 
+class RackToggleButton(object_detail.Button):
+    def __init__(self, *, label, icon, extra_classes, **kwargs):
+        self.extra_classes = extra_classes
+        super().__init__(
+            label=label,
+            icon=icon,
+            color=ButtonColorChoices.GREY,
+            template_path="dcim/inc/rack_toggle.html",
+            attributes={"selected": "selected"},
+            **kwargs,
+        )
+
+    def get_extra_context(self, context: Context):
+        extra_context = super().get_extra_context(context)
+        attributes = extra_context.get("attributes", {}) or {}
+        attributes.setdefault("selected", "selected")
+        extra_context["attributes"] = attributes
+        extra_context["extra_classes"] = self.extra_classes
+        return extra_context
+
+
 class RackUIViewSet(NautobotUIViewSet):
     bulk_update_form_class = forms.RackBulkEditForm
     filterset_class = filters.RackFilterSet
@@ -985,26 +1007,6 @@ class RackUIViewSet(NautobotUIViewSet):
             extra_context["attributes"] = attributes
             return extra_context
 
-    class RackToggleButton(object_detail.Button):
-        def __init__(self, *, label, icon, extra_classes, **kwargs):
-            self.extra_classes = extra_classes
-            super().__init__(
-                label=label,
-                icon=icon,
-                color=ButtonColorChoices.GREY,
-                template_path="dcim/inc/rack_toggle.html",
-                attributes={"selected": "selected"},
-                **kwargs,
-            )
-
-        def get_extra_context(self, context: Context):
-            extra_context = super().get_extra_context(context)
-            attributes = extra_context.get("attributes", {}) or {}
-            attributes.setdefault("selected", "selected")
-            extra_context["attributes"] = attributes
-            extra_context["extra_classes"] = self.extra_classes
-            return extra_context
-
     object_detail_content = object_detail.ObjectDetailContent(
         panels=(
             RackObjectFieldsPanel(
@@ -1115,7 +1117,7 @@ class RackUIViewSet(NautobotUIViewSet):
             RackNavigationButton(direction="prev", weight=20),
             RackNavigationButton(direction="next", weight=30),
             RackToggleButton(
-                label="Show Device Full Name",
+                label="Show Device Full Names",
                 icon="mdi mdi-checkbox-marked-circle-outline",
                 extra_classes="toggle-fullname",
                 weight=40,
@@ -1156,6 +1158,29 @@ class RackUIViewSet(NautobotUIViewSet):
             context["next_rack"] = peer_racks.filter(name__gt=instance.name).order_by("name").first()
             context["prev_rack"] = peer_racks.filter(name__lt=instance.name).order_by("-name").first()
         return context
+
+    @action(
+        detail=True,
+        methods=["get"],
+        custom_view_base_action="view",
+    )
+    @xframe_options_sameorigin
+    def elevation(self, request, pk=None):
+        rack = get_object_or_404(self.get_queryset(), pk=pk)
+        serializer = serializers.RackElevationDetailFilterSerializer(data=request.GET)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        drawing = rack.get_elevation_svg(
+            face=data["face"],
+            user=request.user,
+            unit_width=data["unit_width"],
+            unit_height=data["unit_height"],
+            legend_width=data["legend_width"],
+            include_images=data["include_images"],
+            base_url=request.build_absolute_uri("/"),
+            display_fullname=data["display_fullname"],
+        )
+        return HttpResponse(drawing.tostring(), content_type="image/svg+xml")
 
 
 class RackElevationListView(generic.ObjectListView):
@@ -1258,6 +1283,20 @@ class RackReservationUIViewSet(NautobotUIViewSet):
                 template_path="dcim/rack_elevation.html",
             ),
         ),
+        extra_buttons=(
+            RackToggleButton(
+                label="Show Device Full Names",
+                icon="mdi mdi-checkbox-marked-circle-outline",
+                extra_classes="toggle-fullname",
+                weight=40,
+            ),
+            RackToggleButton(
+                label="Show Images",
+                icon="mdi mdi-checkbox-marked-circle-outline",
+                extra_classes="toggle-images",
+                weight=50,
+            ),
+        ),
     )
 
     def get_object(self):
@@ -1268,7 +1307,7 @@ class RackReservationUIViewSet(NautobotUIViewSet):
 
             rack_id = self.request.GET.get("rack")
             if rack_id:
-                obj.rack = get_object_or_404(Rack, pk=rack_id)
+                obj.rack = get_object_or_404(Rack.objects.restrict(self.request.user, "view"), pk=rack_id)
 
         return obj
 
@@ -6009,7 +6048,8 @@ class VirtualChassisUIViewSet(NautobotUIViewSet):
             request = context["request"]
             return_url = context.get("return_url", obj.get_absolute_url())
 
-            if not request.user.has_perm("dcim.change_virtualchassis"):
+            # Adding a member changes the device as well as the virtual chassis.
+            if not request.user.has_perms(["dcim.change_virtualchassis", "dcim.change_device"]):
                 return None
 
             params = []
@@ -6098,12 +6138,20 @@ class VirtualChassisUIViewSet(NautobotUIViewSet):
         url_path="add-member",
         url_name="add_member",
         custom_view_base_action="change",
+        custom_view_additional_permissions=["dcim.change_device"],
     )
     def add_member(self, request, pk=None):
         virtual_chassis = self.get_object()
+        initial_data = {k: request.GET[k] for k in request.GET}
+        member_select_form = forms.VCMemberSelectForm(
+            request.POST if request.method == "POST" else None, initial=initial_data
+        )
+        restrict_form_fields(member_select_form, request.user)
+        # Adding a member saves the device, so the form accepts only devices that the user may change.
+        device_field = member_select_form.fields["device"]
+        device_field.queryset = device_field.queryset.restrict(request.user, "change")
 
         if request.method == "POST":
-            member_select_form = forms.VCMemberSelectForm(request.POST)
             if member_select_form.is_valid():
                 device = member_select_form.cleaned_data["device"]
                 device.virtual_chassis = virtual_chassis
@@ -6121,8 +6169,6 @@ class VirtualChassisUIViewSet(NautobotUIViewSet):
             else:
                 membership_form = forms.DeviceVCMembershipForm(data=request.POST)
         else:
-            initial_data = {k: request.GET[k] for k in request.GET}
-            member_select_form = forms.VCMemberSelectForm(initial=initial_data)
             membership_form = forms.DeviceVCMembershipForm(initial=initial_data)
 
         return render(

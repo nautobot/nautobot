@@ -7,7 +7,9 @@ test files, so a markup change is a one-file fix; test bodies read as user inten
 
 import re
 
-from playwright.sync_api import expect, Page
+from playwright.sync_api import expect, Page, TimeoutError as PlaywrightTimeoutError
+
+from nautobot.playwright.helpers import method_deprecated_in_favor_of
 
 
 class BasePage:
@@ -17,6 +19,10 @@ class BasePage:
     # hx-indicator target) while a fragment request is in flight; it is the only
     # in-page loading indicator core renders.
     _LOADING_INDICATOR = ".htmx-request"
+    # A text field renders as an input or, for longer text such as JSON, a textarea.
+    _TEXT_FIELD = "input[name='{field_name}'], textarea[name='{field_name}']"
+    # The URL of a job result page. A form that starts a job, such as bulk edit, bulk delete or the job run form, redirects to it.
+    _JOB_RESULT_URL = re.compile(r"/extras/job-results/(?P<pk>[0-9a-f-]{36})/")
     # One per panel header. A panel's own label renders uppercased ("MANAGEMENT"), a table's title does not.
     # A page object whose panels use another title element overrides this.
     PANEL_TITLE = ".card > .card-header strong"
@@ -78,7 +84,8 @@ class BasePage:
 
         Uses "load" rather than "networkidle": Nautobot is server-rendered, so the DOM
         is complete at load, and pages with polling or open Select2 AJAX connections
-        never reach networkidle at all.
+        never reach networkidle at all. On a list view, the `.htmx-request` wait also
+        waits for the table rows, because htmx starts that request before the load event.
         """
         self.page.wait_for_load_state("load", timeout=timeout)
         # state="hidden" is satisfied by an indicator that finishes and detaches (or
@@ -106,13 +113,27 @@ class BasePage:
         """Assert (auto-retrying) that a visible flash message contains *text*."""
         expect(self.page.locator(self._FLASH_MESSAGES).filter(has_text=text)).to_be_visible()
 
+    def fill_input(self, field_name, value):
+        """Type *value* into the text input or textarea named *field_name*."""
+        self.page.locator(self._TEXT_FIELD.format(field_name=field_name)).fill(value)
+
+    def wait_for_job_result_redirect(self, button_label) -> str:
+        """Wait for the redirect to a job result page after a click on *button_label*, and return the job result's ID."""
+        try:
+            self.page.wait_for_url(self._JOB_RESULT_URL, wait_until="commit")
+        except PlaywrightTimeoutError:
+            raise AssertionError(
+                f"{button_label} did not redirect to a job result. Page is at {self.page.url}"
+            ) from None
+        return self._JOB_RESULT_URL.search(self.page.url).group("pk")
+
     def go_back(self):
         """Navigate browser history back one step and wait for the page to settle."""
         self.page.go_back()
         self.wait_for_load()
 
-    def _click_and_wait_for_navigation(self, selector, timeout=15_000):
-        """Click *selector* (a form submit) and wait for the resulting navigation.
+    def click_and_wait_for_navigation(self, selector, timeout=15_000):
+        """Click the first element that matches *selector* and wait for the navigation that the click starts.
 
         The framenavigated listener is registered before the click, so the navigation
         cannot be missed however fast it commits; a plain wait_for_load_state after the
@@ -120,7 +141,12 @@ class BasePage:
         """
         with self.page.expect_event("framenavigated", timeout=timeout):
             self.page.locator(selector).first.click()
-        self.wait_for_load()
+        self.wait_for_load(timeout=timeout)
+
+    @method_deprecated_in_favor_of(click_and_wait_for_navigation)
+    def _click_and_wait_for_navigation(self, selector, timeout=15_000):
+        """Deprecated. Call `click_and_wait_for_navigation` instead."""
+        self.click_and_wait_for_navigation(selector, timeout=timeout)
 
     # -------------------------------------------------------------------------
     # Select2 fields
@@ -178,6 +204,24 @@ class BasePage:
             option = self.page.locator(".select2-results__option:not(:has-text('Searching'))").first
         option.wait_for(state="visible", timeout=10_000)
         option.click()
+
+    def _select2_field(self, field_name):
+        """Return the Select2 widget that a form renders for the dropdown field *field_name*."""
+        return self.page.locator(f"select#id_{field_name} + span.select2-container")
+
+    def expect_select2_field(self, field_name):
+        """Assert (auto-retrying) that the Select2 widget for the dropdown field *field_name* is shown."""
+        expect(self._select2_field(field_name)).to_be_visible()
+
+    def expect_select2_field_hidden(self, field_name):
+        """Assert (auto-retrying) that the Select2 widget for the dropdown field *field_name* is present but hidden."""
+        widget = self._select2_field(field_name)
+        expect(widget).to_have_count(1)
+        expect(widget).to_be_hidden()
+
+    def expect_select2_field_unset(self, field_name):
+        """Assert (auto-retrying) that the dropdown field *field_name* shows its placeholder, which Select2 renders only while nothing is selected."""
+        expect(self._select2_field(field_name).locator(".select2-selection__placeholder")).to_be_visible()
 
     def pick_choice(self, field_name, text):
         """Pick the option labelled *text* in the Select2 field *field_name*, whose options are fixed choices."""

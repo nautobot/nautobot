@@ -2434,7 +2434,7 @@ class _ObjectCustomFieldsPanel(GroupedKeyValueTablePanel):
         if cf.type == CustomFieldTypeChoices.TYPE_BOOLEAN:
             return render_boolean(value)
         elif cf.type == CustomFieldTypeChoices.TYPE_URL and value:
-            return format_html('<a href="{}">{}</a>', value, truncatechars(value, 70))
+            return hyperlinked_field(truncatechars(value, 70), value)
         elif cf.type == CustomFieldTypeChoices.TYPE_MULTISELECT and value:
             return format_html_join(", ", "{}", ([v] for v in value))
         elif cf.type == CustomFieldTypeChoices.TYPE_MARKDOWN and value:

@@ -22,19 +22,19 @@ class ObjectNotesPage(BasePage):
 
     def open_notes_tab(self):
         """Click the Notes tab and wait for it to load."""
-        self._click_and_wait_for_navigation(self._NOTES_TAB)
+        self.click_and_wait_for_navigation(self._NOTES_TAB)
 
     def add_note(self, text):
         """Fill the note form and submit it."""
         self.page.fill(self._NOTE_TEXTAREA, text)
-        self._click_and_wait_for_navigation(self._CREATE_BUTTON)
+        self.click_and_wait_for_navigation(self._CREATE_BUTTON)
 
     def edit_note(self, old_text, new_text):
         """Open the edit form for the note showing *old_text*, replace its body with *new_text*, and submit."""
         self._note_row(old_text).get_by_role("button", name="Toggle Dropdown").click()
-        self._click_and_wait_for_navigation(self._EDIT_LINK)
+        self.click_and_wait_for_navigation(self._EDIT_LINK)
         self.page.fill(self._NOTE_TEXTAREA, new_text)
-        self._click_and_wait_for_navigation(self._UPDATE_BUTTON)
+        self.click_and_wait_for_navigation(self._UPDATE_BUTTON)
 
     def _note_row(self, text):
         """Locator for the notes table row showing *text*."""

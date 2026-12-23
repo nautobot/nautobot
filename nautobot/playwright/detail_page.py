@@ -66,12 +66,12 @@ class DetailPage(BasePage):
 
     def click_edit(self):
         """Click this model's Edit button and wait for the edit form to load."""
-        self._click_and_wait_for_navigation(self._EDIT_BUTTON)
+        self.click_and_wait_for_navigation(self._EDIT_BUTTON)
 
     def click_delete(self):
         """Open the actions dropdown, click Delete, and wait for the confirmation page to load."""
         self.page.locator(self._ACTIONS_DROPDOWN).click()
-        self._click_and_wait_for_navigation(self._DELETE_BUTTON)
+        self.click_and_wait_for_navigation(self._DELETE_BUTTON)
 
     # -------------------------------------------------------------------------
     # Tabs
