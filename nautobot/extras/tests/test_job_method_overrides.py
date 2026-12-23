@@ -1,11 +1,15 @@
 """Tests that fail when a core change will break an app Job that overrides a `BaseJob` method."""
 
 import inspect
+from unittest import mock
 
 from django.test import SimpleTestCase
+from django.urls import reverse
+from rest_framework import status
 
-from nautobot.core.testing import JobTestCases
+from nautobot.core.testing import JobTestCases, TransactionTestCase
 from nautobot.extras.jobs import BaseJob
+from nautobot.extras.models import Job, JobResult
 
 # This dict has the parameters of each method that `BaseJob` defines.
 # `BaseJobMethodParametersTestCase` compares it with the code.
@@ -44,6 +48,39 @@ class MethodOverridesJobRunTestCase(JobTestCases.JobRunTestCase):
     """Run the shared Job run tests on the test Jobs in `method_overrides.py`."""
 
     job_module_prefix = "method_overrides"
+
+
+class MethodOverridesJobExecutionTestCase(TransactionTestCase):
+    """
+    Queue each test Job in `method_overrides.py` through the REST API and let it run.
+
+    The `JobRunTestCase` tests do not queue a Job, so core does not call `serialize_data` or `_get_file_vars` during
+    them. `JobResult.enqueue_job()` starts the Job when the transaction commits. A Django `TestCase` never commits, so
+    this class is a `TransactionTestCase`.
+    """
+
+    # Each key is a Job class name, and its value is input that passes validation for that Job.
+    valid_input = {
+        "TestMethodOverridesOptionalVar": {},
+        "TestMethodOverridesRequiredVar": {"text": "Some text"},
+    }
+
+    @mock.patch("nautobot.extras.api.views.get_worker_count", return_value=1)
+    def test_post_api_run_with_valid_input(self, _mock_get_worker_count):
+        """The REST API run endpoint queues the Job with valid input, and the Job succeeds."""
+        self.user.is_superuser = True
+        self.user.save()
+        for job_model in Job.objects.filter(module_name="method_overrides"):
+            with self.subTest(job=job_model.class_path):
+                job_model.enabled = True
+                job_model.validated_save()
+                response = self.client.post(
+                    reverse("extras-api:job-run", kwargs={"pk": job_model.pk}),
+                    data={"data": self.valid_input[job_model.job_class_name]},
+                    format="json",
+                )
+                self.assertHttpStatus(response, status.HTTP_201_CREATED)
+                self.assertJobResultStatus(JobResult.objects.get(pk=response.data["job_result"]["id"]))
 
 
 class BaseJobMethodParametersTestCase(SimpleTestCase):
