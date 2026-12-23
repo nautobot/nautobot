@@ -97,6 +97,12 @@ For Jobs that take no parameters, pass `job_kwargs={}` explicitly:
 !!! tip
     For more advanced examples refer to the Nautobot source code, specifically `nautobot/extras/tests/test_jobs.py`.
 
+## Shared Tests for App Jobs
+
++++ 3.3.3
+
+`JobTestCases.JobRunTestCase` has shared tests that an app can use on each of its Jobs. The tests send requests to the Job run view and to the REST API run endpoint, and they do not execute a Job. See [Job Run Tests](../apps/api/testing.md#job-run-tests).
+
 ## Debugging Job Performance
 
 Debugging the performance of Nautobot Jobs can be tricky, because they are executed in the Celery worker context. In order to gain extra visibility, [cProfile](https://docs.python.org/3/library/profile.html) can be used to profile the Job execution.
