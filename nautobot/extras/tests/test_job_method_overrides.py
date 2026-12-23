@@ -48,6 +48,8 @@ class MethodOverridesJobRunTestCase(JobTestCases.JobRunTestCase):
 class BaseJobMethodParametersTestCase(SimpleTestCase):
     """Compare the parameters of the `BaseJob` methods with `BASE_JOB_METHOD_PARAMETERS`."""
 
+    maxDiff = None
+
     def test_method_parameters_match_stored_copy(self):
         """A change to the parameters of a `BaseJob` method can break an app Job that overrides the method."""
         current = {}
