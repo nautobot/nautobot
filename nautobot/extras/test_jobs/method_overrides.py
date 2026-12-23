@@ -1,4 +1,4 @@
-"""Jobs that override the form and input methods of `BaseJob`, as an app Job can."""
+"""Jobs that override the form and input methods of `BaseJob`. An app Job can override the same methods."""
 
 from nautobot.core.celery import register_jobs
 from nautobot.extras.jobs import BooleanVar, Job, StringVar

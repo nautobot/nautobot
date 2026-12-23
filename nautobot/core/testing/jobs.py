@@ -21,15 +21,15 @@ class JobTestCases:
 
     class JobRunTestCase(TestCase):
         """
-        Send the run view and REST API run requests for each Job under `job_module_prefix`.
+        Send requests to the run view and the REST API run endpoint for each Job under `job_module_prefix`.
 
-        Each request makes core call the form and input methods of the Job class, so a Job that overrides one of them
-        fails here when core calls the method in a way that the override does not accept.
+        The requests make core call the methods of the Job class that build and validate its input form. A Job that
+        overrides one of those methods fails here when core calls the method in a way that the override does not accept.
         """
 
         job_module_prefix = None
         """
-        Name of the module or package that has the Jobs to test, for example `"my_app"` or `"my_app.jobs"`.
+        Set this to the name of the module or package that has the Jobs to test, such as `"my_app"` or `"my_app.jobs"`.
         """
 
         def get_job_models(self):
@@ -49,7 +49,7 @@ class JobTestCases:
                 job_model.validated_save()
 
         def _count_job_records(self, job_model):
-            """Return the number of `JobResult` and `ScheduledJob` records of the given Job."""
+            """Return the count of `JobResult` records and the count of `ScheduledJob` records of the given Job."""
             return (
                 JobResult.objects.filter(job_model=job_model).count(),
                 ScheduledJob.objects.filter(job_model=job_model).count(),
@@ -67,7 +67,7 @@ class JobTestCases:
             for job_model in self.job_models:
                 with self.subTest(job=job_model.class_path):
                     records_before = self._count_job_records(job_model)
-                    # The body has no `_schedule_type`, so the schedule form is not valid.
+                    # The body has no `_schedule_type`, so the view does not queue the Job.
                     response = self.client.post(reverse("extras:job_run", kwargs={"pk": job_model.pk}), data={})
                     self.assertHttpStatus(response, status.HTTP_200_OK)
                     self.assertEqual(self._count_job_records(job_model), records_before)
@@ -81,6 +81,7 @@ class JobTestCases:
                     response = self.client.post(
                         reverse("extras-api:job-run", kwargs={"pk": job_model.pk}), data={"data": {}}, format="json"
                     )
-                    # A Job with a required input fails validation. Any other Job stops at the worker check.
+                    # The request for a Job with a required input fails validation with a 400.
+                    # The request for any other Job fails the Celery worker check with a 503.
                     self.assertHttpStatus(response, [status.HTTP_400_BAD_REQUEST, status.HTTP_503_SERVICE_UNAVAILABLE])
                     self.assertEqual(self._count_job_records(job_model), records_before)

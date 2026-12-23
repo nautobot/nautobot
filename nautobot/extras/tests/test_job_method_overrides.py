@@ -1,4 +1,4 @@
-"""Tests that protect app Jobs that override the form and input methods of `BaseJob`."""
+"""Tests that fail when a core change will break an app Job that overrides a `BaseJob` method."""
 
 import inspect
 
@@ -7,7 +7,8 @@ from django.test import SimpleTestCase
 from nautobot.core.testing import JobTestCases
 from nautobot.extras.jobs import BaseJob
 
-# The parameters of each method that `BaseJob` defines. An app Job can override any of them with the same parameters.
+# This dict has the parameters of each method that `BaseJob` defines.
+# `BaseJobMethodParametersTestCase` compares it with the code.
 BASE_JOB_METHOD_PARAMETERS = {
     "__call__": "(self, *args, **kwargs)",
     "__init__": "(self)",
@@ -40,18 +41,18 @@ BASE_JOB_METHOD_PARAMETERS = {
 
 
 class MethodOverridesJobRunTestCase(JobTestCases.JobRunTestCase):
-    """Run the shared Job run tests on the test Jobs that override the form and input methods."""
+    """Run the shared Job run tests on the test Jobs in `method_overrides.py`."""
 
     job_module_prefix = "method_overrides"
 
 
 class BaseJobMethodParametersTestCase(SimpleTestCase):
-    """Compare the parameters of the `BaseJob` methods with `BASE_JOB_METHOD_PARAMETERS`."""
+    """Compare the methods of `BaseJob` and their parameters with `BASE_JOB_METHOD_PARAMETERS`."""
 
     maxDiff = None
 
     def test_method_parameters_match_stored_copy(self):
-        """A change to the parameters of a `BaseJob` method can break an app Job that overrides the method."""
+        """The methods of `BaseJob` and their parameters equal the stored copy."""
         current = {}
         for name, attribute in vars(BaseJob).items():
             if isinstance(attribute, (classmethod, staticmethod)):
@@ -68,6 +69,7 @@ class BaseJobMethodParametersTestCase(SimpleTestCase):
         self.assertEqual(
             current,
             BASE_JOB_METHOD_PARAMETERS,
-            "The parameters of a BaseJob method changed. If the change is intended, update "
-            "BASE_JOB_METHOD_PARAMETERS in the same pull request and name the method in a release note.",
+            "The methods of BaseJob or their parameters changed. This can break an app Job that overrides a changed "
+            "method. If the change is intended, update BASE_JOB_METHOD_PARAMETERS in the same pull request and add a "
+            "release note that says which method changed.",
         )
