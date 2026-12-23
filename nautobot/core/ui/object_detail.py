@@ -3043,7 +3043,7 @@ class _JobModalButton(Button):
         return self.run_button_label
 
     def get_required_permissions(self, request):
-        """Return the permissions that a request must carry to open and submit this Job modal."""
+        """Return the permissions that the user must have to open and submit this Job modal."""
         if self.skip_run_job_permission:
             return []
         return ["extras.run_job"]
