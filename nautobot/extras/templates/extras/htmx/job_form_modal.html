@@ -90,7 +90,7 @@
                     id="id__run"
                     type="submit"
                     data-base-text="{{ run_button_label }}"
-                    {% if not perms.extras.run_job or not job_model.runnable %}disabled{% endif %}
+                    {% if not can_run_job or not job_model.runnable %}disabled{% endif %}
                 >
                     <span aria-hidden="true" class="mdi mdi-play me-4"></span>
                     <span class="run-button-text">{{ run_button_label }}</span>

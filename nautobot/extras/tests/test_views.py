@@ -8820,3 +8820,90 @@ class JobModalFixedFieldRestrictionTestCase(TestCase):
     def test_the_registered_bulk_delete_button_exempts_its_fixed_fields(self):
         request = RequestFactory().post("/", {"job_modal_button": "core.bulk_delete_objects"})
         self.assertIn("saved_view_id", JobUIViewSet()._resolve_fixed_fields(request))
+
+
+class JobRunPermissionExemptionTestCase(TestCase):
+    """Tests that a Job which enforces its own permissions does not also require `extras.run_job`."""
+
+    def setUp(self):
+        super().setUp()
+        self.add_permissions("dcim.delete_device")
+        self.bulk_delete_url = reverse(
+            "extras:job_run_by_class_path",
+            kwargs={"class_path": "nautobot.core.jobs.bulk_actions.BulkDeleteObjects"},
+        )
+        self.export_url = reverse(
+            "extras:job_run_by_class_path", kwargs={"class_path": "nautobot.core.jobs.ExportObjectList"}
+        )
+        self.post_data = {
+            "render_job_form": True,
+            "job_modal_button": "core.bulk_delete_objects",
+            "content_type": ContentType.objects.get_for_model(Device).pk,
+        }
+
+    def test_the_exemption_does_not_reach_a_job_that_checks_run_permission(self):
+        response = self.client.post(self.export_url, data=self.post_data, HTTP_HX_REQUEST="true")
+        self.assertHttpStatus(response, 403)
+
+    def test_the_run_button_is_enabled_without_the_run_job_permission(self):
+        response = self.client.post(self.bulk_delete_url, data=self.post_data, HTTP_HX_REQUEST="true")
+        self.assertTrue(response.context["can_run_job"])
+
+    def test_the_exemption_does_not_reach_a_button_that_does_not_declare_it(self):
+        data = {**self.post_data, "job_modal_button": "core.export_object_list"}
+        response = self.client.post(self.export_url, data=data, HTTP_HX_REQUEST="true")
+        self.assertHttpStatus(response, 403)
+
+    def test_the_exemption_does_not_cover_scheduling(self):
+        scheduled_jobs_before = ScheduledJob.objects.count()
+        data = {
+            **self.post_data,
+            "pk_list": json.dumps([]),
+            "_schedule_type": "hourly",
+            "_schedule_name": "Scheduled bulk delete",
+            "_schedule_start_time": str(timezone.now() + timedelta(days=1)),
+        }
+        del data["render_job_form"]
+        response = self.client.post(self.bulk_delete_url, data=data)
+        self.assertHttpStatus(response, 403)
+        self.assertEqual(ScheduledJob.objects.count(), scheduled_jobs_before)
+
+    def test_the_exemption_does_not_cover_an_anonymous_request(self):
+        self.client.logout()
+        response = self.client.post(self.bulk_delete_url, data=self.post_data, HTTP_HX_REQUEST="true")
+        self.assertIn("/login/", response["HX-Redirect"])
+
+    def test_the_job_is_enqueued_without_the_run_job_permission(self):
+        job_results_before = JobResult.objects.count()
+        data = {**self.post_data, "pk_list": json.dumps([]), "_schedule_type": "immediately"}
+        del data["render_job_form"]
+        response = self.client.post(self.bulk_delete_url, data=data)
+        self.assertHttpStatus(response, 302)
+        self.assertEqual(JobResult.objects.count(), job_results_before + 1)
+
+    def test_a_user_without_delete_permission_cannot_enqueue_the_job(self):
+        self.user.object_permissions.clear()
+        self.user.user_permissions.clear()
+        job_results_before = JobResult.objects.count()
+        data = {**self.post_data, "pk_list": json.dumps([]), "_schedule_type": "immediately"}
+        del data["render_job_form"]
+        response = self.client.post(self.bulk_delete_url, data=data)
+        self.assertHttpStatus(response, 403)
+        self.assertEqual(JobResult.objects.count(), job_results_before)
+
+    def test_delete_permission_on_one_model_does_not_authorize_another(self):
+        job_results_before = JobResult.objects.count()
+        data = {
+            **self.post_data,
+            "content_type": ContentType.objects.get_for_model(Location).pk,
+            "pk_list": json.dumps([]),
+            "_schedule_type": "immediately",
+        }
+        del data["render_job_form"]
+        response = self.client.post(self.bulk_delete_url, data=data)
+        self.assertHttpStatus(response, 403)
+        self.assertEqual(JobResult.objects.count(), job_results_before)
+
+    def test_the_trigger_is_not_disabled_without_the_run_job_permission(self):
+        button = registry["job_modal_buttons"]["core.bulk_delete_objects"]
+        self.assertFalse(button.build_trigger_context(user=self.user)["disabled"])

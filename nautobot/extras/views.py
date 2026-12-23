@@ -2977,6 +2977,43 @@ class JobUIViewSet(NautobotUIViewSet):
         ],
     )
 
+    def _skips_run_job_permission(self):
+        """Whether this request runs a Job whose own permissions stand in for `extras.run_job`.
+
+        The button named by the request must both declare `skip_run_job_permission` and name the Job that
+        this request runs, so that a request naming another button cannot reach a Job that does check `run`.
+        Only an authenticated user running the Job immediately is exempt. A scheduled run creates a
+        `ScheduledJob` that outlives the request, which needs `extras.run_job`. Anonymous requests are
+        excluded because a button that returns no permissions would otherwise leave this view unchecked.
+        """
+        if not self.request.user.is_authenticated:
+            return False
+        if self.action not in ("run", "run_by_class_path"):
+            return False
+        schedule_type = self.request.POST.get("_schedule_type", JobExecutionType.TYPE_IMMEDIATELY)
+        if schedule_type != JobExecutionType.TYPE_IMMEDIATELY:
+            return False
+        button = registry["job_modal_buttons"].get(self.request.POST.get("job_modal_button", ""))
+        if not getattr(button, "skip_run_job_permission", False):
+            return False
+        class_path = self.kwargs.get("class_path")
+        return class_path is not None and button.class_path == class_path
+
+    def get_required_permission(self):
+        permissions = super().get_required_permission()
+        if not self._skips_run_job_permission():
+            return permissions
+        button = registry["job_modal_buttons"][self.request.POST["job_modal_button"]]
+        return [
+            permission for permission in permissions if permission != "extras.run_job"
+        ] + button.get_required_permissions(self.request)
+
+    def get_queryset(self):
+        if self._skips_run_job_permission():
+            # `super()` restricts by `extras.run_job`, which this Job does not need.
+            return self.queryset.all()
+        return super().get_queryset()
+
     def get_object(self):
         obj = super().get_object()
         # Edits always reload to pick up the latest Job code. The detail view reloads only when this process has
@@ -3213,6 +3250,7 @@ class JobUIViewSet(NautobotUIViewSet):
             title = job_model.name
             run_button_label = self._resolve_run_button_label(request)
             modal_warning = self._resolve_modal_warning(request)
+            can_run_job = request.user.has_perm("extras.run_job") or self._skips_run_job_permission()
             job_result_key = request.POST.get("job_result_key")
             refresh_on_close_if_done = request.POST.get("refresh_on_close_if_done", "false")
             advanced_field_names = request.POST.getlist("advanced_fields")
@@ -3272,6 +3310,7 @@ class JobUIViewSet(NautobotUIViewSet):
                     "title": title,
                     "run_button_label": run_button_label,
                     "modal_warning": modal_warning,
+                    "can_run_job": can_run_job,
                     "job_model": job_model,
                     "job_form": job_form,
                     "advanced_fields": advanced_fields,

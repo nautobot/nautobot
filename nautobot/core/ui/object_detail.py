@@ -18,6 +18,8 @@ from django.db import models
 from django.db.models import CharField, JSONField, Q, URLField
 from django.db.models.constants import LOOKUP_SEP
 from django.db.models.fields.related import ManyToManyField
+from django.http import Http404
+from django.shortcuts import get_object_or_404
 from django.template import Context, TemplateDoesNotExist
 from django.template.defaultfilters import date as format_date, truncatechars
 from django.template.loader import render_to_string, select_template
@@ -2916,6 +2918,8 @@ class _JobModalButton(Button):
     redirect_button_callback = None
     button_id = ""
     enable_scheduling = False
+    # Set to `True` when the related job should skip `extras.run_job` user permission check.
+    skip_run_job_permission = False
 
     def __init__(self, **kwargs):
         """
@@ -3038,6 +3042,12 @@ class _JobModalButton(Button):
         """
         return self.run_button_label
 
+    def get_required_permissions(self, request):
+        """Return the permissions that a request must carry to open and submit this Job modal."""
+        if self.skip_run_job_permission:
+            return []
+        return ["extras.run_job"]
+
     def build_trigger_context(self, user=None, obj=None, extra_hx_vals=None, render_form=True):
         """Compute the HTMX wiring for a trigger that opens this Job's modal.
 
@@ -3088,7 +3098,7 @@ class _JobModalButton(Button):
         disabled_title = ""
         try:
             jobs = Job.objects
-            if user is not None:
+            if user is not None and not self.skip_run_job_permission:
                 jobs = jobs.restrict(user, "run")
             job = jobs.get_for_class_path(self.class_path)
             if not job.enabled:
@@ -3223,6 +3233,7 @@ class BulkDeleteObjectsModalButton(_JobModalButton):
     refresh_on_close_if_done = True
     advanced_fields = ("delete_all", "filter_query_params", "saved_view_id")
     fixed_fields = ("content_type", "pk_list", "delete_all", "filter_query_params", "saved_view_id")
+    skip_run_job_permission = True
 
     def get_run_button_label(self, request):
         """Return a label that states how many objects of which type the Job would delete.
@@ -3257,6 +3268,12 @@ class BulkDeleteObjectsModalButton(_JobModalButton):
         if count == 1:
             return f"Delete this {model_meta.verbose_name}"
         return f"Delete these {count} {model_meta.verbose_name_plural}"
+
+    def get_required_permissions(self, request):
+        model = get_object_or_404(ContentType, pk=request.POST.get("content_type")).model_class()
+        if model is None:
+            raise Http404
+        return [get_permission_for_model(model, "delete")]
 
     def get_modal_warning(self, request):
         """Return the warning that the bulk delete confirmation page showed for this model, if it has one."""
