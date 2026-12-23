@@ -2978,13 +2978,13 @@ class JobUIViewSet(NautobotUIViewSet):
     )
 
     def _skips_run_job_permission(self):
-        """Whether this request runs a Job whose own permissions stand in for `extras.run_job`.
+        """Return whether this request requires its button's permissions instead of `extras.run_job`.
 
-        The button named by the request must both declare `skip_run_job_permission` and name the Job that
-        this request runs, so that a request naming another button cannot reach a Job that does check `run`.
-        Only an authenticated user running the Job immediately is exempt. A scheduled run creates a
-        `ScheduledJob` that outlives the request, which needs `extras.run_job`. Anonymous requests are
-        excluded because a button that returns no permissions would otherwise leave this view unchecked.
+        The button in the request must set `skip_run_job_permission`, and its `class_path` must match the Job
+        in the URL. Otherwise, a request could send that button's ID to run a Job that requires `extras.run_job`.
+        Only an authenticated user who runs the Job immediately is exempt. Scheduling requires `extras.run_job`
+        because the `ScheduledJob` still exists after the request ends. Anonymous users are never exempt,
+        because a button that requires no permissions would let them run the Job.
         """
         if not self.request.user.is_authenticated:
             return False
