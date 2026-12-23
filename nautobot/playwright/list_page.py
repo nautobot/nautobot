@@ -102,7 +102,7 @@ class ListPage(BasePage):
 
     def click_add(self):
         """Click Add and wait for the add form to load."""
-        self._click_and_wait_for_navigation(self._ADD_BUTTON)
+        self.click_and_wait_for_navigation(self._ADD_BUTTON)
 
     def object_table_wrapper(self):
         """Return the locator of the wrapper around the object table. A page without it is not an object list."""
@@ -184,7 +184,7 @@ class ListPage(BasePage):
         """
         self.open_table_config()
         self.page.locator(self._TABLE_CONFIG_DRAWER).get_by_label(column_label, exact=True).click()
-        self._click_and_wait_for_navigation(self._TABLE_CONFIG_SAVE)
+        self.click_and_wait_for_navigation(self._TABLE_CONFIG_SAVE)
 
     def reset_table_columns(self):
         """Restore the table's default columns with the drawer's Reset button.
@@ -193,7 +193,7 @@ class ListPage(BasePage):
         reloads the page.
         """
         self.open_table_config()
-        self._click_and_wait_for_navigation(self._TABLE_CONFIG_RESET)
+        self.click_and_wait_for_navigation(self._TABLE_CONFIG_RESET)
 
     # -------------------------------------------------------------------------
     # Row selection, and the buttons that open the bulk edit form and the bulk delete page
@@ -258,24 +258,24 @@ class ListPage(BasePage):
         self.page.keyboard.type(group_name)
         self.page.locator(".select2-dropdown").get_by_text(group_name, exact=True).click()
         expect(self.page.locator(f"{self._ADD_TO_GROUPS} option:checked", has_text=group_name)).to_have_count(1)
-        self._click_and_wait_for_navigation(self._ASSIGNMENT_APPLY)
+        self.click_and_wait_for_navigation(self._ASSIGNMENT_APPLY)
 
     def click_edit_selected(self):
         """Click Edit Selected and wait for the bulk edit form to load."""
-        self._click_and_wait_for_navigation(self._edit_selected)
+        self.click_and_wait_for_navigation(self._edit_selected)
 
     def click_edit_all(self):
         """Click Edit All in the select-all box and wait for the bulk edit form to load."""
-        self._click_and_wait_for_navigation(self._EDIT_ALL)
+        self.click_and_wait_for_navigation(self._EDIT_ALL)
 
     def click_delete_selected(self):
         """Open the dropdown next to Edit Selected, click Delete Selected, and wait for the confirmation page to load."""
         self.page.locator(f"{self._edit_selected} + button[data-bs-toggle='dropdown']").click()
-        self._click_and_wait_for_navigation(self._delete_selected)
+        self.click_and_wait_for_navigation(self._delete_selected)
 
     def click_delete_all(self):
         """Click Delete All in the select-all box and wait for the confirmation page to load."""
-        self._click_and_wait_for_navigation(self._DELETE_ALL)
+        self.click_and_wait_for_navigation(self._DELETE_ALL)
 
     # -------------------------------------------------------------------------
     # Deprecated: the bulk edit form has its own page object, BulkEditPage
@@ -401,7 +401,7 @@ class ListPage(BasePage):
 
     def apply_filters(self):
         """Submit the drawer's basic-tab filter form and wait for the filtered reload."""
-        self._click_and_wait_for_navigation(self._FILTER_APPLY_BASIC)
+        self.click_and_wait_for_navigation(self._FILTER_APPLY_BASIC)
 
     def open_advanced_filter_tab(self):
         """Switch the filter drawer to its Advanced tab, opening the drawer if needed."""
@@ -441,7 +441,7 @@ class ListPage(BasePage):
 
     def apply_advanced_filters(self):
         """Submit the drawer's advanced-tab filter form and wait for the reload."""
-        self._click_and_wait_for_navigation(self._FILTER_APPLY_ADVANCED)
+        self.click_and_wait_for_navigation(self._FILTER_APPLY_ADVANCED)
 
     def has_active_filter_indicator(self) -> bool:
         """Return True if the Filter button shows its active-filters indicator dot.
