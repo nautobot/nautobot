@@ -2918,7 +2918,7 @@ class _JobModalButton(Button):
     redirect_button_callback = None
     button_id = ""
     enable_scheduling = False
-    # Set to `True` when the related job should skip `extras.run_job` user permission check.
+    # Set to `True` when the related Job should skip the check that the user has `extras.run_job`.
     skip_run_job_permission = False
 
     def __init__(self, **kwargs):
