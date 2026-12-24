@@ -11,6 +11,8 @@ from pathlib import Path
 import sys
 
 import django
+import django.conf
+from django.core.exceptions import ImproperlyConfigured
 from django.core.management import CommandError, CommandParser, execute_from_command_line
 from django.core.management.utils import get_random_secret_key
 from jinja2 import BaseLoader, Environment
@@ -148,7 +150,13 @@ def load_settings(config_path):
     spec = importlib.util.spec_from_file_location("nautobot_config", config_path)
     settings_module = importlib.util.module_from_spec(spec)
     sys.modules["nautobot_config"] = settings_module
+    was_configured = django.conf.settings.configured
     spec.loader.exec_module(settings_module)
+    if not was_configured and django.conf.settings.configured:
+        raise ImproperlyConfigured(
+            f"Django settings were initialized while loading {config_path}, before Nautobot finished configuring them. "
+            "Avoid reading django.conf.settings in the configuration file or in modules it imports."
+        )
     _preprocess_settings(settings_module, config_path)
 
 

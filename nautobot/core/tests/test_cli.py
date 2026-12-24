@@ -1,11 +1,46 @@
 import importlib.util
 import os.path
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
 from types import ModuleType
 from unittest import mock
 
+from django.conf import LazySettings
+from django.core.exceptions import ImproperlyConfigured
+
 from nautobot.core import settings as core_settings
-from nautobot.core.cli import _preprocess_settings, _split_cli_args, main, migrate_deprecated_templates
+from nautobot.core.cli import _preprocess_settings, _split_cli_args, load_settings, main, migrate_deprecated_templates
 from nautobot.core.testing import TestCase
+
+
+class TestLoadSettings(TestCase):
+    @mock.patch.dict(os.environ, DJANGO_SETTINGS_MODULE="nautobot_config")
+    @mock.patch.dict(sys.modules)
+    def test_settings_access_during_config_load(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "nautobot_config.py"
+            for metrics in (False, True):
+                config = (
+                    "from nautobot.core.settings import *\n"
+                    f"METRICS_ENABLED = {metrics}\n"
+                    "DATABASES = {'default': {'ENGINE': 'django.db.backends.postgresql'}}\n"
+                )
+                with self.subTest(metrics=metrics, early=True), mock.patch("django.conf.settings", LazySettings()):
+                    path.write_text(config + "from django.conf import settings\nsettings.DEBUG\n")
+                    with self.assertRaisesRegex(ImproperlyConfigured, "django.conf.settings"):
+                        load_settings(path)
+
+                with (
+                    self.subTest(metrics=metrics, early=False),
+                    mock.patch("django.conf.settings", LazySettings()) as settings,
+                    mock.patch("nautobot.core.cli.load_plugins"),
+                    mock.patch("nautobot.core.cli.load_event_brokers"),
+                    mock.patch("nautobot.core.cli.ensure_storage_directories_exist"),
+                ):
+                    path.write_text(config)
+                    load_settings(path)
+                    self.assertIn("job_logs", settings.DATABASES)
 
 
 class TestMigrateTemplates(TestCase):
