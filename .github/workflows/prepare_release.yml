@@ -139,6 +139,20 @@ jobs:
       - name: "Regenerate poetry.lock"
         run: "poetry lock --regenerate"
 
+      - name: "Setup Node.js"
+        uses: "actions/setup-node@v4"
+        with:
+          node-version: "24"
+
+      - name: "Regenerate package-lock.json and rebuild UI dist"
+        env:
+          INVOKE_NAUTOBOT_LOCAL: "True"
+        run: |
+          rm nautobot/ui/package-lock.json
+          poetry run invoke npm --command "install --package-lock-only"
+          poetry run invoke npm --command "ci"
+          poetry run invoke ui-build
+
       - name: "Generate Github Release Notes"
         env:
           GH_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
