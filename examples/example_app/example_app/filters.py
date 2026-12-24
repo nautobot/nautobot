@@ -1,11 +1,11 @@
 import django_filters
 
-from nautobot.apps.filters import BaseFilterSet, SearchFilter
+from nautobot.apps.filters import NautobotFilterSet, SearchFilter
 
 from example_app.models import AnotherExampleModel, ExampleModel
 
 
-class ExampleModelFilterSet(BaseFilterSet):
+class ExampleModelFilterSet(NautobotFilterSet):
     """API filter for filtering example model objects."""
 
     q = SearchFilter(
@@ -29,7 +29,7 @@ class ExampleModelFilterSet(BaseFilterSet):
         ]
 
 
-class AnotherExampleModelFilterSet(BaseFilterSet):
+class AnotherExampleModelFilterSet(NautobotFilterSet):
     """API filter for filtering another example model objects."""
 
     q = SearchFilter(
