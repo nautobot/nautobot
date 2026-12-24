@@ -1454,7 +1454,10 @@ SILKY_PERMISSIONS = silk_user_permissions
 def silk_request_logging_intercept_logic(request):
     if request.path != "/health/":
         if request.session.get("silk_record_requests", False):
-            return True
+            # An administrator may have globally disabled request profiling after the user enabled it on their session
+            from nautobot.core.utils.config import get_settings_or_config
+
+            return bool(get_settings_or_config("ALLOW_REQUEST_PROFILING"))
     return False
 
 
