@@ -52,6 +52,14 @@ class NautobotDatabaseBackend(DatabaseBackend):
                 if kwarg_name in properties:
                     celery_kwargs[kwarg_name] = properties[kwarg_name]
 
+            # Celery carries the `time_limit` and `soft_time_limit` kwargs in the message headers, as
+            # `timelimit = (time_limit, soft_time_limit)`, rather than in its properties
+            time_limit, soft_time_limit = getattr(request, "timelimit", None) or (None, None)
+            if soft_time_limit is not None:
+                celery_kwargs["soft_time_limit"] = soft_time_limit
+            if time_limit is not None:
+                celery_kwargs["time_limit"] = time_limit
+
             # Explicitly sanitize the traceback output.
             if traceback is not None:
                 traceback = sanitize(traceback)
