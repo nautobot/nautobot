@@ -1,0 +1,2 @@
+Changed the "Prepare Release" workflow to use the release overview, rather than the full changelog, as the pull request and GitHub release description for major and minor releases, and to rewrite relative documentation links in that description as links to docs.nautobot.com.
+Enhanced the "Prepare Release" workflow to automatically fixup links to GitHub security advisories (GHSA) that were misrendered by Towncrier.
