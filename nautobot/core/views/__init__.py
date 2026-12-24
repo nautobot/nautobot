@@ -62,6 +62,7 @@ from nautobot.core.constants import (
     NAUTOBOT_EDITION_URLS,
     SEARCH_MAX_RESULTS,
 )
+from nautobot.core.graphql.validation import get_validation_rules
 from nautobot.core.releases import get_latest_release
 from nautobot.core.templatetags.helpers import has_one_or_more_perms, slugify
 from nautobot.core.ui.breadcrumbs import Breadcrumbs, ViewNameBreadcrumbItem
@@ -740,6 +741,12 @@ def csrf_failure(request, reason="", template_name="403_csrf_failure.html"):
 
 class CustomGraphQLView(LoginRequiredMixin, UIComponentsMixin, GraphQLView):
     view_titles = Titles(titles={"*": "GraphiQL"})
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # A view instance serves one request, so the configured query limits are read fresh for each request.
+        if self.validation_rules is None:
+            self.validation_rules = get_validation_rules()
 
     def render_graphiql(self, request, **data):
         query_name = request.GET.get("name")

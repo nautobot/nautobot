@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 from django.conf import settings
 from django.contrib.contenttypes.models import ContentType
-from django.core.exceptions import MultipleObjectsReturned, ObjectDoesNotExist, PermissionDenied
+from django.core.exceptions import MultipleObjectsReturned, ObjectDoesNotExist, PermissionDenied, ValidationError
 from django.db import transaction
 from django.shortcuts import get_object_or_404
 from git import InvalidGitRepositoryError, Repo
@@ -52,15 +52,21 @@ logger = logging.getLogger(__name__)
 GitJobResult = namedtuple("GitJobResult", ["job_result", "repository_record"])
 
 
+class UnsafeRepositoryPathError(RuntimeError):
+    """A file in a Git repository resolves outside the repository checkout or into its `.git` directory."""
+
+
 def _assert_within_repository(repository_record, file_path):
-    """Raise if `file_path` resolves outside the repository checkout or into its `.git` directory."""
+    """Raise `UnsafeRepositoryPathError` if `file_path` resolves outside the repository or into its `.git` directory."""
     repository_root = os.path.realpath(repository_record.filesystem_path)
     resolved_path = os.path.realpath(file_path)
     if os.path.commonpath([repository_root, resolved_path]) != repository_root:
-        raise RuntimeError(f"`{file_path}` resolves to a path outside the repository and will not be read")
+        raise UnsafeRepositoryPathError(f"`{file_path}` resolves to a path outside the repository and will not be read")
     git_dir = os.path.join(repository_root, ".git")
     if os.path.commonpath([git_dir, resolved_path]) == git_dir:
-        raise RuntimeError(f"`{file_path}` resolves into the repository's .git directory and will not be read")
+        raise UnsafeRepositoryPathError(
+            f"`{file_path}` resolves into the repository's .git directory and will not be read"
+        )
 
 
 # namedtuple takes from_url(remote git repository url), to_path(local path of git repo), from_branch(git branch)
@@ -1012,6 +1018,21 @@ def refresh_git_graphql_queries(repository_record, job_result, delete=False):
 logger = logging.getLogger(__name__)
 
 
+def _describe_graphql_query_error(exc):
+    """Return a description of `exc` for the sync's Job log, which users can read.
+
+    Only the messages of exceptions that Nautobot raises with user-facing text are included. The message of any other
+    exception may contain internal details, such as a server file path, so that exception is written to the server
+    log, and the Job log gets a generic description.
+    """
+    if isinstance(exc, ValidationError):
+        return "; ".join(exc.messages)
+    if isinstance(exc, UnsafeRepositoryPathError):
+        return str(exc)
+    logger.error("Unexpected error while syncing a GraphQL query from a Git repository", exc_info=exc)
+    return "An unexpected error occurred; see the Nautobot server logs for details."
+
+
 def update_git_graphql_queries(repository_record, job_result):
     """Refresh any GraphQL queries provided by this Git repository."""
     graphql_query_path = os.path.join(repository_record.filesystem_path, "graphql_queries")
@@ -1032,37 +1053,47 @@ def update_git_graphql_queries(repository_record, job_result):
                 with open(file_path, "r") as fd:
                     query_content = fd.read().strip()
 
-                graphql_query, created = GraphQLQuery.objects.get_or_create(
+                graphql_query = GraphQLQuery.objects.filter(
                     name=query_name,
                     owner_content_type=git_repository_content_type,
                     owner_object_id=repository_record.pk,
-                    defaults={"query": query_content},
-                )
-                modified = graphql_query.query != query_content
+                ).first()
+                if graphql_query is None:
+                    # validated_save() checks a new query's syntax and the configured query limits, the same checks
+                    # that run when an existing query is edited. If it fails, the handler below logs the error and no
+                    # query is created.
+                    graphql_query = GraphQLQuery(
+                        name=query_name,
+                        owner_content_type=git_repository_content_type,
+                        owner_object_id=repository_record.pk,
+                        query=query_content,
+                    )
+                    graphql_query.validated_save()
+                    graphql_queries.append(query_name)
+                    msg = f"Successfully created GraphQL query: {query_name}"
+                    logger.info(msg)
+                    job_result.log(
+                        msg, obj=graphql_query, level_choice=LogLevelChoices.LOG_INFO, grouping="graphql queries"
+                    )
+                    continue
+
                 graphql_queries.append(query_name)
-                # Only attempt to update if the content has changed
-                if modified:
+                if graphql_query.query != query_content:
                     try:
                         graphql_query.query = query_content
                         graphql_query.validated_save()
-                        msg = (
-                            f"Successfully created GraphQL query: {query_name}"
-                            if created
-                            else f"Successfully updated GraphQL query: {query_name}"
-                        )
+                        msg = f"Successfully updated GraphQL query: {query_name}"
                         logger.info(msg)
                         job_result.log(
                             msg, obj=graphql_query, level_choice=LogLevelChoices.LOG_INFO, grouping="graphql queries"
                         )
                     except Exception as exc:
-                        # Log validation error and retain the existing query
                         error_msg = (
-                            f"Invalid GraphQL syntax for query '{query_name}'. "
-                            f"Retaining the existing query. Error: {exc}"
+                            f"Unable to update GraphQL query '{query_name}', retaining the existing query: "
+                            f"{_describe_graphql_query_error(exc)}"
                         )
                         logger.error(error_msg)
                         job_result.log(error_msg, level_choice=LogLevelChoices.LOG_ERROR, grouping="graphql queries")
-                        continue
                 else:
                     msg = f"No changes to GraphQL query: {query_name}"
                     logger.info(msg)
@@ -1079,7 +1110,7 @@ def update_git_graphql_queries(repository_record, job_result):
                         f"Please rename the query in the repository and try again."
                     )
                 else:
-                    error_msg = f"Error processing GraphQL query file '{file}': {exc}"
+                    error_msg = f"Error processing GraphQL query file '{file}': {_describe_graphql_query_error(exc)}"
 
                 # Log the error
                 logger.error(error_msg)

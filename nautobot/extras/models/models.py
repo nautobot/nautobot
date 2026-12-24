@@ -21,6 +21,7 @@ from jsonschema.validators import Draft7Validator
 from rest_framework.utils.encoders import JSONEncoder
 
 from nautobot.core.constants import CHARFIELD_MAX_LENGTH
+from nautobot.core.graphql.validation import get_query_limit_violations
 from nautobot.core.models import BaseManager, BaseModel
 from nautobot.core.models.fields import ForeignKeyWithAutoRelatedName, LaxURLField
 from nautobot.core.models.generics import OrganizationalModel, PrimaryModel
@@ -758,9 +759,12 @@ class GraphQLQuery(
     def clean(self):
         super().clean()
         try:
-            parse(self.query)
+            document = parse(self.query)
         except GraphQLSyntaxError as error:
             raise ValidationError({"query": error}) from error
+        limit_violations = get_query_limit_violations(document)
+        if limit_violations:
+            raise ValidationError({"query": limit_violations})
 
     def __str__(self):
         return self.name

@@ -49,6 +49,7 @@ from nautobot.core.api.utils import get_serializer_for_model
 from nautobot.core.celery import app as celery_app
 from nautobot.core.constants import REST_API_MAX_DEPTH_DEFAULT
 from nautobot.core.exceptions import FilterSetFieldNotFound
+from nautobot.core.graphql.validation import get_validation_rules
 from nautobot.core.models.fields import TagsField
 from nautobot.core.utils.config import get_settings_or_config
 from nautobot.core.utils.data import is_uuid, render_jinja2
@@ -851,7 +852,8 @@ class GraphQLDRFAPIView(NautobotAPIVersionMixin, APIView):
         self.execution_context_class = execution_context_class
         self.middleware = middleware
         self.root_value = root_value
-        self.validation_rules = validation_rules
+        # A view instance serves one request, so the configured query limits are read fresh for each request.
+        self.validation_rules = validation_rules if validation_rules is not None else get_validation_rules()
         super().__init__(**kwargs)
 
     def get_root_value(self, request):

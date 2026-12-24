@@ -16,9 +16,19 @@ You may wish to audit your logs of existing REST API `GET` requests to see what 
 
 If the new default maximum of 5 is too restrictive for your clients' usage, you can configure [`REST_API_MAX_DEPTH`](../user-guide/administration/configuration/settings.md#rest_api_max_depth) to a higher value. Conversely, you may wish to configure a lower maximum value to limit clients' abilities to perform highly expensive REST queries.
 
+#### Audit Saved GraphQL Queries and Configure GraphQL Query Limits If Needed
+
+Nautobot v3.3.1 and later reject any GraphQL query that nests fields more than 10 levels deep or contains more than 50 aliased fields ([see below](#graphql-query-limits)). This applies to queries sent to GraphiQL and the GraphQL REST API, to saved queries, and to queries run by Jobs and Apps. Most queries are well within these limits.
+
+After upgrading, run [`nautobot-server audit_graphql_queries`](../user-guide/administration/tools/nautobot-server.md#audit_graphql_queries) to find any saved GraphQL queries that exceed the limits, or that are otherwise invalid. Such queries return an error when run, and can no longer be edited without being brought within the limits. If your deployment needs more permissive limits, configure [`GRAPHQL_MAX_DEPTH`](../user-guide/administration/configuration/settings.md#graphql_max_depth) and [`GRAPHQL_MAX_ALIASES`](../user-guide/administration/configuration/settings.md#graphql_max_aliases) to higher values. Conversely, you may wish to configure lower values to further limit the cost of the GraphQL queries that users can run.
+
 ### App Developers
 
 `Webhook.check_for_conflicts()`, `JobHook.check_for_conflicts()`, and `SeleniumTestCase.assertNoAccessibilityViolations()` have been removed, and static files under `drf_spectacular_sidecar/` are no longer available. Models can opt out of the import and export Jobs by setting `is_importable_model` or `is_exportable_model` to `False`.
+
+#### Check Handling of GraphQL Validation Errors
+
+In Nautobot v3.3.1 and later, `execute_query()` and `execute_saved_query()` [validate a query before running it](../development/apps/api/models/graphql.md#using-graphql-orm-utilities), as GraphiQL and the GraphQL REST API already did. A query that fails validation, including one that exceeds the [GraphQL query limits](#graphql-query-limits), is not run: the returned object has a `data` of `None` and the validation errors in `errors`. Previously, these functions ran an invalid query anyway, and could return partial data. If your App or Job calls either function, make sure it checks `errors` and handles a `data` of `None`.
 
 ## Release Overview
 
@@ -77,6 +87,12 @@ The IP address and interface of an existing IP Address Assignment can no longer 
 #### REST API Maximum `depth` Default
 
 The default maximum value of a REST API `GET` query `depth` parameter has been decreased from 10 to 5, as higher values tend to be extremely expensive to evaluate and are rarely used in practice. If your deployment needs a higher maximum (up to the previous limit of 10) or a lower maximum (to limit the usage of highly expensive REST queries, down to a minimum of 0), an administrator can configure the new [`REST_API_MAX_DEPTH`](../user-guide/administration/configuration/settings.md#rest_api_max_depth) as needed.
+
+#### GraphQL Query Limits
+
++++ 3.3.1
+
+GraphQL queries are now limited to a nesting depth of 10 and to 50 aliased fields, as deeply nested queries and queries that repeat an expensive field under many aliases can be extremely expensive to evaluate. An administrator can configure the new [`GRAPHQL_MAX_DEPTH`](../user-guide/administration/configuration/settings.md#graphql_max_depth) and [`GRAPHQL_MAX_ALIASES`](../user-guide/administration/configuration/settings.md#graphql_max_aliases) settings to raise, lower, or disable these limits. See [Query Limits](../user-guide/platform-functionality/graphql.md#query-limits) for details.
 
 ### Dependencies
 

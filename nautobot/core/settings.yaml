@@ -1186,6 +1186,43 @@ properties:
     default: "cf"
     description: "The prefix used for all custom fields in GraphQL. e.g. `my_field` => `cf_my_field`"
     type: "string"
+  GRAPHQL_MAX_ALIASES:
+    default: 50
+    description: >-
+      Maximum number of aliased fields permitted in a single GraphQL query. Set to `0` for no limit.
+    details: |-
+      Aliases (such as `first: devices { name } second: devices { name }`) let a query request the same field more than
+      once, so each alias can multiply the work a query performs. Aliases inside a fragment are counted every time the
+      fragment is used.
+
+      This limit applies to queries sent to the GraphiQL UI and the GraphQL REST API, to saved GraphQL queries run
+      through the REST API, and to queries run by Jobs and Apps through `nautobot.core.graphql.execute_query()`.
+
+      !!! warning
+          Higher values may permit extremely time-consuming and resource-intensive queries to be performed.
+    environment_variable: "NAUTOBOT_GRAPHQL_MAX_ALIASES"
+    is_constance_config: true
+    type: "integer"
+    version_added: "3.3.1"
+  GRAPHQL_MAX_DEPTH:
+    default: 10
+    description: >-
+      Maximum nesting depth of fields permitted in a GraphQL query. Set to `0` for no limit.
+    details: |-
+      Depth counts the levels of nested fields below the top-level field. For example,
+      `{ devices { interfaces { ip_addresses { address } } } }` has a depth of 3. Fields of GraphQL's built-in
+      introspection queries, such as those GraphiQL uses to load the schema, are not counted; introspection queries
+      have a separate, fixed limit described in the [GraphQL documentation](../../platform-functionality/graphql.md#query-limits).
+
+      This limit applies to queries sent to the GraphiQL UI and the GraphQL REST API, to saved GraphQL queries run
+      through the REST API, and to queries run by Jobs and Apps through `nautobot.core.graphql.execute_query()`.
+
+      !!! warning
+          Higher values may permit extremely time-consuming and resource-intensive queries to be performed.
+    environment_variable: "NAUTOBOT_GRAPHQL_MAX_DEPTH"
+    is_constance_config: true
+    type: "integer"
+    version_added: "3.3.1"
   GRAPHQL_RELATIONSHIP_PREFIX:
     default: "rel"
     description: >-
