@@ -1,0 +1,1 @@
+Replaced the Selenium location bulk operations tests with their Playwright equivalents.
