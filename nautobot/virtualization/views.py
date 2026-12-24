@@ -152,6 +152,18 @@ class VirtualMachineUIViewSet(NautobotUIViewSet):
 
     class VirtualMachineFieldsPanel(object_detail.ObjectFieldsPanel):
         def render_value(self, key, value, context):
+            if key in ("primary_ip4", "primary_ip6"):
+                instance = object_detail.get_obj_from_context(context, self.context_object_key)
+                interfaces = (
+                    list(instance.interfaces.filter(ip_addresses=value).distinct()) if value is not None else []
+                )
+                list_url = (
+                    reverse("virtualization:vminterface_list")
+                    + f"?virtual_machine={instance.pk}&ip_addresses={value.pk}"
+                    if value is not None
+                    else None
+                )
+                return render_ip_with_nat(value, interfaces=interfaces, interfaces_list_url=list_url)
             if key == "software_version":
                 return render_software_version_and_image_files(
                     object_detail.get_obj_from_context(context, self.context_object_key), value, context
@@ -183,10 +195,6 @@ class VirtualMachineUIViewSet(NautobotUIViewSet):
                     "primary_ip6",
                     "software_version",
                 ),
-                value_transforms={
-                    "primary_ip4": [render_ip_with_nat],
-                    "primary_ip6": [render_ip_with_nat],
-                },
             ),
             object_detail.ObjectsTablePanel(
                 weight=100,

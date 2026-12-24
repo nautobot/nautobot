@@ -3573,6 +3573,40 @@ class DeviceTestCase(ViewTestCases.PrimaryObjectViewTestCase):
         self.assertHttpStatus(self.client.post(**request), 302)
         self.assertInstanceEqual(self._get_queryset().order_by("last_updated").last(), form_data)
 
+    @override_settings(EXEMPT_VIEW_PERMISSIONS=["*"])
+    def test_device_detail_primary_ip_shows_interface(self):
+        """Primary IP fields on the Device detail page show the associated interface (#9851)."""
+        device = Device.objects.filter(interfaces__isnull=False).first()
+        interface = device.interfaces.first()
+        namespace = Namespace.objects.create(name="Primary IP Interface Namespace")
+        Prefix.objects.create(prefix="10.32.128.0/24", namespace=namespace, status=self.prefix_status)
+        ip_address = IPAddress.objects.create(address="10.32.128.11/27", namespace=namespace, status=self.ipaddr_status)
+        interface.ip_addresses.add(ip_address)
+        device.primary_ip4 = ip_address
+        device.validated_save()
+
+        response = self.client.get(reverse("dcim:device", kwargs={"pk": device.pk}))
+        self.assertHttpStatus(response, 200)
+        # e.g. "10.32.128.11/27 (Primary IP Interface Namespace) on <Interface>"
+        self.assertContains(response, f'on <a href="{interface.get_absolute_url()}">')
+
+        # Assigned to a second interface as well: "on <first> and 1 other" linking to the filtered list.
+        other_interface = Interface.objects.create(
+            device=device, name="Loopback9851", status=Status.objects.get_for_model(Interface).first()
+        )
+        other_interface.ip_addresses.add(ip_address)
+        response = self.client.get(reverse("dcim:device", kwargs={"pk": device.pk}))
+        self.assertHttpStatus(response, 200)
+        self.assertContains(response, "1 other</a>")
+        self.assertContains(response, f"ip_addresses={ip_address.pk}")
+
+        # Not assigned to any interface: no interface suffix, no error.
+        interface.ip_addresses.remove(ip_address)
+        other_interface.ip_addresses.remove(ip_address)
+        response = self.client.get(reverse("dcim:device", kwargs={"pk": device.pk}))
+        self.assertHttpStatus(response, 200)
+        self.assertNotContains(response, "1 other</a>")
+
     def test_device_primary_ip_choices_exclude_ips_without_view_permission(self):
         """Only viewable interface and NAT IPs are offered as primary IP choices."""
         device = Device.objects.filter(interfaces__isnull=False).first()
