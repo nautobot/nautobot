@@ -59,13 +59,10 @@ class VirtualMachineSerializer(NautobotModelSerializer, TaggedModelSerializerMix
     class Meta:
         model = VirtualMachine
         fields = "__all__"
+        additional_fields = ["config_context"]
+        # Config context is expensive to compute.
+        opt_in_fields = ["config_context"]
         validators = []
-
-    def get_field_names(self, declared_fields, info):
-        """Config context is expensive to compute and so it's opt-in only."""
-        fields = list(super().get_field_names(declared_fields, info))
-        self.extend_field_names(fields, "config_context", opt_in_only=True)
-        return fields
 
     @extend_schema_field(serializers.DictField)
     def get_config_context(self, obj):

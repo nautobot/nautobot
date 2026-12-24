@@ -8,11 +8,14 @@ logger = logging.getLogger(__name__)
 
 
 class TaggedModelSerializerMixin(BaseModelSerializer):
+    class Meta:
+        additional_fields = ["tags"]
+
     def get_field_names(self, declared_fields, info):
-        """Ensure that 'tags' field is always present except on nested serializers."""
+        """Remove "tags" from nested serializers."""
         fields = list(super().get_field_names(declared_fields, info))
-        if not self.is_nested:
-            self.extend_field_names(fields, "tags")
+        if self.is_nested and "tags" in fields:
+            fields.remove("tags")
         return fields
 
     def create(self, validated_data):
