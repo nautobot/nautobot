@@ -174,6 +174,24 @@ Traces and metrics are exported via OTLP (OpenTelemetry Protocol) by default.
 
 Once those are set, you need to specify the OTLP endpoint via the `OTEL_EXPORTER_OTLP_ENDPOINT` setting. If necessary, you can set the OTLP protocol via `OTEL_EXPORTER_OTLP_PROTOCOL` to either `grpc` (default) or `http`. If setting to `grpc`, you can also send the metrics insecurely by setting `OTEL_EXPORTER_OTLP_INSECURE` to `True`.
 
+### Identifying Nautobot processes
+
+By default, every Nautobot process reports `service.name=nautobot` and its Nautobot version as `service.version`. To tell the web server, Celery workers, and Kubernetes Job pods apart, or to tell environments apart that send to the same collector, set [`OTEL_SERVICE_NAME`](../configuration/settings.md#otel_service_name) and [`OTEL_RESOURCE_ATTRIBUTES`](../configuration/settings.md#otel_resource_attributes) for each of them. As environment variables:
+
+```shell
+OTEL_SERVICE_NAME="nautobot-worker"
+OTEL_RESOURCE_ATTRIBUTES="deployment.environment=production,service.namespace=nautobot"
+```
+
+Or in `nautobot_config.py`:
+
+```python
+OTEL_SERVICE_NAME = "nautobot-worker"
+OTEL_RESOURCE_ATTRIBUTES = {"deployment.environment": "production", "service.namespace": "nautobot"}
+```
+
+They apply to both traces and metrics, and take precedence over the defaults.
+
 ## Receiving OTLP Data
 
 The OTLP collector is outside of the Nautobot scope. Common open source collectors include the [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) and [Grafana Agent](https://grafana.com/docs/agent/latest/).

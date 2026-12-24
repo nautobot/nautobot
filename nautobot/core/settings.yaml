@@ -1821,6 +1821,26 @@ properties:
       will add the trace id, span id, and resource details to the log.
     environment_variable: "OTEL_PYTHON_LOG_CORRELATION"
     version_added: "3.2.0"
+  OTEL_RESOURCE_ATTRIBUTES:
+    type: "object"
+    additionalProperties: true
+    default: {}
+    description: >-
+      Additional OpenTelemetry resource attributes to report with all traces and metrics, for example
+      `{"deployment.environment": "production"}`. They take precedence over the `service.name` and
+      `service.version` that Nautobot reports by default.
+      (If provided as an environment variable, it should be a comma-separated string of key-value pairs,
+      for example `OTEL_RESOURCE_ATTRIBUTES="deployment.environment=production,service.namespace=nautobot"`.)
+    environment_variable: "OTEL_RESOURCE_ATTRIBUTES"
+    version_added: "3.3.1"
+  OTEL_SERVICE_NAME:
+    type: "string"
+    default: ""
+    description: >-
+      The OpenTelemetry service name to report with all traces and metrics. If empty, the `service.name` in
+      [`OTEL_RESOURCE_ATTRIBUTES`](#otel_resource_attributes) is used, or else `nautobot`.
+    environment_variable: "OTEL_SERVICE_NAME"
+    version_added: "3.3.1"
   OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT:
     type: "integer"
     minimum: 1

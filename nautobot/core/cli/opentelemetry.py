@@ -40,6 +40,20 @@ _instrumented = False
 _exporters_installed = False
 
 
+def _build_resource(config):
+    """Return the resource describing this process, shared by the tracer and meter providers.
+
+    Args:
+        config: Settings-like object exposing the OTEL_* attributes.
+    """
+    attributes = {SERVICE_NAME: "nautobot", SERVICE_VERSION: __version__}
+    # getattr with a default so that a nautobot_config.py that predates these settings still works.
+    attributes.update(getattr(config, "OTEL_RESOURCE_ATTRIBUTES", {}))
+    if service_name := getattr(config, "OTEL_SERVICE_NAME", ""):
+        attributes[SERVICE_NAME] = service_name
+    return Resource(attributes=attributes)
+
+
 def instrument():
     """Instrument Nautobot with OpenTelemetry (auto-instrumentors + tracer provider only).
 
@@ -76,7 +90,6 @@ def instrument():
     # (e.g. OTEL_EXPORTER_OTLP_ENDPOINT), unlike the base nautobot.core.settings module.
     nautobot_config = sys.modules["nautobot_config"]
 
-    resource = Resource(attributes={SERVICE_NAME: "nautobot", SERVICE_VERSION: __version__})
     # Cap span attribute value length so large values (e.g. GraphQL queries) don't bloat spans. The OTEL
     # SDK is unbounded by default; OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT defaults to 8192 (see settings.py).
     # A None setting (empty env var) means "unlimited": map it to SpanLimits.UNSET, which deterministically
@@ -85,7 +98,7 @@ def instrument():
     if span_attr_limit is None:
         span_attr_limit = SpanLimits.UNSET
     span_limits = SpanLimits(max_span_attribute_length=span_attr_limit)
-    provider = TracerProvider(resource=resource, span_limits=span_limits)
+    provider = TracerProvider(resource=_build_resource(nautobot_config), span_limits=span_limits)
     trace.set_tracer_provider(provider)
 
     DjangoInstrumentor().instrument(tracer_provider=provider, is_sql_commentor_enabled=True)
@@ -254,8 +267,7 @@ def install_exporters(config=None):
         if "console" in config.OTEL_METRICS_EXPORTER:
             readers.append(PeriodicExportingMetricReader(ConsoleMetricExporter()))
         if readers:
-            resource = Resource(attributes={SERVICE_NAME: "nautobot", SERVICE_VERSION: __version__})
-            meter_provider = MeterProvider(resource=resource, metric_readers=readers)
+            meter_provider = MeterProvider(resource=_build_resource(config), metric_readers=readers)
             metrics.set_meter_provider(meter_provider)
 
     _exporters_installed = True
