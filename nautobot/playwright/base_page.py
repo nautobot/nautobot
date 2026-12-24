@@ -59,6 +59,9 @@ class BasePage:
     # `li` also has the option class, so count options by their text.
     _OPEN_DROPDOWN_OPTIONS = ".select2-container--open .select2-results__option:not([role='group'])"
     _OPEN_DROPDOWN_MESSAGE = ".select2-container--open .select2-results__message"
+    # A related field is a hidden <select>. Select2 shows the selected option's text in the container next to it.
+    _RELATED_FIELD = "select[name='{field_name}']"
+    _RELATED_FIELD_SELECTION = "select[name='{field_name}'] + span.select2-container .select2-selection__rendered"
     # The footer renders the theme button only for a logged-in user.
     _THEME_MODAL_BUTTON = "#btn-theme-modal"
     _THEME_MODAL = "#theme_modal"
@@ -171,6 +174,10 @@ class BasePage:
         """Assert (auto-retrying) that the open dropdown has exactly *count* options containing *text*."""
         expect(self.page.locator(self._OPEN_DROPDOWN_OPTIONS).filter(has_text=text)).to_have_count(count)
 
+    def expect_filter_options(self, names):
+        """Assert (auto-retrying) that the open dropdown lists exactly *names*, in order."""
+        expect(self.page.locator(self._OPEN_DROPDOWN_OPTIONS)).to_have_text(names)
+
     def expect_no_filter_options(self):
         """Assert (auto-retrying) that the open dropdown shows "No results found"."""
         expect(self.page.locator(self._OPEN_DROPDOWN_MESSAGE)).to_have_text("No results found")
@@ -204,6 +211,21 @@ class BasePage:
             option = self.page.locator(".select2-results__option:not(:has-text('Searching'))").first
         option.wait_for(state="visible", timeout=10_000)
         option.click()
+
+    def expect_related(self, field_name, record):
+        """Assert (auto-retrying) that the field *field_name* selects the API *record* and shows its `display` text."""
+        expect(self.page.locator(self._RELATED_FIELD.format(field_name=field_name))).to_have_value(record["id"])
+        # The rendered selection also contains the clear button's "×", so check that it contains the text.
+        expect(self.page.locator(self._RELATED_FIELD_SELECTION.format(field_name=field_name))).to_contain_text(
+            record["display"]
+        )
+
+    def pick_related(self, field_name, record, search=None):
+        """Pick the API *record* in the Select2 field *field_name* by its `display` text.
+
+        Pass *search* when the API search does not match the `display` text.
+        """
+        self.select2_filter_pick(field_name, search=search or record["display"], pick_text=record["display"])
 
     def _select2_field(self, field_name):
         """Return the Select2 widget that a form renders for the dropdown field *field_name*."""

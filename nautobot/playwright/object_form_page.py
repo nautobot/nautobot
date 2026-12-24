@@ -54,13 +54,6 @@ class ObjectFormPage(BasePage):
         """Assert (auto-retrying) that the page heading is *text*."""
         expect(self.page.locator(self._HEADING)).to_have_text(text)
 
-    def pick_related(self, field_name, record, search=None):
-        """Pick the API *record* in the Select2 field *field_name* by its `display` text.
-
-        Pass *search* when the API search does not match the `display` text.
-        """
-        self.select2_filter_pick(field_name, search=search or record["display"], pick_text=record["display"])
-
     def embedded_modal(self):
         """Return the `EmbeddedModal` that opens when the user clicks "Add a new" or "Search" next to a related field."""
         return EmbeddedModal(self)
