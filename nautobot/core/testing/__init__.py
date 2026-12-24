@@ -9,6 +9,7 @@ from django.test import tag, TransactionTestCase as _TransactionTestCase
 
 from nautobot.core.testing.api import APITestCase, APIViewTestCases
 from nautobot.core.testing.filters import FilterTestCases
+from nautobot.core.testing.jobs import JobTestCases
 from nautobot.core.testing.mixins import NautobotTestCaseMixin, NautobotTestClient
 from nautobot.core.testing.utils import (
     AssertNoRepeatedQueries,
@@ -29,6 +30,7 @@ __all__ = (
     "AssertNoRepeatedQueries",
     "FilterTestCases",
     "JobClassInfo",
+    "JobTestCases",
     "ModelTestCase",
     "ModelViewTestCase",
     "NautobotTestCaseMixin",
