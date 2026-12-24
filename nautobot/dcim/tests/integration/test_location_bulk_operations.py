@@ -18,16 +18,17 @@ class LocationBulkOperationsTestCase(bulk_operations.BulkOperationsTestCase):
             create_object("dcim/location-types/", name=f"{prefix}-location-type-{index}") for index in (1, 2)
         ]
         location_status = status_for("dcim.location")["id"]
-        for index, location_type in (
-            (1, other_location_type),
-            (2, other_location_type),
-            (3, other_location_type),
-            (4, filtered_location_type),
-            (5, filtered_location_type),
-        ):
+        for index in (1, 2, 3):
             create_object(
                 "dcim/locations/",
                 name=f"{prefix}-location-{index}",
-                location_type=location_type["id"],
+                location_type=other_location_type["id"],
+                status=location_status,
+            )
+        for index in (4, 5):
+            create_object(
+                "dcim/locations/",
+                name=f"{prefix}-location-{index}",
+                location_type=filtered_location_type["id"],
                 status=location_status,
             )
