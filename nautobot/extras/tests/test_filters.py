@@ -94,6 +94,7 @@ from nautobot.extras.models import (
     ApprovalWorkflowStage,
     ApprovalWorkflowStageDefinition,
     ApprovalWorkflowStageResponse,
+    ArchivedJobConsoleEntry,
     ArchivedJobLogEntry,
     ArchivedJobResult,
     ArchivedObjectChange,
@@ -585,6 +586,14 @@ class ArchivedJobResultFilterSetTestCase(FilterTestCases.FilterTestCase):
         ("status",),
         ("user_name",),
     )
+
+    @classmethod
+    def setUpTestData(cls):
+        # `test_boolean_filters_generic` needs one result with a console entry and one result with no console entry.
+        # The factory data does not always include a result with no console entry.
+        result_with_entry = ArchivedJobResult.objects.create(name="Result with a console entry", date_created=now())
+        ArchivedJobConsoleEntry.objects.create(job_result=result_with_entry, timestamp=now(), text="Some output")
+        ArchivedJobResult.objects.create(name="Result with no console entry", date_created=now())
 
 
 class ArchivedObjectChangeTestCase(FilterTestCases.FilterTestCase):
