@@ -87,6 +87,7 @@ from .choices import (
     ControllerCapabilitiesChoices,
     DeviceFaceChoices,
     DeviceRedundancyGroupFailoverStrategyChoices,
+    DeviceUniquenessChoices,
     InterfaceDuplexChoices,
     InterfaceModeChoices,
     InterfaceRedundancyGroupProtocolChoices,
@@ -625,12 +626,20 @@ class RackForm(LocatableModelFormMixin, NautobotModelForm, TenancyForm):
         cleaned_data = self.cleaned_data
         location = cleaned_data.get("location")
 
-        if self.instance and self.instance.present_in_database and location != self.instance.location:
+        if (
+            self.instance
+            and self.instance.present_in_database
+            and location != self.instance.location
+            and get_settings_or_config("DEVICE_UNIQUENESS", fallback=DeviceUniquenessChoices.DEFAULT)
+            == DeviceUniquenessChoices.LOCATION_TENANT_NAME
+        ):
             # If the location is changed, the rack post save signal attempts to update the rack devices,
             # which may result in an Exception if the updated devices conflict with existing devices at this location.
             # To avoid an unhandled exception in the signal, check for this scenario here.
+            # Only names that must be unique per location (DEVICE_UNIQUENESS="location_tenant_name") can conflict,
+            # and unnamed devices never conflict with each other (see `DeviceUniquenessValidator`).
             duplicate_devices = set()
-            for device in self.instance.devices.all():
+            for device in self.instance.devices.exclude(Q(name__isnull=True) | Q(name="")):
                 qs = Device.objects.exclude(pk=device.pk).filter(
                     location=location, tenant=device.tenant, name=device.name
                 )
