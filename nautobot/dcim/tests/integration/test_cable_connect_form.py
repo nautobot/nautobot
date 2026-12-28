@@ -22,7 +22,7 @@ class CableConnectFormTestCase:
         form.open_b_terminations()
         # Interface 1 is the A-side termination, so the B-side dropdown does not list it.
         form.expect_filter_options([interface_2["display"], interface_3["display"]])
-        form.close_dropdown()
+        form.close_select2_dropdown()
 
         form.pick_b_termination(interface_2)
         form.expect_b_termination(interface_2)

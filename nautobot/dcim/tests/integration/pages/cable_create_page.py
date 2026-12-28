@@ -34,11 +34,6 @@ class CableCreatePage(ObjectFormPage):
         """Open the B-side termination dropdown with an empty search, so it lists every choice."""
         self.select2_filter_search(self._B_TERMINATION_FIELD)
 
-    def close_dropdown(self):
-        """Close the open Select2 dropdown with Escape and wait until it has closed."""
-        self.page.keyboard.press("Escape")
-        expect(self.page.locator(".select2-container--open")).to_have_count(0)
-
     def pick_b_termination(self, interface):
         """Pick the API *interface* record as the B-side termination."""
         self.pick_related(self._B_TERMINATION_FIELD, interface)
