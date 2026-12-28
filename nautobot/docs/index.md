@@ -74,32 +74,32 @@ Nautobot has a thriving ecosystem of open source **Apps**, developed as separate
 <!-- pyml disable-num-lines 42 no-inline-html -->
 <div class="grid cards" markdown>
 
-- ![Golden Config](assets/app-icons/icon-GoldenConfiguration.png){style="height: 35px; margin-bottom: 0em" .middle } **Golden Configuration**
+- ![Golden Config](assets/app-icons/icon-GoldenConfiguration.webp){style="height: 35px; margin-bottom: 0em" .middle } **Golden Configuration**
 
     ---
     [Golden Configuration](https://docs.nautobot.com/projects/golden-config/en/latest/) backs up configurations, generates intended state configurations, compares them for compliance and remediates device configurations.
 
-- ![Device Lifecycle](assets/app-icons/icon-DeviceLifecycle.png){style="height: 35px; margin-bottom: 0em" .middle } **Device Lifecycle**
+- ![Device Lifecycle](assets/app-icons/icon-DeviceLifecycle.webp){style="height: 35px; margin-bottom: 0em" .middle } **Device Lifecycle**
 
     ---
     [Device Lifecycle](https://github.com/nautobot/nautobot-app-device-lifecycle-mgmt) adds additional capabilities around managing the **hardware** and **software** lifecycle, including the tracking of related **contracts** .
 
-- ![Firewall Models](assets/app-icons/icon-FirewallModels.png){style="height: 35px; margin-bottom: 0em" .middle } **Firewall Models**
+- ![Firewall Models](assets/app-icons/icon-FirewallModels.webp){style="height: 35px; margin-bottom: 0em" .middle } **Firewall Models**
 
     ---
     [Firewall Models](https://docs.nautobot.com/projects/firewall-models/en/latest/) helps to model out firewall rules and related objects, including extended ACLs.
 
-- ![SSoT](assets/app-icons/icon-SSoT.png){style="height: 35px; margin-bottom: 0em" .middle } **SSoT**
+- ![SSoT](assets/app-icons/icon-SSoT.webp){style="height: 35px; margin-bottom: 0em" .middle } **SSoT**
 
     ---
     [Single Source of Truth](https://docs.nautobot.com/projects/ssot/en/latest/) is the framework to synchronize data from other systems into and out of Nautobot.
 
-- ![ChatOps](assets/app-icons/icon-ChatOps.png){style="height: 35px; margin-bottom: 0em" .middle } **ChatOps**
+- ![ChatOps](assets/app-icons/icon-ChatOps.webp){style="height: 35px; margin-bottom: 0em" .middle } **ChatOps**
 
     ---
     [ChatOps](https://github.com/nautobot/nautobot-app-chatops) supports a variety of chat applications, allowing peer teams to conveniently interact with Nautobot and get information about the network.
 
-- ![Circuit Maintenance](assets/app-icons/icon-CircuitMaintenance.png){style="height: 35px; margin-bottom: 0em" .middle } **Circuit Maintenance**
+- ![Circuit Maintenance](assets/app-icons/icon-CircuitMaintenance.webp){style="height: 35px; margin-bottom: 0em" .middle } **Circuit Maintenance**
 
     ---
     [Circuit Maintenance](https://docs.nautobot.com/projects/circuit-maintenance/en/latest/) brings your circuit maintenance notification emails (and API connected info) into objects within Nautobot to bring better notification and business actions to the maintenances.
@@ -109,7 +109,7 @@ Nautobot has a thriving ecosystem of open source **Apps**, developed as separate
     ---
     [Capacity Metrics](https://docs.nautobot.com/projects/capacity-metrics/en/latest/) brings additional Nautobot data to Prometheus metrics, making it easy to derive time series information about your Nautobot data.
 
-- ![Device Onboarding](assets/app-icons/icon-DeviceOnboarding.png){style="height: 35px; margin-bottom: 0em" .middle } **Device Onboarding**
+- ![Device Onboarding](assets/app-icons/icon-DeviceOnboarding.webp){style="height: 35px; margin-bottom: 0em" .middle } **Device Onboarding**
 
     ---
     [Device Onboarding](https://docs.nautobot.com/projects/device-onboarding/en/latest/) brings network data into Nautobot, helping to build out the intended state from the current state of the network.
@@ -126,20 +126,20 @@ Commercial editions from [Network to Code](https://networktocode.com/) build on 
 <!-- pyml disable-num-lines 11 no-inline-html -->
 <div class="grid cards" markdown>
 
-- ![Main Page](media/ss_main_page_light.png#only-light){ .on-glb }
-  ![Main Page](media/ss_main_page_dark.png#only-dark){ .on-glb }
+- ![Main Page](media/ss_main_page_light.webp#only-light){ .on-glb }
+  ![Main Page](media/ss_main_page_dark.webp#only-dark){ .on-glb }
   [//]: # "`https://next.demo.nautobot.com/`"
 
-- ![Config Contexts](media/ss_config_contexts_light.png#only-light){ .on-glb }
-  ![Config Contexts](media/ss_config_contexts_dark.png#only-dark){ .on-glb }
+- ![Config Contexts](media/ss_config_contexts_light.webp#only-light){ .on-glb }
+  ![Config Contexts](media/ss_config_contexts_dark.webp#only-dark){ .on-glb }
   [//]: # "`https://next.demo.nautobot.com/extras/config-contexts/5170335b-785e-476a-a495-1a6cec1571d1/`"
 
-- ![Prefix Hierarchy](media/ss_prefix_hierarchy_light.png#only-light){ .on-glb }
-  ![Prefix Hierarchy](media/ss_prefix_hierarchy_dark.png#only-dark){ .on-glb }
+- ![Prefix Hierarchy](media/ss_prefix_hierarchy_light.webp#only-light){ .on-glb }
+  ![Prefix Hierarchy](media/ss_prefix_hierarchy_dark.webp#only-dark){ .on-glb }
   [//]: # "`https://next.demo.nautobot.com/ipam/prefixes/`"
 
-- ![GraphQL API](media/ss_graphiql_light.png#only-light){ .on-glb }
-  ![GraphQL API](media/ss_graphiql_dark.png#only-dark){ .on-glb }
+- ![GraphQL API](media/ss_graphiql_light.webp#only-light){ .on-glb }
+  ![GraphQL API](media/ss_graphiql_dark.webp#only-dark){ .on-glb }
   [//]: # "`https://next.demo.nautobot.com/graphql/?id=d51955b1-caa3-428c-8ea4-5dfd17887821`"
 
 </div>
@@ -149,15 +149,15 @@ Commercial editions from [Network to Code](https://networktocode.com/) build on 
 <!-- pyml disable-num-lines 7 no-inline-html -->
 <div class="grid cards" markdown>
 
-- ![Golden Config App](media/ss_app_golden_config_light.png#only-light){ .on-glb }
-  ![Golden Config App](media/ss_app_golden_config_dark.png#only-dark){ .on-glb }
+- ![Golden Config App](media/ss_app_golden_config_light.webp#only-light){ .on-glb }
+  ![Golden Config App](media/ss_app_golden_config_dark.webp#only-dark){ .on-glb }
   [//]: # "`https://next.demo.nautobot.com/plugins/golden-config/config-compliance/`"
 
-- ![Golden Config App - Report](media/ss_app_golden_config_report_light.png#only-light){ .on-glb }
-  ![Golden Config App - Report](media/ss_app_golden_config_report_dark.png#only-dark){ .on-glb }
+- ![Golden Config App - Report](media/ss_app_golden_config_report_light.webp#only-light){ .on-glb }
+  ![Golden Config App - Report](media/ss_app_golden_config_report_dark.webp#only-dark){ .on-glb }
   [//]: # "`https://next.demo.nautobot.com/plugins/golden-config/config-compliance/overview/`"
 
-- ![ChatOps App](media/ss_app_chatops.png){ .on-glb }
+- ![ChatOps App](media/ss_app_chatops.webp){ .on-glb }
 
 </div>
 

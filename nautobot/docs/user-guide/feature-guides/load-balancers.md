@@ -49,62 +49,62 @@
 
 ## Screenshots Showcasing Load Balancer Data Model
 
-![Virtual Servers List](./images/load-balancer/load-balancer-virtual-server-light.png#only-light){ .on-glb }
-![Virtual Servers List](./images/load-balancer/load-balancer-virtual-server-dark.png#only-dark){ .on-glb }
+![Virtual Servers List](./images/load-balancer/load-balancer-virtual-server-light.webp#only-light){ .on-glb }
+![Virtual Servers List](./images/load-balancer/load-balancer-virtual-server-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/load-balancers/virtual-servers/`"
 
 A list view of all configured Virtual Servers, including name, load balancer type, protocol, and associated pools.
 
-![Virtual Server Detail](./images/load-balancer/load_balancer-virtual-server-detail-light.png#only-light){ .on-glb }
-![Virtual Server Detail](./images/load-balancer/load-balancer-virtual-server-detail-dark.png#only-dark){ .on-glb }
+![Virtual Server Detail](./images/load-balancer/load_balancer-virtual-server-detail-light.webp#only-light){ .on-glb }
+![Virtual Server Detail](./images/load-balancer/load-balancer-virtual-server-detail-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/load-balancers/virtual-servers/19736556-378c-4a61-b3b8-aaae2f2f422c/`"
 
 Detailed view of a single Virtual Server, showing the VIP, port, protocol, associated Certificate Profile, and linked Load Balancer Pool.
 
-![Load Balancer Pools List](./images/load-balancer/load-balancer-pools-light.png#only-light){ .on-glb }
-![Load Balancer Pools List](./images/load-balancer/load-balancer-pools-dark.png#only-dark){ .on-glb }
+![Load Balancer Pools List](./images/load-balancer/load-balancer-pools-light.webp#only-light){ .on-glb }
+![Load Balancer Pools List](./images/load-balancer/load-balancer-pools-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/load-balancers/load-balancer-pools/`"
 
 A list view of Load Balancer Pools, showing pool names and algorithms.
 
-![Load Balancer Pool Detail](./images/load-balancer/load-balancer-pools-detail-light.png#only-light){ .on-glb }
-![Load Balancer Pools Detail](./images/load-balancer/load-balancer-pools-detail-dark.png#only-dark){ .on-glb }
+![Load Balancer Pool Detail](./images/load-balancer/load-balancer-pools-detail-light.webp#only-light){ .on-glb }
+![Load Balancer Pools Detail](./images/load-balancer/load-balancer-pools-detail-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/load-balancers/load-balancer-pools/d5097984-9c43-4c33-a6b2-43339dfd65f4/`"
 
 Detailed view of a specific Load Balancer Pool, including load balancing algorithm, associated pool members, and associated Health Check Monitor.
 
-![Load Balancer Pool Members List](./images/load-balancer/load-balancer-pool-member-light.png#only-light){ .on-glb }
-![Load Balancer Pool Members List](./images/load-balancer/load-balancer-pool-member-dark.png#only-dark){ .on-glb }
+![Load Balancer Pool Members List](./images/load-balancer/load-balancer-pool-member-light.webp#only-light){ .on-glb }
+![Load Balancer Pool Members List](./images/load-balancer/load-balancer-pool-member-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/load-balancers/load-balancer-pool-members/`"
 
 A list view of Load Balancer Pool Members, displaying IP Addresses, ports, and status.
 
-![Load Balancer Pool Member Detail](./images/load-balancer/load-balancer-pool-member-detail-light.png#only-light){ .on-glb }
-![Load Balancer Pool Member Detail](./images/load-balancer/load-balancer-pool-member-detail-dark.png#only-dark){ .on-glb }
+![Load Balancer Pool Member Detail](./images/load-balancer/load-balancer-pool-member-detail-light.webp#only-light){ .on-glb }
+![Load Balancer Pool Member Detail](./images/load-balancer/load-balancer-pool-member-detail-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/load-balancers/load-balancer-pool-members/132759f4-1fa9-47dd-94f3-371abb943dd7/`"
 
 Detailed view of an individual Load Balancer Pool Member, including its linked pool, port, health check monitor configuration, and certificate profile.
 
-![Health Checks List](./images/load-balancer/load-balancer-health-check-light.png#only-light){ .on-glb }
-![Health Checks List](./images/load-balancer/load-balancer-health-check-dark.png#only-dark){ .on-glb }
+![Health Checks List](./images/load-balancer/load-balancer-health-check-light.webp#only-light){ .on-glb }
+![Health Checks List](./images/load-balancer/load-balancer-health-check-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/load-balancers/health-check-monitors/`"
 
 A list view of a Health Check Monitor showing health check types, port, interval, retry and timeout settings.
 
-![Health Check Detail](./images/load-balancer/load-balancer-health-check-detail-light.png#only-light){ .on-glb }
-![Health Check Detail](./images/load-balancer/load-balancer-health-check-detail-dark.png#only-dark){ .on-glb }
+![Health Check Detail](./images/load-balancer/load-balancer-health-check-detail-light.webp#only-light){ .on-glb }
+![Health Check Detail](./images/load-balancer/load-balancer-health-check-detail-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/load-balancers/health-check-monitors/497deb96-e43b-4408-b3fb-2a1ae6bf7856/`"
 
 Detailed view of a Health Check Monitor including interval, timeout, and target port.
 
-![Certificate Profiles List](./images/load-balancer/load-balancer-cert-light.png#only-light){ .on-glb }
-![Certificate Profiles List](./images/load-balancer/load-balancer-cert-dark.png#only-dark){ .on-glb }
+![Certificate Profiles List](./images/load-balancer/load-balancer-cert-light.webp#only-light){ .on-glb }
+![Certificate Profiles List](./images/load-balancer/load-balancer-cert-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/load-balancers/certificate-profiles/`"
 
 A list view of available Certificate Profiles used for SSL/TLS termination, showing certificate type and other optional fields.
 
-![Certificate Profile Detail](./images/load-balancer/load-balancer-cert-detail-light.png#only-light){ .on-glb }
-![Certificate Profile Detail](./images/load-balancer/load-balancer-cert-detail-dark.png#only-dark){ .on-glb }
+![Certificate Profile Detail](./images/load-balancer/load-balancer-cert-detail-light.webp#only-light){ .on-glb }
+![Certificate Profile Detail](./images/load-balancer/load-balancer-cert-detail-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/load-balancers/certificate-profiles/c80b768a-498d-4111-be42-e9462afe645e/`"
 
 Detailed view for a Certificate Profile, including certificate type, certificate file path, and key file paths.
@@ -126,8 +126,8 @@ Ensure the following IP Addresses exist in Nautobot's IPAM:
 - **Virtual IP (VIP):** `10.0.0.1`
 - **Pool Member IP:** `10.0.0.1`
 
-![F5 Simple IP Addresses](./images/load-balancer/load-balancer-f5-simple-1-light.png#only-light){ .on-glb }
-![F5 Simple IP Addresses](./images/load-balancer/load-balancer-f5-simple-1-dark.png#only-dark){ .on-glb }
+![F5 Simple IP Addresses](./images/load-balancer/load-balancer-f5-simple-1-light.webp#only-light){ .on-glb }
+![F5 Simple IP Addresses](./images/load-balancer/load-balancer-f5-simple-1-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/ipam/ip-addresses/`"
 
 ### 2. Configuring Load Balancer Pool
@@ -137,8 +137,8 @@ Ensure the following IP Addresses exist in Nautobot's IPAM:
     - Name: `pool1`
     - Load Balancing Algorithm: `Round Robin`
 
-![F5 Simple Adding Load Balancer Pool](./images/load-balancer/load-balancer-f5-simple-3-light.png#only-light){ .on-glb }
-![F5 Simple Adding Load Balancer Pool](./images/load-balancer/load-balancer-f5-simple-3-dark.png#only-dark){ .on-glb }
+![F5 Simple Adding Load Balancer Pool](./images/load-balancer/load-balancer-f5-simple-3-light.webp#only-light){ .on-glb }
+![F5 Simple Adding Load Balancer Pool](./images/load-balancer/load-balancer-f5-simple-3-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/load-balancers/virtual-servers/add/`"
 
 ### 3. Adding a Load Balancer Pool Member
@@ -150,8 +150,8 @@ Ensure the following IP Addresses exist in Nautobot's IPAM:
     - Status: Active
     - Port: `80`
 
-![F5 Simple Adding Load Balancer Pool Member](./images/load-balancer/load-balancer-f5-simple-5-light.png#only-light){ .on-glb }
-![F5 Simple Adding Load Balancer Pool Member](./images/load-balancer/load-balancer-f5-simple-5-dark.png#only-dark){ .on-glb }
+![F5 Simple Adding Load Balancer Pool Member](./images/load-balancer/load-balancer-f5-simple-5-light.webp#only-light){ .on-glb }
+![F5 Simple Adding Load Balancer Pool Member](./images/load-balancer/load-balancer-f5-simple-5-dark.webp#only-dark){ .on-glb }
 
 ### 4. Creating the Virtual Server
 
@@ -165,8 +165,8 @@ In the Nautobot UI:
     - Protocol: `TCP`
     - Load Balancer Pool: `pool1`
 
-![F5 Simple Adding Virtual Server](./images/load-balancer/load-balancer-f5-simple-2-light.png#only-light){ .on-glb }
-![F5 Simple Adding Virtual Server](./images/load-balancer/load-balancer-f5-simple-2-dark.png#only-dark){ .on-glb }
+![F5 Simple Adding Virtual Server](./images/load-balancer/load-balancer-f5-simple-2-light.webp#only-light){ .on-glb }
+![F5 Simple Adding Virtual Server](./images/load-balancer/load-balancer-f5-simple-2-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/load-balancers/virtual-servers/add/`"
 
 ### 5. Validation and Configuration Snippet
@@ -226,8 +226,8 @@ A sample JSON response for that query would look like:
 }
 ```
 
-![F5 Simple GraphQL](./images/load-balancer/load-balancer-f5-simple-4-light.png#only-light){ .on-glb }
-![F5 Simple GraphQL](./images/load-balancer/load-balancer-f5-simple-4-dark.png#only-dark){ .on-glb }
+![F5 Simple GraphQL](./images/load-balancer/load-balancer-f5-simple-4-light.webp#only-light){ .on-glb }
+![F5 Simple GraphQL](./images/load-balancer/load-balancer-f5-simple-4-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/graphql/`"
 
 Using that JSON response, you can then build a Jinja2 template following the data model:
@@ -305,8 +305,8 @@ ltm node /Common/10.0.0.1 {
 }
 ```
 
-![F5 Simple Jinja2](./images/load-balancer/load-balancer-f5-simple-6-light.png#only-light){ .on-glb }
-![F5 Simple Jinja2](./images/load-balancer/load-balancer-f5-simple-6-dark.png#only-dark){ .on-glb }
+![F5 Simple Jinja2](./images/load-balancer/load-balancer-f5-simple-6-light.webp#only-light){ .on-glb }
+![F5 Simple Jinja2](./images/load-balancer/load-balancer-f5-simple-6-dark.webp#only-dark){ .on-glb }
 [//] : # "`https://next.demo.nautobot.com/render-jinja-template/`"
 
 ## F5 Advanced Load Balancing Use Case
@@ -321,8 +321,8 @@ In this advanced configuration scenario, we illustrate:
 
 ### 1. Advanced IPAM Configuration
 
-![F5 Advanced IPAM Configuration](./images/load-balancer/load-balancer-f5-advanced-1-light.png#only-light){ .on-glb }
-![F5 Advanced IPAM Configuration](./images/load-balancer/load-balancer-f5-advanced-1-dark.png#only-dark){ .on-glb }
+![F5 Advanced IPAM Configuration](./images/load-balancer/load-balancer-f5-advanced-1-light.webp#only-light){ .on-glb }
+![F5 Advanced IPAM Configuration](./images/load-balancer/load-balancer-f5-advanced-1-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/ipam/ip-addresses/`"
 
 Ensure these IP Addresses are available in Nautobot's IPAM:
@@ -332,8 +332,8 @@ Ensure these IP Addresses are available in Nautobot's IPAM:
 
 ### 2. Health Check Configuration
 
-![F5 Advanced Health Check](./images/load-balancer/load-balancer-f5-advanced-2-light.png#only-light){ .on-glb }
-![F5 Advanced Health Check](./images/load-balancer/load-balancer-f5-advanced-2-dark.png#only-dark){ .on-glb }
+![F5 Advanced Health Check](./images/load-balancer/load-balancer-f5-advanced-2-light.webp#only-light){ .on-glb }
+![F5 Advanced Health Check](./images/load-balancer/load-balancer-f5-advanced-2-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/load-balancers/health-check-monitors/add/`"
 
 Before configuring your pools, set up your health checks:
@@ -349,8 +349,8 @@ Before configuring your pools, set up your health checks:
 
 ### 3. Certificate Profile Configuration
 
-![F5 Advanced Certificate Profile](./images/load-balancer/load-balancer-f5-advanced-3-light.png#only-light){ .on-glb }
-![F5 Advanced Certificate Profile](./images/load-balancer/load-balancer-f5-advanced-3-dark.png#only-dark){ .on-glb }
+![F5 Advanced Certificate Profile](./images/load-balancer/load-balancer-f5-advanced-3-light.webp#only-light){ .on-glb }
+![F5 Advanced Certificate Profile](./images/load-balancer/load-balancer-f5-advanced-3-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/load-balancers/certificate-profiles/add/`"
 
 Define Certificate Profiles:
@@ -365,8 +365,8 @@ Define Certificate Profiles:
 
 ### 4. Configuring Load Balancer Pool
 
-![F5 Advanced Pool Config](./images/load-balancer/load-balancer-f5-advanced-4-light.png#only-light){ .on-glb }
-![F5 Advanced Pool Config](./images/load-balancer/load-balancer-f5-advanced-4-dark.png#only-dark){ .on-glb }
+![F5 Advanced Pool Config](./images/load-balancer/load-balancer-f5-advanced-4-light.webp#only-light){ .on-glb }
+![F5 Advanced Pool Config](./images/load-balancer/load-balancer-f5-advanced-4-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/load-balancers/load-balancer-pools/add/`"
 
 - Navigate to **Load Balancer > Pools**.
@@ -377,8 +377,8 @@ Define Certificate Profiles:
 
 ### 5. Adding Load Balancer Pool Members
 
-![F5 Advanced Pool Members](./images/load-balancer/load-balancer-f5-advanced-5-light.png#only-light){ .on-glb }
-![F5 Advanced Pool Members](./images/load-balancer/load-balancer-f5-advanced-5-dark.png#only-dark){ .on-glb }
+![F5 Advanced Pool Members](./images/load-balancer/load-balancer-f5-advanced-5-light.webp#only-light){ .on-glb }
+![F5 Advanced Pool Members](./images/load-balancer/load-balancer-f5-advanced-5-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/load-balancers/load-balancer-pool-members/add/`"
 
 - Navigate to **Load Balancer > Pool Members**.
@@ -395,8 +395,8 @@ Define Certificate Profiles:
 
 ### 6. Creating the Virtual Server
 
-![F5 Advanced Virtual Server](./images/load-balancer/load-balancer-f5-advanced-6-light.png#only-light){ .on-glb }
-![F5 Advanced Virtual Server](./images/load-balancer/load-balancer-f5-advanced-6-dark.png#only-dark){ .on-glb }
+![F5 Advanced Virtual Server](./images/load-balancer/load-balancer-f5-advanced-6-light.webp#only-light){ .on-glb }
+![F5 Advanced Virtual Server](./images/load-balancer/load-balancer-f5-advanced-6-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/load-balancers/virtual-servers/add/`"
 
 - Navigate to **Load Balancer > Virtual Servers**.
@@ -448,8 +448,8 @@ Define Certificate Profiles:
 }
 ```
 
-![F5 Advanced GraphQL Response](./images/load-balancer/load-balancer-f5-advanced-7-light.png#only-light){ .on-glb }
-![F5 Advanced GraphQL Response](./images/load-balancer/load-balancer-f5-advanced-7-dark.png#only-dark){ .on-glb }
+![F5 Advanced GraphQL Response](./images/load-balancer/load-balancer-f5-advanced-7-light.webp#only-light){ .on-glb }
+![F5 Advanced GraphQL Response](./images/load-balancer/load-balancer-f5-advanced-7-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/graphql/`"
 
 ```json
@@ -508,8 +508,8 @@ Define Certificate Profiles:
 }
 ```
 
-![F5 Advanced Jinja2 Template](./images/load-balancer/load-balancer-f5-advanced-8-light.png#only-light){ .on-glb }
-![F5 Advanced Jinja2 Template](./images/load-balancer/load-balancer-f5-advanced-8-dark.png#only-dark){ .on-glb }
+![F5 Advanced Jinja2 Template](./images/load-balancer/load-balancer-f5-advanced-8-light.webp#only-light){ .on-glb }
+![F5 Advanced Jinja2 Template](./images/load-balancer/load-balancer-f5-advanced-8-dark.webp#only-dark){ .on-glb }
 [//] : # "`https://next.demo.nautobot.com/render-jinja-template/`"
 
 ```jinja2

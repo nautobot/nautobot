@@ -76,7 +76,7 @@ Whether you are getting started for the first time, looking to build a local lab
 
     <!-- pyml disable-num-lines 5 no-inline-html -->
     <div class="grid cards example-images" markdown>
-    ![Nautobot Cloud Example](../../../media/user-guide/administration/getting-started/nautobot-cloud.png){ .on-glb }
+    ![Nautobot Cloud Example](../../../media/user-guide/administration/getting-started/nautobot-cloud.webp){ .on-glb }
     </div>
 
     ### Nautobot Cloud Pros

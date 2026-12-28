@@ -168,26 +168,26 @@ For guidance on these topics, refer to the official Kubernetes documentation:
 
     Go to the Navigation bar on your left hand side and look at the Jobs Section. You should see Job Queues at the very end of the section. Click on the plus button next to the Job Queues entry and this will take you to a form for creating a new job queue.
 
-    ![K8s Job Queue Add](../../../media/development/core/kubernetes/k8s_job_queue_add.png)
+    ![K8s Job Queue Add](../../../media/development/core/kubernetes/k8s_job_queue_add.webp)
 
     You can give the name "kubernetes" to the new job queue and select "Kubernetes" from the Queue Type dropdown.
 
-    ![K8s Job Queue Config](../../../media/development/core/kubernetes/k8s_job_queue_config.png)
+    ![K8s Job Queue Config](../../../media/development/core/kubernetes/k8s_job_queue_config.webp)
 
     Scroll down and click on the create button. A new Job Queue with name "kubernetes" and with type Kubernetes should be created.
 
-    ![K8s Job Queue Detail](../../../media/development/core/kubernetes/k8s_job_queue.png)
+    ![K8s Job Queue Detail](../../../media/development/core/kubernetes/k8s_job_queue.webp)
 
     **Assign that Job Queue to a Job**
 
     Go to a Job's edit form and assign the newly created kubernetes job queue to the job. You will be using the "Export Object List" system job here.
 
-    ![K8s Job Edit Button](../../../media/development/core/kubernetes/k8s_job_edit_button.png)
+    ![K8s Job Edit Button](../../../media/development/core/kubernetes/k8s_job_edit_button.webp)
 
     Check the override default value checkbox on the `Job Queues` field and select the Kubernetes job queue from the dropdown.
     Check the override default value checkbox on the `Default Job Queue` field and select the Kubernetes job queue from the dropdown.
 
-    ![K8s Job Edit](../../../media/development/core/kubernetes/k8s_job_edit.png)
+    ![K8s Job Edit](../../../media/development/core/kubernetes/k8s_job_edit.webp)
 
     Click on the update button when you are finished.
 
@@ -195,21 +195,21 @@ For guidance on these topics, refer to the official Kubernetes documentation:
 
     After clicking on the update button after the previous step, you should be redirected to the table of jobs. Click on the link that says "Export Object List". This should take you to the Job Run Form.
 
-    ![K8s Run Job](../../../media/development/core/kubernetes/k8s_run_job.png)
+    ![K8s Run Job](../../../media/development/core/kubernetes/k8s_run_job.webp)
 
     Select an option for the Content Type field dropdown and notice that the Job queue is already filled out with the Kubernetes job queue that you assigned to this job from previous steps. So you do not need to make any changes there.
 
-    ![K8s Run Job Form](../../../media/development/core/kubernetes/k8s_job_run_form.png)
+    ![K8s Run Job Form](../../../media/development/core/kubernetes/k8s_job_run_form.webp)
 
     Click on the "Run Job Now" button and you should be directed to the job result page.
 
-    ![K8s Job Result Pending](../../../media/development/core/kubernetes/k8s_job_result_pending.png)
+    ![K8s Job Result Pending](../../../media/development/core/kubernetes/k8s_job_result_pending.webp)
 
     **Inspect the Job Result**
 
     You can inspect the job result and the job logs in this page. Notice the two job log entries that read something like "Creating job pod (pod-name) in namespace default" and "Reading job pod (pod-name) in namespace default". Those entries indicate that a Kubernetes Job pod was executing the job for you.
 
-    ![K8s Job Result Completed](../../../media/development/core/kubernetes/k8s_job_result_completed.png)
+    ![K8s Job Result Completed](../../../media/development/core/kubernetes/k8s_job_result_completed.webp)
 
     !!! note "High Level Flow of Kubernetes Components"
         Below are diagrams that describe the kubernetes components and their interactions with each other during the three stages of job execution.

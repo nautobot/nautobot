@@ -10,8 +10,8 @@ When creating a VPN, users can specify a [VPN Profile](vpnprofile.md) that defin
 !!! warning
     VPN Profiles assigned to VPNs are not automatically inherited by associated VPN Tunnels. At the moment, it remains the user's responsibility to decide how to use and consume this feature in their configuration templates. We consider introducing an inheritance mechanism in a later version that will make VPN Profiles even easier to use.
 
-![VPN Detail View](../../../media/models/vpn_models_vpn_detail_light.png#only-light){ .on-glb }
-![VPN Detail View](../../../media/models/vpn_models_vpn_detail_dark.png#only-dark){ .on-glb }
+![VPN Detail View](../../../media/models/vpn_models_vpn_detail_light.webp#only-light){ .on-glb }
+![VPN Detail View](../../../media/models/vpn_models_vpn_detail_dark.webp#only-dark){ .on-glb }
 [//]: # ("`/vpn/vpns/<id>/`")
 
 +++ 3.1.0

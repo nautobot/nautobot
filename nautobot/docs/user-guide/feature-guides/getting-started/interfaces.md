@@ -26,8 +26,8 @@ because the **Device Type** object also serves as a template. This templating fe
 
 Device Types can serve as templates for Devices, and as such the two are very similar. Here is a screenshot of a Device Type:
 
-![Device type example](../images/getting-started-nautobot-ui/21-device-type-light.png#only-light){ .on-glb }
-![Device type example](../images/getting-started-nautobot-ui/21-device-type-dark.png#only-dark){ .on-glb }
+![Device type example](../images/getting-started-nautobot-ui/21-device-type-light.webp#only-light){ .on-glb }
+![Device type example](../images/getting-started-nautobot-ui/21-device-type-dark.webp#only-dark){ .on-glb }
 [//]: # "`https://next.demo.nautobot.com/dcim/device-types/add/`"
 
 Creating a Device Type is very similar to [creating a Device](creating-devices.md).
@@ -44,8 +44,8 @@ To create a Device Type:
 4. Click on `Create`
 5. On the home page for the recently created Device Type, click on `+Add Components` and select `Interfaces`
 
-![Create a device type](../images/getting-started-nautobot-ui/15-create-device-type-light.png#only-light){ .on-glb }
-![Create a device type](../images/getting-started-nautobot-ui/15-create-device-type-dark.png#only-dark){ .on-glb }
+![Create a device type](../images/getting-started-nautobot-ui/15-create-device-type-light.webp#only-light){ .on-glb }
+![Create a device type](../images/getting-started-nautobot-ui/15-create-device-type-dark.webp#only-dark){ .on-glb }
 
 You will now see the `Interface Template` form:
 
@@ -61,14 +61,14 @@ You will now see the `Interface Template` form:
     * Select the appropriate Type from the drop-down selector
 4. Click on `Create`
 
-![Create interface templates](../images/getting-started-nautobot-ui/16-interface-templates-light.png#only-light){ .on-glb }
-![Create interface templates](../images/getting-started-nautobot-ui/16-interface-templates-dark.png#only-dark){ .on-glb }
+![Create interface templates](../images/getting-started-nautobot-ui/16-interface-templates-light.webp#only-light){ .on-glb }
+![Create interface templates](../images/getting-started-nautobot-ui/16-interface-templates-dark.webp#only-dark){ .on-glb }
 
 Clicking the `Create` button will take you back to the home screen for the Device Type you are editing. There, you will
 see that the **Interfaces** tab now has the expected 21 Interfaces listed.
 
-![Example interface template](../images/getting-started-nautobot-ui/17-templated-interfaces-light.png#only-light){ .on-glb }
-![Example interface template](../images/getting-started-nautobot-ui/17-templated-interfaces-dark.png#only-dark){ .on-glb }
+![Example interface template](../images/getting-started-nautobot-ui/17-templated-interfaces-light.webp#only-light){ .on-glb }
+![Example interface template](../images/getting-started-nautobot-ui/17-templated-interfaces-dark.webp#only-dark){ .on-glb }
 
 !!! note
     Interfaces cannot be assigned in to a LAG in the Device Type template; component
@@ -86,8 +86,8 @@ Create a new Device with these attributes:
 
 On the main screen for the new _Device_, you will see an **Interfaces** tab with the expected Interfaces from the _Device Type_ template:
 
-![Assign device type](../images/getting-started-nautobot-ui/18-assign-device-type-light.png#only-light){ .on-glb }
-![Assign device type](../images/getting-started-nautobot-ui/18-assign-device-type-dark.png#only-dark){ .on-glb }
+![Assign device type](../images/getting-started-nautobot-ui/18-assign-device-type-light.webp#only-light){ .on-glb }
+![Assign device type](../images/getting-started-nautobot-ui/18-assign-device-type-dark.webp#only-dark){ .on-glb }
 
 !!! note
     Device Type properties only apply to **new** instantiations of Devices from the Type;
@@ -102,10 +102,10 @@ edit this new Device, specifying the component `ae0` Interfaces.
 2. On the `Editing Interfaces` form, select `ae0` in the `Lag` drop-down selector
 3. Click on `Apply`; you will be taken back to the main page for the Device
 
-![Edit LAG interface](../images/getting-started-nautobot-ui/19-edit-ints-for-lag-light.png#only-light){ .on-glb }
-![Edit LAG interface](../images/getting-started-nautobot-ui/19-edit-ints-for-lag-dark.png#only-dark){ .on-glb }
+![Edit LAG interface](../images/getting-started-nautobot-ui/19-edit-ints-for-lag-light.webp#only-light){ .on-glb }
+![Edit LAG interface](../images/getting-started-nautobot-ui/19-edit-ints-for-lag-dark.webp#only-dark){ .on-glb }
 
 On the Device's main page, notice that `xe-0/0/9` and `xe-1/0/9` are now assigned to the `ae0` LAG:
 
-![LAG interface example](../images/getting-started-nautobot-ui/20-ints-int-lag-light.png#only-light){ .on-glb }
-![LAG interface example](../images/getting-started-nautobot-ui/20-ints-int-lag-dark.png#only-dark){ .on-glb }
+![LAG interface example](../images/getting-started-nautobot-ui/20-ints-int-lag-light.webp#only-light){ .on-glb }
+![LAG interface example](../images/getting-started-nautobot-ui/20-ints-int-lag-dark.webp#only-dark){ .on-glb }

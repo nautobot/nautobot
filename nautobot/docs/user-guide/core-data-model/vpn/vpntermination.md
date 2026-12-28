@@ -13,12 +13,12 @@ This model is primarily intended for overlay and service-style VPN use cases whe
 
 For example, a VXLAN-based service can store its service-wide attributes on the `VPN` record, while individual `VPNTermination` records map that service to the relevant VLANs, switch interfaces, or VM interfaces that participate in it.
 
-![VPN Termination List View](../../../media/models/vpn_models_vpntermination_list_light.png#only-light){ .on-glb }
-![VPN Termination List View](../../../media/models/vpn_models_vpntermination_list_dark.png#only-dark){ .on-glb }
+![VPN Termination List View](../../../media/models/vpn_models_vpntermination_list_light.webp#only-light){ .on-glb }
+![VPN Termination List View](../../../media/models/vpn_models_vpntermination_list_dark.webp#only-dark){ .on-glb }
 [//]: # ("`/vpn/vpn-terminations/`")
 
-![VPN Termination Detail View](../../../media/models/vpn_models_vpntermination_detail_light.png#only-light){ .on-glb }
-![VPN Termination Detail View](../../../media/models/vpn_models_vpntermination_detail_dark.png#only-dark){ .on-glb }
+![VPN Termination Detail View](../../../media/models/vpn_models_vpntermination_detail_light.webp#only-light){ .on-glb }
+![VPN Termination Detail View](../../../media/models/vpn_models_vpntermination_detail_dark.webp#only-dark){ .on-glb }
 [//]: # ("`/vpn/vpn-terminations/<id>/`")
 
 !!! note
