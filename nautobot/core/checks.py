@@ -57,6 +57,8 @@ E009 = Error(
 
 # E012 and E013 are dynamically constructed inline below
 
+# E014 and E015 are dynamically constructed inline below
+
 # W005 was removed in v3.1.
 
 W006 = Warning(
@@ -213,6 +215,46 @@ def check_custom_rate_limiting_complexity_cost_estimation_function(app_configs, 
                 ),
                 obj=settings,
                 id="nautobot.core.E013",
+            )
+        ]
+
+    return []
+
+
+@register(Tags.compatibility)
+def check_custom_rate_limiting_graphql_complexity_cost_estimation_function(app_configs, **kwargs):
+    dotted_import_path = settings.RATE_LIMITING_GRAPHQL_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION
+
+    if not dotted_import_path:
+        return []
+
+    try:
+        custom_estimation_function = import_string(dotted_import_path)
+    except Exception as exception:
+        return [
+            Error(
+                "settings.RATE_LIMITING_GRAPHQL_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION could not be imported.",
+                hint=(
+                    f"{exception}. The value must be a dotted path to an importable function, for example "
+                    '"my_package.my_module.my_function". A loose file beside nautobot_config.py is not '
+                    "importable on its own. Define the function in nautobot_config.py and reference it as "
+                    '"nautobot_config.<function_name>", or ship it in an installed Python package.'
+                ),
+                obj=settings,
+                id="nautobot.core.E014",
+            )
+        ]
+
+    if not callable(custom_estimation_function):
+        return [
+            Error(
+                "settings.RATE_LIMITING_GRAPHQL_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION is not callable.",
+                hint=(
+                    f'"{dotted_import_path}" resolved to a {type(custom_estimation_function).__name__}. '
+                    "It must be a function that takes a HTTPRequest and returns an integer."
+                ),
+                obj=settings,
+                id="nautobot.core.E015",
             )
         ]
 

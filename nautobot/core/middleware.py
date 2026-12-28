@@ -37,6 +37,11 @@ from nautobot.core.rate_limiting.budget_helpers import (
     get_rate_limit_bucket_id,
     hash_user_identifier,
 )
+from nautobot.core.rate_limiting.graphql_calculator import (
+    classify_graphql_request_features,
+    estimate_graphql_request_cost,
+    get_custom_rate_limiting_graphql_complexity_cost_estimation_function,
+)
 from nautobot.core.rate_limiting.metrics import (
     record_rate_limiting_rest_complexity_cost,
     record_rate_limiting_rest_request_backend_exception,
@@ -639,6 +644,11 @@ def _is_rest_api_request(request):
     return is_api_request(request) and not request.path_info.startswith(graphql_api_path)
 
 
+def _is_graphql_api_request(request):
+    graphql_api_path = reverse("graphql-api")
+    return request.path_info.startswith(graphql_api_path)
+
+
 class ComplexityCostRateLimitingMiddleware:
     """A middleware to instrument a complexity cost estimation in the response header for api requests
 
@@ -656,46 +666,76 @@ class ComplexityCostRateLimitingMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
+        is_graphql_complexity_cost_calculation_enabled = (
+            settings.RATE_LIMITING_GRAPHQL_MODE == "report" or settings.RATE_LIMITING_GRAPHQL_MODE == "enforce"
+        )
         is_complexity_cost_calculation_enabled = (
             settings.RATE_LIMITING_REST_MODE == "report" or settings.RATE_LIMITING_REST_MODE == "enforce"
         )
-        if is_complexity_cost_calculation_enabled is False:
+
+        if is_graphql_complexity_cost_calculation_enabled is False and is_complexity_cost_calculation_enabled is False:
             return self.get_response(request)
 
-        if _is_rest_api_request(request) is True:
+        if is_graphql_complexity_cost_calculation_enabled is True and _is_graphql_api_request(request) is True:
+            return self.perform_graphql_api_complexity_cost_rate_limiting(request)
+
+        if is_complexity_cost_calculation_enabled is True and _is_rest_api_request(request) is True:
             return self.perform_rest_api_complexity_cost_rate_limiting(request)
 
         return self.get_response(request)
 
     @staticmethod
-    def estimate_custom_complexity_cost(custom_function, request):
+    def estimate_custom_complexity_cost(
+        custom_function,
+        request,
+        setting_name="RATE_LIMITING_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION",
+    ):
         """Call the custom cost function, and return a cost of 0 if it raises or returns an invalid cost."""
         try:
             cost = custom_function(request)
         except Exception:
             stdlib_logger.exception(
-                "RATE_LIMITING_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION raised an exception; using a cost of 0"
+                "%s raised an exception; using a cost of 0",
+                setting_name,
             )
             return 0
 
         if isinstance(cost, bool) or not isinstance(cost, (int, float)) or not math.isfinite(cost) or cost < 0:
             stdlib_logger.error(
-                "RATE_LIMITING_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION must return a non-negative number, "
-                "but it returned %r; using a cost of 0",
+                "%s must return a non-negative number, but it returned %r; using a cost of 0",
+                setting_name,
                 cost,
             )
             return 0
 
         return cost
 
-    def perform_rest_api_complexity_cost_rate_limiting(self, request):
-        should_complexity_cost_calculation_enforced = settings.RATE_LIMITING_REST_MODE == "enforce"
+    def perform_graphql_api_complexity_cost_rate_limiting(self, request):
+        should_complexity_cost_calculation_be_enforced = settings.RATE_LIMITING_GRAPHQL_MODE == "enforce"
 
-        # ----------------------------------------------------------------------
-        #  Extract Token
-        # ----------------------------------------------------------------------
-        user_token = request.META.get("HTTP_AUTHORIZATION", None)
-        hashed_user_token = hash_user_identifier(user_token) if user_token else "Anonymous"
+        custom_rate_limiting_complexity_cost_estimation_function = (
+            get_custom_rate_limiting_graphql_complexity_cost_estimation_function()
+        )
+
+        if custom_rate_limiting_complexity_cost_estimation_function is not None:
+            request_complexity_cost_estimate = self.estimate_custom_complexity_cost(
+                custom_rate_limiting_complexity_cost_estimation_function,
+                request,
+                "RATE_LIMITING_GRAPHQL_CUSTOM_COMPLEXITY_COST_ESTIMATION_FUNCTION",
+            )
+        else:
+            graphql_request_features = classify_graphql_request_features(request)
+            request_complexity_cost_estimate = estimate_graphql_request_cost(graphql_request_features)
+
+        return self.charge_budget_and_build_response(
+            request,
+            request_complexity_cost_estimate,
+            "graphql-complexity-cost",
+            should_complexity_cost_calculation_be_enforced,
+        )
+
+    def perform_rest_api_complexity_cost_rate_limiting(self, request):
+        should_complexity_cost_calculation_be_enforced = settings.RATE_LIMITING_REST_MODE == "enforce"
 
         # ----------------------------------------------------------------------
         #  Calculate Cost
@@ -717,6 +757,26 @@ class ComplexityCostRateLimitingMiddleware:
         else:
             request_complexity_cost_estimate = settings.RATE_LIMITING_REST_WRITE_COST
 
+        return self.charge_budget_and_build_response(
+            request,
+            request_complexity_cost_estimate,
+            "rest-complexity-cost",
+            should_complexity_cost_calculation_be_enforced,
+        )
+
+    def charge_budget_and_build_response(
+        self,
+        request,
+        request_complexity_cost_estimate,
+        budget_policy_name,
+        should_complexity_cost_calculation_be_enforced,
+    ):
+        # ----------------------------------------------------------------------
+        #  Extract Token
+        # ----------------------------------------------------------------------
+        user_token = request.META.get("HTTP_AUTHORIZATION", None)
+        hashed_user_token = hash_user_identifier(user_token) if user_token else "Anonymous"
+
         # Redis `INCRBY` rejects a non-integer amount, and the cost settings and a custom function can produce floats
         request_complexity_cost_estimate = math.ceil(request_complexity_cost_estimate)
 
@@ -729,7 +789,7 @@ class ComplexityCostRateLimitingMiddleware:
         consumed_budget = 0
         remaining_window_time_in_seconds = rate_limiting_window_in_seconds
 
-        if user_token is not None and should_complexity_cost_calculation_enforced is True:
+        if user_token is not None and should_complexity_cost_calculation_be_enforced is True:
             rate_limit_bucket_id = get_rate_limit_bucket_id(user_token)
             try:
                 consumed_budget, remaining_window_time_in_seconds = charge_bucket(
@@ -746,8 +806,6 @@ class ComplexityCostRateLimitingMiddleware:
         # ----------------------------------------------------------------------
         #  Generate Header Data
         # ----------------------------------------------------------------------
-        budget_policy_name = "rest-complexity-cost"
-
         remaining_budget = rate_limit_budget - consumed_budget
         advertised_remaining_budget = max(0, remaining_budget)
         advertised_remaining_window_time_in_seconds = max(0, remaining_window_time_in_seconds)
@@ -781,7 +839,7 @@ class ComplexityCostRateLimitingMiddleware:
         consumed_budget_before_this_request = consumed_budget - request_complexity_cost_estimate
         is_budget_fully_consumed = consumed_budget_before_this_request >= rate_limit_budget
 
-        if should_complexity_cost_calculation_enforced is True and is_budget_fully_consumed is True:
+        if should_complexity_cost_calculation_be_enforced is True and is_budget_fully_consumed is True:
             response = JsonResponse(
                 {"detail": "Request denied. This token's rate limit budget is fully consumed until the window resets."},
                 status=status.HTTP_429_TOO_MANY_REQUESTS,
