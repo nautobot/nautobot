@@ -1,0 +1,1 @@
+Added `expect_filter_options` and `expect_related` to `nautobot.playwright.base_page.BasePage`.
