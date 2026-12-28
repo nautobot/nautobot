@@ -1,10 +1,10 @@
 from django.urls import reverse
 
-from nautobot.core.testing.integration import SeleniumTestCase
+from nautobot.core.testing.integration import BulkOperationsMixin, SeleniumTestCase
 from nautobot.extras.models import JobResult
 
 
-class ControllerManagedDeviceGroupsTestCase(SeleniumTestCase):
+class ControllerManagedDeviceGroupsTestCase(SeleniumTestCase, BulkOperationsMixin):
     """
     Perform set of Controller Managed Device Group tests using Selenium.
     """
@@ -57,11 +57,10 @@ class ControllerManagedDeviceGroupsTestCase(SeleniumTestCase):
         self.click_navbar_entry("Devices", "Device Groups")
         self.assertEqual(self.browser.url, self.live_server_url + reverse("dcim:controllermanageddevicegroup_list"))
         self.browser.find_by_xpath("//input[@name='pk']").click()
-        bulk_edit_url = reverse("dcim:controllermanageddevicegroup_bulk_edit")
-        self.browser.find_by_xpath(f"//button[@formaction='{bulk_edit_url}']").click()
+        self.browser.find_by_css('#bulk-action-buttons button[name="_edit"]').click()
 
         # Submit bulk edit form without any changes
-        self.browser.find_by_xpath("//button[@name='_apply']", wait_time=5).click()
+        self.browser.find_by_css("#id__run", wait_time=5).click()
+        self.assertJobStatusIsCompleted()
 
-        job_result = JobResult.objects.filter(name="Bulk Edit Objects").first()
-        self.assertEqual(self.browser.url, self.live_server_url + reverse("extras:jobresult", args=[job_result.pk]))
+        self.assertIsNotNone(JobResult.objects.filter(name="Bulk Edit Objects").first())

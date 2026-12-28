@@ -76,9 +76,8 @@ class DeviceBulkUrlParamTestCase(SeleniumTestCase):
         )
         self.browser.driver.execute_script("arguments[0].click();", checkbox)
 
-        # Click the bulk-edit button (it uses formaction)
-        bulk_url = reverse("dcim:device_bulk_edit")
-        btn_xpath = f'//button[@type="submit" and starts-with(@formaction, "{bulk_url}")]'
+        # The bulk-edit button opens the job modal.
+        btn_xpath = '//*[@id="bulk-action-buttons"]//button[@name="_edit"]'
         bulk_btn = WebDriverWait(self.browser.driver, 2).until(
             expected_conditions.element_to_be_clickable((By.XPATH, btn_xpath))
         )
@@ -135,9 +134,8 @@ class DeviceBulkEditNullifyTestCase(SeleniumTestCase):
         )
         self.browser.driver.execute_script("arguments[0].click();", checkbox)
 
-        # The bulk-edit button submits via formaction.
-        bulk_url = reverse("dcim:device_bulk_edit")
-        btn_xpath = f'//button[@type="submit" and starts-with(@formaction, "{bulk_url}")]'
+        # The bulk-edit button opens the job modal.
+        btn_xpath = '//*[@id="bulk-action-buttons"]//button[@name="_edit"]'
         bulk_btn = WebDriverWait(self.browser.driver, 2).until(
             expected_conditions.element_to_be_clickable((By.XPATH, btn_xpath))
         )

@@ -338,6 +338,7 @@ class CoreConfig(NautobotConfig):
         # - Import shows the created/updated/unchanged summary.
         from nautobot.core.ui.object_detail import (
             BulkDeleteObjectsModalButton,
+            BulkEditObjectsModalButton,
             ExportObjectListModalButton,
             ImportObjectsModalButton,
         )
@@ -348,6 +349,8 @@ class CoreConfig(NautobotConfig):
             ImportObjectsModalButton()
         if "core.bulk_delete_objects" not in registry["job_modal_buttons"]:
             BulkDeleteObjectsModalButton()
+        if "core.bulk_edit_objects" not in registry["job_modal_buttons"]:
+            BulkEditObjectsModalButton()
 
         @convert_django_field.register(JSONField)
         def convert_json(field, registry=None):  # pylint: disable=redefined-outer-name

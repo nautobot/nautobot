@@ -4,6 +4,8 @@ from django import template
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import FieldDoesNotExist
 from django.db.models import CharField
+from django.template import TemplateDoesNotExist
+from django.template.loader import select_template
 from django.urls import NoReverseMatch, reverse
 from django.utils.html import format_html, format_html_join
 
@@ -186,14 +188,23 @@ def render_tag_attrs(attrs_dict):
     return format_html_join(" ", '{}="{}"', list(attrs_dict.items()))
 
 
-LEGACY_BULK_ACTION_NAMES = {"core.bulk_delete_objects": "_delete"}
-JOB_INPUTS_NEVER_SHOWN = ("pk_list",)
+LEGACY_BULK_ACTION_NAMES = {"core.bulk_delete_objects": "_delete", "core.bulk_edit_objects": "_edit"}
+JOB_INPUTS_NEVER_SHOWN = ("pk_list", "form_data")
 JOB_INPUTS_IGNORED_WHEN_SOME_SELECTED = ("delete_all", "edit_all", "saved_view_id")
 PAGE_SOURCED_JOB_INPUTS = {
     "pk_list": "window.nb.checkbox.getSelectedPks()",
     "delete_all": "window.nb.checkbox.areAllSelected()",
     "edit_all": "window.nb.checkbox.areAllSelected()",
 }
+
+
+def _has_custom_bulk_update_template(model):
+    """Whether this model ships its own full-page bulk edit template, which the generic modal cannot render."""
+    try:
+        select_template([f"{model._meta.app_label}/{model._meta.model_name}_bulk_update.html"])
+    except TemplateDoesNotExist:
+        return False
+    return True
 
 
 def _disabled_trigger_attrs(button_id, title):
@@ -308,12 +319,16 @@ def consolidate_bulk_action_buttons(context):
     button_defs = []
 
     if context["bulk_edit_url"] and context["permissions"]["change"]:
+        if _has_custom_bulk_update_template(model):
+            edit_attrs = {"type": "submit", "formaction": reverse(context["bulk_edit_url"]) + query_string}
+        else:
+            edit_attrs = {**bulk_action_trigger_attrs(context, model, "core.bulk_edit_objects"), "type": "button"}
         button_defs.append(
             {
                 "label": "Edit Selected",
                 "icon": "mdi mdi-pencil",
                 "btn_class": "btn btn-sm btn-warning",
-                "attrs": {"type": "submit", "formaction": reverse(context["bulk_edit_url"]) + query_string},
+                "attrs": edit_attrs,
                 "primary": True,
             }
         )

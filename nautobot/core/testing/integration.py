@@ -70,10 +70,8 @@ class ObjectsListMixin:
         """
         Click bulk delete from dropdown menu on bottom of the items table list.
         """
-        self.scroll_element_into_view(css='#bulk-action-buttons button[type="submit"]')
-        self.browser.find_by_xpath(
-            '//*[@id="bulk-action-buttons"]//button[@type="submit"]/following-sibling::button[1]'
-        ).click()
+        self.scroll_element_into_view(css="#bulk-action-buttons button.dropdown-toggle")
+        self.browser.find_by_css("#bulk-action-buttons button.dropdown-toggle").click()
         bulk_delete_button = self.browser.find_by_css('#bulk-action-buttons button[name="_delete"]')
         bulk_delete_button.is_visible(wait_time=5)
         self.scroll_element_into_view(element=bulk_delete_button)
@@ -89,7 +87,7 @@ class ObjectsListMixin:
         """
         Click bulk edit button on bottom of the items table list.
         """
-        self.click_button('#bulk-action-buttons button[type="submit"]')
+        self.click_button('#bulk-action-buttons button[name="_edit"]')
 
     def click_bulk_edit_all(self):
         """
@@ -202,7 +200,7 @@ class BulkOperationsMixin:
         """
         Submits the bulk edit form.
         """
-        self.click_button('button[name="_apply"]')
+        self.click_button("#id__run")
 
     def wait_for_job_result(self):
         """
@@ -278,7 +276,8 @@ class BulkOperationsMixin:
         """
         Asserts if currently visible job is bulk edit job.
         """
-        self.verify_job_description("Bulk edit objects.")
+        self.browser.is_element_present_by_id("nautobot-generic-modal-title", wait_time=30)
+        self.assertEqual(self.browser.find_by_id("nautobot-generic-modal-title").text, "Bulk Edit Objects")
 
     def assertJobStatusIsCompleted(self):
         """
@@ -585,18 +584,10 @@ class BulkOperationsTestCases:
             raise NotImplementedError
 
     class BulkEditTestCase(BaseTestCase, ObjectsListMixin, BulkOperationsMixin):
-        def test_bulk_edit_require_selection(self):
-            # Click "edit selected" without selecting anything
-            self.click_bulk_edit()
-
-            self.assertEqual(self.browser.url, self.live_server_url + reverse(f"{self.model_base_viewname}_list"))
-            self.assertTrue(self.browser.is_text_present(f"No {self.model_plural} were selected", wait_time=5))
-
         def test_bulk_edit_all_items(self):
             # Select all items and edit them
             self.select_all_items()
             self.click_bulk_edit()
-            self.assertEqual(self.browser.url, self.live_server_url + reverse(f"{self.model_base_viewname}_bulk_edit"))
 
             # Edit some data and submit the form
             for field_name, field_value in self.model_edit_data.items():
@@ -606,6 +597,7 @@ class BulkOperationsTestCases:
             # Verify job output
             self.assertIsBulkEditJob()
             self.assertJobStatusIsCompleted()
+            self.close_job_modal()
 
             # Assert that data was changed
             found_items = self.model_class.objects.filter(**self.model_edit_data).count()
@@ -615,7 +607,6 @@ class BulkOperationsTestCases:
             # Select one filtered item
             self.select_one_item()
             self.click_bulk_edit()
-            self.assertEqual(self.browser.url, self.live_server_url + reverse(f"{self.model_base_viewname}_bulk_edit"))
 
             # Edit some data and submit the form
             for field_name, field_value in self.model_edit_data.items():
@@ -625,6 +616,7 @@ class BulkOperationsTestCases:
             # Verify job output
             self.assertIsBulkEditJob()
             self.assertJobStatusIsCompleted()
+            self.close_job_modal()
 
             # Assert that data was changed
             found_items = self.model_class.objects.filter(**self.model_edit_data).count()
@@ -635,7 +627,6 @@ class BulkOperationsTestCases:
             self.set_per_page()
             self.select_all_items_from_all_pages()
             self.click_bulk_edit_all()
-            self.assertIn(self.live_server_url + reverse(f"{self.model_base_viewname}_bulk_edit"), self.browser.url)
 
             # Edit some data and submit the form
             for field_name, field_value in self.model_edit_data.items():
@@ -645,6 +636,7 @@ class BulkOperationsTestCases:
             # Verify job output
             self.assertIsBulkEditJob()
             self.assertJobStatusIsCompleted()
+            self.close_job_modal()
 
             # Assert that data was changed
             found_items = self.model_class.objects.filter(**self.model_edit_data).count()
@@ -658,10 +650,6 @@ class BulkOperationsTestCases:
             # Select all filtered items
             self.select_all_items()
             self.click_bulk_edit()
-            self.assertIn(
-                self.live_server_url + reverse(f"{self.model_base_viewname}_bulk_edit"),
-                self.browser.url,
-            )
 
             # Edit some data and submit the form
             for field_name, field_value in self.model_edit_data.items():
@@ -671,6 +659,7 @@ class BulkOperationsTestCases:
             # Verify job output
             self.assertIsBulkEditJob()
             self.assertJobStatusIsCompleted()
+            self.close_job_modal()
 
             # Assert that data was changed
             found_items = self.model_class.objects.filter(**self.model_edit_data).count()
@@ -684,7 +673,6 @@ class BulkOperationsTestCases:
             # Select one item and edit it
             self.select_one_item()
             self.click_bulk_edit()
-            self.assertIn(self.live_server_url + reverse(f"{self.model_base_viewname}_bulk_edit"), self.browser.url)
 
             # Edit some data and submit the form
             for field_name, field_value in self.model_edit_data.items():
@@ -694,6 +682,7 @@ class BulkOperationsTestCases:
             # Verify job output
             self.assertIsBulkEditJob()
             self.assertJobStatusIsCompleted()
+            self.close_job_modal()
 
             # Assert that data was changed
             found_items = self.model_class.objects.filter(**self.model_edit_data).count()
@@ -708,7 +697,6 @@ class BulkOperationsTestCases:
             # Select all items and delete them
             self.select_all_items_from_all_pages()
             self.click_bulk_edit_all()
-            self.assertIn(self.live_server_url + reverse(f"{self.model_base_viewname}_bulk_edit"), self.browser.url)
 
             # Edit some data and submit the form
             for field_name, field_value in self.model_edit_data.items():
@@ -718,6 +706,7 @@ class BulkOperationsTestCases:
             # Verify job output
             self.assertIsBulkEditJob()
             self.assertJobStatusIsCompleted()
+            self.close_job_modal()
 
             # Assert that data was changed
             found_items = self.model_class.objects.filter(**self.model_edit_data).count()

@@ -28,11 +28,10 @@
                             </button>
                         {% endif %}
                         {% if bulk_edit_url and permissions.change %}
-                            <button type="submit"
-                                    name="_edit"
-                                    formaction="{% url bulk_edit_url %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}"
-                                    class="btn btn-warning btn-sm"
-                                    disabled>
+                            <button class="btn btn-warning btn-sm"
+                                    disabled
+                                    type="button"
+                                    {% bulk_action_trigger content_type.model_class "core.bulk_edit_objects" %}>
                                 <span class="mdi mdi-pencil me-4" aria-hidden="true"></span>Edit All
                             </button>
                         {% endif %}

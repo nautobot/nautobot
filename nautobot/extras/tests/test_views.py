@@ -8827,7 +8827,11 @@ class JobRunPermissionExemptionTestCase(TestCase):
 
     def setUp(self):
         super().setUp()
-        self.add_permissions("dcim.delete_device")
+        self.add_permissions("dcim.delete_device", "dcim.change_device")
+        self.bulk_edit_url = reverse(
+            "extras:job_run_by_class_path",
+            kwargs={"class_path": "nautobot.core.jobs.bulk_actions.BulkEditObjects"},
+        )
         self.bulk_delete_url = reverse(
             "extras:job_run_by_class_path",
             kwargs={"class_path": "nautobot.core.jobs.bulk_actions.BulkDeleteObjects"},
@@ -8903,6 +8907,12 @@ class JobRunPermissionExemptionTestCase(TestCase):
         response = self.client.post(self.bulk_delete_url, data=data)
         self.assertHttpStatus(response, 403)
         self.assertEqual(JobResult.objects.count(), job_results_before)
+
+    def test_bulk_edit_is_also_exempt_from_the_run_job_permission(self):
+        data = {**self.post_data, "job_modal_button": "core.bulk_edit_objects"}
+        response = self.client.post(self.bulk_edit_url, data=data, HTTP_HX_REQUEST="true")
+        self.assertHttpStatus(response, 200)
+        self.assertTrue(response.context["can_run_job"])
 
     def test_the_trigger_is_not_disabled_without_the_run_job_permission(self):
         button = registry["job_modal_buttons"]["core.bulk_delete_objects"]

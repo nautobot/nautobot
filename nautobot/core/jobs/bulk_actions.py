@@ -1,3 +1,6 @@
+import json
+import logging
+
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import (
     FieldDoesNotExist,
@@ -11,6 +14,7 @@ from nautobot.core.forms.utils import restrict_form_fields
 from nautobot.core.utils.lookup import get_form_for_model
 from nautobot.core.views.utils import get_bulk_queryset_from_view
 from nautobot.extras.context_managers import deferred_change_logging_for_bulk_operation
+from nautobot.extras.forms import JobForm
 from nautobot.extras.jobs import (
     BooleanVar,
     Job,
@@ -21,11 +25,34 @@ from nautobot.extras.jobs import (
 from nautobot.extras.models import SavedView
 from nautobot.extras.utils import bulk_delete_with_bulk_change_logging, remove_prefix_from_cf_key
 
+logger = logging.getLogger(__name__)
+
 name = "System Jobs"
+
+
+class BulkEditJobForm(JobForm):
+    """Job form for `BulkEditObjects`, carrying the per-model bulk edit form that supplies `form_data`."""
+
+    bulk_edit_form = None
+
+    def clean(self):
+        cleaned_data = super().clean()
+        if self.bulk_edit_form is None:
+            return cleaned_data
+        if not self.bulk_edit_form.is_valid():
+            for field_name, errors in self.bulk_edit_form.errors.items():
+                label = self.bulk_edit_form[field_name].label if field_name in self.bulk_edit_form.fields else None
+                for error in errors:
+                    self.add_error(None, f"{label}: {error}" if label else error)
+        nullified_fields = self.data.getlist("_nullify") if hasattr(self.data, "getlist") else []
+        cleaned_data["form_data"] = {**self.bulk_edit_form.cleaned_data, "_nullify": nullified_fields}
+        return cleaned_data
 
 
 class BulkEditObjects(Job):
     """System Job to bulk Edit objects."""
+
+    htmx_template_name = "system_jobs/bulk_edit_job_form_modal.html"
 
     content_type = ObjectVar(
         model=ContentType,
@@ -47,6 +74,55 @@ class BulkEditObjects(Job):
         soft_time_limit = 1800
         time_limit = 2000
         hidden = True
+
+    @staticmethod
+    def _model_from_content_type(content_type):
+        if not content_type:
+            return None
+        if isinstance(content_type, ContentType):
+            return content_type.model_class()
+        try:
+            return ContentType.objects.get(pk=content_type).model_class()
+        except (ContentType.DoesNotExist, TypeError, ValidationError, ValueError):
+            return None
+
+    @classmethod
+    def as_form_class(cls):
+        """Build the Job form on `BulkEditJobForm`, so that it can collapse the per-model form into `form_data`."""
+        fields = {name: var.as_field() for name, var in cls._get_vars().items()}
+        return type("BulkEditJobForm", (BulkEditJobForm,), fields)
+
+    @classmethod
+    def as_form(cls, data=None, files=None, initial=None, approval_view=False):
+        """Return the Job form, expanded with the bulk edit form of the content type that the caller names.
+
+        A caller that supplies `form_data` itself -- the full-page bulk edit view, the REST API, a
+        scheduled job, an approval review -- gets the unexpanded form, exactly as before.
+        """
+        form = super().as_form(data, files, initial=initial, approval_view=approval_view)
+        source = data if data else (initial or {})
+        if source.get("form_data"):
+            return form
+        model = cls._model_from_content_type(source.get("content_type"))
+        if model is None:
+            return form
+        try:
+            form_class = get_form_for_model(model, form_prefix="BulkEdit")
+        except Exception:
+            logger.debug(
+                'Could not find the "%s.%s" data bulk edit form. Unable to process Bulk Edit for this model.',
+                model._meta.app_label,
+                model._meta.model_name,
+            )
+            raise
+        if form_class is None:
+            return form
+        edit_all = str(source.get("edit_all", "")).lower() == "true"
+        selected_pks = json.loads(source.get("pk_list") or "[]")
+        bulk_edit_form = form_class(model, data or None, edit_all=edit_all, initial={"pk": selected_pks})
+        form.bulk_edit_form = bulk_edit_form
+        form.fields["form_data"].required = False
+        return form
 
     def _update_objects(self, model, form, filter_query_params, pk_list, edit_all, nullified_fields, saved_view_id):
         base_queryset = model.objects.restrict(self.user, "change")

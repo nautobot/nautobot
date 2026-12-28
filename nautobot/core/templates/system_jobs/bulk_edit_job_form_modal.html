@@ -1,0 +1,23 @@
+{% extends "extras/htmx/job_form_modal.html" %}
+{% load form_helpers %}
+
+{% block job_form %}
+    {{ block.super }}
+    {% if job_form.bulk_edit_form %}
+        {% for field in job_form.bulk_edit_form.hidden_fields %}
+            {{ field }}
+        {% endfor %}
+        {% for field in job_form.bulk_edit_form.visible_fields %}
+            {% if field.name in job_form.bulk_edit_form.nullable_fields %}
+                {% render_field field bulk_nullable=True %}
+            {% elif field.name == "object_note" %}
+                {% if perms.extras.add_note %}
+                    {% render_field field %}
+                {% endif %}
+            {% else %}
+                {% render_field field %}
+            {% endif %}
+        {% endfor %}
+        {{ job_form.bulk_edit_form.media }}
+    {% endif %}
+{% endblock job_form %}

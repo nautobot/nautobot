@@ -22,7 +22,7 @@ import yaml
 from nautobot.circuits.models import Circuit, CircuitType, Provider
 from nautobot.core.celery.encoders import NautobotKombuJSONEncoder
 from nautobot.core.constants import CSV_NO_OBJECT, CSV_NULL_TYPE
-from nautobot.core.jobs import DeleteCustomFieldData, ExportObjectList, UpdateCustomFieldChoiceData
+from nautobot.core.jobs import BulkEditObjects, DeleteCustomFieldData, ExportObjectList, UpdateCustomFieldChoiceData
 from nautobot.core.jobs.archive import _iterate_records_by_timestamp, ArchiveOldRecords, FORCE_CASCADE_DELETE_HINT
 from nautobot.core.jobs.cleanup import CleanupTypes
 from nautobot.core.jobs.deletion_utils import (
@@ -32,7 +32,7 @@ from nautobot.core.jobs.deletion_utils import (
 )
 from nautobot.core.testing import create_job_result_and_run_job, TestCase, TransactionTestCase
 from nautobot.core.testing.context import load_event_broker_override_settings
-from nautobot.dcim.models import DeviceType, FrontPortTemplate, Interface, LocationType, Manufacturer
+from nautobot.dcim.models import DeviceType, FrontPortTemplate, Interface, Location, LocationType, Manufacturer
 from nautobot.extras.choices import (
     DynamicGroupTypeChoices,
     JobResultStatusChoices,
@@ -664,6 +664,11 @@ class BulkEditTestCase(TransactionTestCase):
             job_result=job_result, log_level__in=[LogLevelChoices.LOG_WARNING, LogLevelChoices.LOG_ERROR]
         )
         self.assertFalse(warning_or_error_logs.exists(), list(warning_or_error_logs.values_list("message", flat=True)))
+
+    def test_bulk_edit_errors_use_the_field_label(self):
+        form = BulkEditObjects.as_form({"content_type": ContentType.objects.get_for_model(Location).pk, "asn": "0"})
+        self.assertFalse(form.is_valid())
+        self.assertIn("ASN: Ensure this value is greater than or equal to 1.", form.non_field_errors())
 
     def test_bulk_edit_objects_without_permission(self):
         statuses = [Status.objects.create(name=f"Sample Status {x}") for x in range(3)]

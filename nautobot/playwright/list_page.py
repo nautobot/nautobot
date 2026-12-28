@@ -192,8 +192,8 @@ class ListPage(BasePage):
 
     @property
     def _edit_selected(self):
-        """Selector for Edit Selected. The formaction includes the active filter, and it has no name."""
-        return f"button[formaction^='{self.LIST_PATH}edit/']:not([name])"
+        """Selector for Edit Selected, which opens the bulk edit job modal."""
+        return '#bulk-action-buttons button[name="_edit"]'
 
     def select_row(self, name):
         """Check the pk checkbox of the data row whose link text is exactly *name*."""
