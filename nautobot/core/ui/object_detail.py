@@ -3294,3 +3294,33 @@ class BulkDeleteObjectsModalButton(_JobModalButton):
         kwargs.setdefault("label", "Delete Selected")
         kwargs.setdefault("weight", 100)
         super().__init__(**kwargs)
+
+
+class BulkEditObjectsModalButton(_JobModalButton):
+    """Registry entry for the list-view bulk edit job modal (BulkEditObjects).
+
+    Not rendered directly: the bulk actions dropdown builds its own descriptor and takes the HTMX wiring
+    from `build_trigger_context()`. The fields the user fills in come from the per-model bulk edit form
+    that `BulkEditObjects.as_form()` attaches, not from the Job variables, which describe the launching
+    view and are therefore fixed, hidden or omitted.
+    """
+
+    class_path = "nautobot.core.jobs.bulk_actions.BulkEditObjects"
+    button_id = "core.bulk_edit_objects"
+    run_button_label = "Apply"
+    enable_scheduling = False
+    refresh_on_close_if_done = True
+    advanced_fields = ("edit_all", "filter_query_params", "saved_view_id")
+    fixed_fields = ("content_type", "form_data", "pk_list", "edit_all", "filter_query_params", "saved_view_id")
+    skip_run_job_permission = True
+
+    def get_required_permissions(self, request):
+        model = get_object_or_404(ContentType, pk=request.POST.get("content_type")).model_class()
+        if model is None:
+            raise Http404
+        return [get_permission_for_model(model, "change")]
+
+    def __init__(self, **kwargs):
+        kwargs.setdefault("label", "Edit Selected")
+        kwargs.setdefault("weight", 90)
+        super().__init__(**kwargs)
