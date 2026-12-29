@@ -6,8 +6,6 @@ are provided by nautobot.playwright.fixtures, registered in the repo-root confte
 Fixtures here decide which objects a circuits test starts from.
 """
 
-# pytest injects fixtures by parameter name, so a fixture that consumes another one
-# deliberately shadows it; pylint reads that as redefinition.
 # pylint: disable=redefined-outer-name
 
 import pytest
@@ -57,7 +55,7 @@ def created_termination_location(created_location, update_object):
     """created_location, with its location type changed to also allow circuit terminations.
 
     The location type of `created_location` allows only devices, and a circuit termination's location must allow
-    circuit terminations. The location type was created for this test, so the change ends with the test.
+    circuit terminations. The location type was created for this test, so teardown deletes it.
     """
     update_object(
         "dcim/location-types/",

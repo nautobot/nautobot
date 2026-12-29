@@ -10,7 +10,7 @@ class CircuitDetailPage(DetailPage):
     VERBOSE_NAME = "Circuit"
 
     # The Add button in the header of the "Termination - <side> Side" panel. It renders only while that side has no
-    # termination, and its URL is the only place on the page that names the side.
+    # termination, and its URL ends in the side's term_side value.
     _ADD_TERMINATION_BUTTON = "a[href$='/terminations/add/?term_side={side}']"
 
     @staticmethod
