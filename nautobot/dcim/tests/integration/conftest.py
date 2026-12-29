@@ -106,3 +106,29 @@ def created_pdu(create_object, created_device):
     power_port = create_object("dcim/power-ports/", device=device_id, name="Inlet A")
     power_outlet = create_object("dcim/power-outlets/", device=device_id, name="Outlet A", power_port=power_port["id"])
     return {**created_device, "power_port": power_port, "power_outlet": power_outlet}
+
+
+@pytest.fixture
+def created_device_with_grouped_fields(create_object, created_device):
+    """created_device, plus custom fields and computed fields for devices, each kind in two groups.
+
+    Its Custom Fields and Computed Fields panels each have at least two collapsible groups. A panel shows a
+    custom field that has no value, so the device needs none.
+    """
+    unique = unique_name()
+    for group in ("A", "B"):
+        create_object(
+            "extras/custom-fields/",
+            label=f"{unique} custom {group}",
+            type="text",
+            grouping=f"{unique} group {group}",
+            content_types=["dcim.device"],
+        )
+        create_object(
+            "extras/computed-fields/",
+            label=f"{unique} computed {group}",
+            template="{{ obj.name }}",
+            grouping=f"{unique} group {group}",
+            content_type="dcim.device",
+        )
+    return created_device
