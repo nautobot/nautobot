@@ -45,7 +45,7 @@ from nautobot.dcim.forms import LocationFilterForm
 from nautobot.dcim.models.locations import Location, LocationType
 from nautobot.dcim.views import LocationUIViewSet
 from nautobot.extras.choices import CustomFieldTypeChoices
-from nautobot.extras.models import ExportTemplate, FileProxy, Job, SavedView, Status
+from nautobot.extras.models import ExportTemplate, FileProxy, GraphQLQuery, Job, SavedView, Status
 from nautobot.extras.models.customfields import CustomField, CustomFieldChoice
 from nautobot.extras.registry import registry
 from nautobot.extras.utils import populate_model_features_registry
@@ -1591,6 +1591,41 @@ class LoginUITestCase(TestCase):
         )
         self.assertNotIn("password", cm.output)
         self.assertNotIn("pass", cm.output)
+
+
+class GraphiQLViewTestCase(TestCase):
+    """Tests for object permission enforcement on saved queries in the GraphiQL view."""
+
+    @classmethod
+    def setUpTestData(cls):
+        cls.permitted_query = GraphQLQuery.objects.create(
+            name="GraphiQL permitted query", query="query PermittedQuery { locations { name } }"
+        )
+        cls.restricted_query = GraphQLQuery.objects.create(
+            name="GraphiQL restricted query", query="query RestrictedQuery { devices { name } }"
+        )
+
+    def setUp(self):
+        super().setUp()
+        self.add_permissions("extras.view_graphqlquery", constraints={"name": self.permitted_query.name})
+
+    def get_graphiql(self, **params):
+        return self.client.get(reverse("graphql"), params, headers={"accept": "text/html"})
+
+    def test_saved_queries_list_enforces_object_permissions(self):
+        response = self.get_graphiql()
+        self.assertContains(response, self.permitted_query.name)
+        self.assertNotContains(response, self.restricted_query.name)
+        self.assertNotContains(response, "RestrictedQuery")
+
+    def test_saved_query_by_name_enforces_object_permissions(self):
+        response = self.get_graphiql(name=self.permitted_query.name)
+        self.assertHttpStatus(response, 200)
+        self.assertEqual(response.context["obj"], self.permitted_query)
+
+        for name in (self.restricted_query.name, "GraphiQL nonexistent query"):
+            with self.subTest(name=name):
+                self.assertHttpStatus(self.get_graphiql(name=name), 404)
 
 
 class AuthenticationEnforcedTestCase(TestCase):
