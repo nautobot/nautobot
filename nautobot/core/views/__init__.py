@@ -742,11 +742,12 @@ class CustomGraphQLView(LoginRequiredMixin, UIComponentsMixin, GraphQLView):
     view_titles = Titles(titles={"*": "GraphiQL"})
 
     def render_graphiql(self, request, **data):
+        saved_queries = GraphQLQuery.objects.restrict(request.user, "view")
         query_name = request.GET.get("name")
         if query_name:
-            data["obj"] = GraphQLQuery.objects.get(name=query_name)
+            data["obj"] = get_object_or_404(saved_queries, name=query_name)
             data["editing"] = True
-        data["saved_graphiql_queries"] = GraphQLQuery.objects.all()
+        data["saved_graphiql_queries"] = saved_queries
         data["form"] = GraphQLQueryForm
         data["breadcrumbs"] = self.get_breadcrumbs()
         data["view_titles"] = self.get_view_titles()
