@@ -3,6 +3,7 @@
 import pytest
 
 from nautobot.dcim.tests.integration.pages.device_detail_page import DeviceDetailPage
+from nautobot.playwright import collapse_all_button
 
 PANEL_TITLES = (
     "Device",
@@ -92,3 +93,76 @@ class DeviceDetailTestCase:
         detail.navigate(created_device["device"]["id"])
         detail.expect_deferred_placeholder_count(0)
         detail.expect_no_panel("Power Utilization")
+
+
+class DeviceDetailCustomFieldsCollapseAndExpandButton(collapse_all_button.CollapseAllButtonTestCase):
+    """Run the shared collapse button tests on the Custom Fields panel."""
+
+    @pytest.fixture
+    def groups(self, auth_page, base_url, created_device_with_grouped_fields):
+        """The groups of the Custom Fields panel."""
+        detail = DeviceDetailPage(auth_page, base_url)
+        detail.navigate(created_device_with_grouped_fields["device"]["id"])
+        return detail.collapsible_groups("main", "Custom Fields")
+
+
+class DeviceDetailComputedFieldsCollapseAndExpandButton(collapse_all_button.CollapseAllButtonTestCase):
+    """Run the shared collapse button tests on the Computed Fields panel."""
+
+    @pytest.fixture
+    def groups(self, auth_page, base_url, created_device_with_grouped_fields):
+        """The groups of the Computed Fields panel."""
+        detail = DeviceDetailPage(auth_page, base_url)
+        detail.navigate(created_device_with_grouped_fields["device"]["id"])
+        return detail.collapsible_groups("main", "Computed Fields")
+
+
+class DeviceDetailComputedFieldsAndCustomFieldsCollapseAndExpandButton:
+    """The Collapse All Groups button of one panel does not change the groups of the other panel."""
+
+    # pytest collects a class by its name only if the name starts with "Test" or ends in "TestCase".
+    __test__ = True
+
+    @pytest.mark.behavioral
+    def test_collapsing_or_expanding_computed_fields_does_not_affect_custom_fields(
+        self, auth_page, base_url, created_device_with_grouped_fields
+    ):
+        """Collapsing or expanding the Computed Fields groups leaves every Custom Fields group expanded."""
+        detail = DeviceDetailPage(auth_page, base_url)
+        detail.navigate(created_device_with_grouped_fields["device"]["id"])
+        custom_fields = detail.collapsible_groups("main", "Custom Fields")
+        computed_fields = detail.collapsible_groups("main", "Computed Fields")
+
+        computed_fields.collapse_all()
+        computed_fields.expect_all_collapsed()
+        custom_fields.expect_all_expanded()
+
+        computed_fields.expand_all()
+        computed_fields.expect_all_expanded()
+        custom_fields.expect_all_expanded()
+
+        computed_fields.collapse_all()
+        computed_fields.expect_all_collapsed()
+        custom_fields.expect_all_expanded()
+
+    @pytest.mark.behavioral
+    def test_collapsing_or_expanding_custom_fields_does_not_affect_computed_fields(
+        self, auth_page, base_url, created_device_with_grouped_fields
+    ):
+        """Collapsing or expanding the Custom Fields groups leaves every Computed Fields group expanded."""
+        detail = DeviceDetailPage(auth_page, base_url)
+        detail.navigate(created_device_with_grouped_fields["device"]["id"])
+        custom_fields = detail.collapsible_groups("main", "Custom Fields")
+        computed_fields = detail.collapsible_groups("main", "Computed Fields")
+
+        custom_fields.collapse_all()
+        custom_fields.expect_all_collapsed()
+        computed_fields.expect_all_expanded()
+
+        custom_fields.expand_all()
+        custom_fields.expect_all_expanded()
+        computed_fields.expect_all_expanded()
+
+        custom_fields.collapse_all()
+        custom_fields.expect_all_collapsed()
+        computed_fields.expect_all_expanded()

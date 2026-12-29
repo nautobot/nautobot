@@ -28,6 +28,8 @@ A page object extends one of the base classes in `nautobot.playwright`:
 
 A create form's "Add a new" and "Search" buttons next to a related-object field open one shared modal. `ObjectFormPage.embedded_modal()` returns it as an `EmbeddedModal` (`nautobot.playwright.embedded_modal`), which has methods to fill in fields, pick options in Select2 fields, create an object, and search for objects inside the modal.
 
+A detail view panel that groups its rows, such as Custom Fields or Computed Fields, has a "Collapse All Groups" button. `DetailPage.collapsible_groups(tab_id, title)` returns the panel's groups as a `CollapsibleGroups` (`nautobot.playwright.collapsible_groups`). To test such a button on another page, subclass `CollapseAllButtonTestCase` (`nautobot.playwright.collapse_all_button`), which contains the shared tests.
+
 Before you write a page object method, check whether a base class already has it. Before you write a fixture, run `poetry run pytest --fixtures <path to tests/integration>` to list the fixtures that already exist.
 
 A page object for a list view needs only its path. The methods for rows, columns and the filter drawer are inherited from `ListPage`:

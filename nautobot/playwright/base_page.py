@@ -113,6 +113,11 @@ class BasePage:
         """Assert (auto-retrying) that a visible flash message contains *text*."""
         expect(self.page.locator(self._FLASH_MESSAGES).filter(has_text=text)).to_be_visible()
 
+    def reload(self):
+        """Reload the current URL and wait for the load event and for any loading indicator to disappear."""
+        self.page.reload()
+        self.wait_for_load()
+
     def fill_input(self, field_name, value):
         """Type *value* into the text input or textarea named *field_name*."""
         self.page.locator(self._TEXT_FIELD.format(field_name=field_name)).fill(value)

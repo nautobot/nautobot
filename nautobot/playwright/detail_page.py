@@ -13,6 +13,7 @@ import re
 from playwright.sync_api import expect
 
 from nautobot.playwright.base_page import BasePage
+from nautobot.playwright.collapsible_groups import CollapsibleGroups
 
 
 class DetailPage(BasePage):
@@ -39,6 +40,9 @@ class DetailPage(BasePage):
     # When the tab strip overflows, tabs.js clones the list and hides the original, so the
     # visible copy is the one a user clicks.
     _TAB_LINK = "ul[data-nb-tests-id='object-details-header-tabs-ul'] a[role='tab'][aria-controls='{tab_id}']:visible"
+
+    # This button is in the header of each panel that groups its rows, such as Custom Fields.
+    _COLLAPSE_ALL_BUTTON = "[data-nb-toggle='collapse-all']"
 
     def __init__(self, page, base_url):
         """Fail fast on a subclass that forgot to set `DETAIL_PATH` or `VERBOSE_NAME`."""
@@ -109,6 +113,11 @@ class DetailPage(BasePage):
         panel = self._tab_panel(tab_id, title)
         expect(panel).to_be_visible()
         expect(panel).to_contain_text(text)
+
+    def collapsible_groups(self, tab_id, title):
+        """Return the `CollapsibleGroups` of the panel titled *title* in the tab *tab_id*, e.g. "Custom Fields" in "main"."""
+        panel = self._tab_panel(tab_id, title)
+        return CollapsibleGroups(self, root=panel, button=panel.locator(self._COLLAPSE_ALL_BUTTON))
 
     # -------------------------------------------------------------------------
     # Relationships panel
