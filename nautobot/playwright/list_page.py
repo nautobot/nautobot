@@ -76,6 +76,13 @@ class ListPage(BasePage):
     _ASSIGNMENT_MODAL = "#dynamic_group_assignment_modal"
     _ADD_TO_GROUPS = "select[name='add_to_groups']"
     _ASSIGNMENT_APPLY = "#dynamic_group_assignment_form button[type='submit']"
+    # The page size dropdown in the paginator. Picking a size reloads the table over HTMX and adds the new URL to the
+    # browser history.
+    _PAGE_SIZE_SELECT = "#paginator select#per_page"
+    # The server adds the `selected` attribute to the option for the page size that it rendered. The select's value
+    # changes as soon as the user picks an option, before the request that applies it, so only this attribute shows
+    # that the new size has loaded.
+    _RENDERED_PAGE_SIZE = "#paginator select#per_page option[value='{size}'][selected]"
     # The per-row overview toggle.
     _OVERVIEW_TOGGLE = "button.nb-overview-toggle"
     # Every overview fragment request, for routing and response waits.
@@ -133,6 +140,15 @@ class ListPage(BasePage):
     def expect_row_count(self, expected):
         """Assert (auto-retrying) that the table shows exactly *expected* data rows."""
         expect(self.page.locator(self._DATA_ROWS)).to_have_count(expected)
+
+    def select_page_size(self, size):
+        """Pick *size* in the page size dropdown and wait until the list has loaded at that size."""
+        self.page.locator(self._PAGE_SIZE_SELECT).select_option(str(size))
+        self.expect_page_size(size)
+
+    def expect_page_size(self, size):
+        """Assert (auto-retrying) that the server rendered the list at page size *size*."""
+        expect(self.page.locator(self._RENDERED_PAGE_SIZE.format(size=size))).to_have_count(1)
 
     def get_table_column_headers(self) -> list:
         """Text of all column headers, empty for the columns that have none (e.g. the checkbox or overview column).
