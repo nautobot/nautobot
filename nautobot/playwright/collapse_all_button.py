@@ -10,9 +10,9 @@ A subclass defines a `groups` fixture that opens the page under test and returns
             detail.navigate(created_device_with_grouped_fields["device"]["id"])
             return detail.collapsible_groups("main", "Custom Fields")
 
-The page must have at least two groups. The browser saves the collapsed groups in
-localStorage. Every test starts in a new browser context, so no test starts with groups that
-an earlier test collapsed.
+The page must have at least two groups. The page saves in localStorage whether each group is
+collapsed or expanded. Every test starts in a new browser context, which has its own
+localStorage, so no test starts with groups that an earlier test collapsed.
 """
 
 import pytest
@@ -48,6 +48,7 @@ class CollapseAllButtonTestCase:
 
     def test_expand_all_button_expands_all(self, groups):
         """Clicking "Expand All Groups" expands every group."""
+        groups.expect_all_expanded()
         groups.collapse_all()
         groups.expect_all_collapsed()
 
@@ -57,6 +58,7 @@ class CollapseAllButtonTestCase:
 
     def test_collapse_all_button_changes_text_to_expand_all_groups_string_after_all_groups_are_collapsed(self, groups):
         """The button's text changes to "Expand All Groups" once every group is collapsed."""
+        groups.expect_all_expanded()
         groups.collapse_all()
         groups.expect_all_collapsed()
 
@@ -64,6 +66,8 @@ class CollapseAllButtonTestCase:
 
     def test_collapse_state_persists_after_revisit_to_page(self, groups):
         """After a reload, the groups are still collapsed, or still expanded, as the user left them."""
+        groups.expect_all_expanded()
+
         # The button's text changes right after the browser saves the state, so check the text before each reload.
         groups.collapse_all()
         groups.expect_all_collapsed()
@@ -78,7 +82,7 @@ class CollapseAllButtonTestCase:
         groups.expect_all_expanded()
 
     def test_collapse_all_from_mixed_state_collapses_every_group(self, groups):
-        """Clicking "Collapse All Groups" collapses every group when a reload restored one expanded group and the rest collapsed."""
+        """Clicking "Collapse All Groups" collapses every group, even when only the first group is expanded after a reload."""
         groups.collapse_all()
         groups.expect_all_collapsed()
         groups.expand_first_group()

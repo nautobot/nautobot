@@ -96,7 +96,7 @@ class DeviceDetailTestCase:
 
 
 class DeviceDetailCustomFieldsCollapseAndExpandButton(collapse_all_button.CollapseAllButtonTestCase):
-    """The Custom Fields panel's Collapse All Groups button, through the shared collapse button tests."""
+    """Run the shared collapse button tests on the Custom Fields panel."""
 
     @pytest.fixture
     def groups(self, auth_page, base_url, created_device_with_grouped_fields):
@@ -107,7 +107,7 @@ class DeviceDetailCustomFieldsCollapseAndExpandButton(collapse_all_button.Collap
 
 
 class DeviceDetailComputedFieldsCollapseAndExpandButton(collapse_all_button.CollapseAllButtonTestCase):
-    """The Computed Fields panel's Collapse All Groups button, through the shared collapse button tests."""
+    """Run the shared collapse button tests on the Computed Fields panel."""
 
     @pytest.fixture
     def groups(self, auth_page, base_url, created_device_with_grouped_fields):
@@ -118,7 +118,7 @@ class DeviceDetailComputedFieldsCollapseAndExpandButton(collapse_all_button.Coll
 
 
 class DeviceDetailComputedFieldsAndCustomFieldsCollapseAndExpandButton:
-    """The Custom Fields and Computed Fields panels, each with its own Collapse All Groups button."""
+    """The Collapse All Groups button of one panel does not change the groups of the other panel."""
 
     # pytest collects a class by its name only if the name starts with "Test" or ends in "TestCase".
     __test__ = True

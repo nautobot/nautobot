@@ -41,7 +41,7 @@ class DetailPage(BasePage):
     # visible copy is the one a user clicks.
     _TAB_LINK = "ul[data-nb-tests-id='object-details-header-tabs-ul'] a[role='tab'][aria-controls='{tab_id}']:visible"
 
-    # In the header of a panel that groups its rows, such as Custom Fields.
+    # This button is in the header of each panel that groups its rows, such as Custom Fields.
     _COLLAPSE_ALL_BUTTON = "[data-nb-toggle='collapse-all']"
 
     def __init__(self, page, base_url):

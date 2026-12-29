@@ -110,10 +110,10 @@ def created_pdu(create_object, created_device):
 
 @pytest.fixture
 def created_device_with_grouped_fields(create_object, created_device):
-    """created_device, plus custom fields and computed fields for devices, each kind in two groups.
+    """created_device, plus two groups of custom fields and two groups of computed fields that apply to devices.
 
-    Its Custom Fields and Computed Fields panels each have at least two collapsible groups. A panel shows a
-    custom field that has no value, so the device needs none.
+    The device's Custom Fields panel and Computed Fields panel each have at least two collapsible groups. The
+    Custom Fields panel also shows fields that have no value, so this fixture does not set values on the device.
     """
     unique = unique_name()
     for group in ("A", "B"):
