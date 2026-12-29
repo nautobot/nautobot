@@ -1,0 +1,4 @@
+Added a `reload` method to the Playwright `BasePage`, which reloads the current page and waits for it to load.
+Added a `collapsible_groups` method to the Playwright `DetailPage`, which returns the collapsible groups of a panel.
+Added a `CollapsibleGroups` class to `nautobot.playwright.collapsible_groups`, for a table of collapsible groups and its "Collapse All Groups" button.
+Added a `CollapseAllButtonTestCase` class to `nautobot.playwright.collapse_all_button`, with shared tests for a "Collapse All Groups" button.
