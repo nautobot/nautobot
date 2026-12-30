@@ -39,6 +39,9 @@ class ListPage(BasePage):
     # A data row is a body row with a pk checkbox, which excludes the empty-state row
     # rendered when a list has no results. Reference this constant, never inline it.
     _DATA_ROWS = f"table tbody tr:has({_PK_CHECKBOX})"
+    # Contains the page links and the "Go to page" input only when the list has more than one page.
+    _PAGINATOR = "#paginator"
+    _ACTIVE_PAGE = f"{_PAGINATOR} .page-item.active"
 
     # The filter drawer and its dynamic-filter UI render identically on every list view.
     _FILTER_TOGGLE = "button#id__filterbtn"
@@ -170,6 +173,57 @@ class ListPage(BasePage):
     def expect_no_column(self, label):
         """Assert (auto-retrying) that no column in the table is headed *label*."""
         expect(self._column_header(label)).to_have_count(0)
+
+    # -------------------------------------------------------------------------
+    # Paginator. It updates through HTMX without a page load, so call `expect_page_number` after each action.
+    # -------------------------------------------------------------------------
+
+    def _go_to_page_input(self, include_hidden=False):
+        """Return the locator of the "Go to page" number input."""
+        return self.page.locator(self._PAGINATOR).get_by_role(
+            "spinbutton", name="Go to page", include_hidden=include_hidden
+        )
+
+    def _paginator_link(self, name):
+        """Return the locator of the paginator link with the accessible name *name*."""
+        return self.page.locator(self._PAGINATOR).get_by_role("link", name=name, exact=True)
+
+    def go_to_page_with_enter(self, number):
+        """Type *number* into the "Go to page" input and press Enter."""
+        self._go_to_page_input().fill(str(number))
+        self._go_to_page_input().press("Enter")
+
+    def go_to_page_with_button(self, number):
+        """Type *number* into the "Go to page" input and click the button next to it."""
+        self._go_to_page_input().fill(str(number))
+        self._paginator_link("Go to page").click()
+
+    def click_page_number(self, number):
+        """Click the paginator link to page *number*."""
+        self._paginator_link(str(number)).click()
+
+    def click_previous_page(self):
+        """Click the Previous («) link in the paginator."""
+        self._paginator_link("Previous").click()
+
+    def click_next_page(self):
+        """Click the Next (») link in the paginator."""
+        self._paginator_link("Next").click()
+
+    def expect_go_to_page_input(self):
+        """Assert (auto-retrying) that the "Go to page" input is visible."""
+        expect(self._go_to_page_input()).to_be_visible()
+
+    def expect_no_go_to_page_input(self):
+        """Assert (auto-retrying) that the paginator is visible and does not contain the "Go to page" input."""
+        expect(self.page.locator(self._PAGINATOR)).to_be_visible()
+        expect(self._go_to_page_input(include_hidden=True)).to_have_count(0)
+
+    def expect_page_number(self, number):
+        """Assert (auto-retrying) that page *number* is the active page and is the `page` value in the URL."""
+        expect(self.page.locator(self._ACTIVE_PAGE)).to_have_text(str(number))
+        # Match the whole parameter, because "page=1" is also a part of "per_page=1".
+        expect(self.page).to_have_url(re.compile(rf"[?&]page={number}(&|$)"))
 
     # -------------------------------------------------------------------------
     # Table configuration drawer
