@@ -1,0 +1,1 @@
+Fixed bulk deletion of Prefix objects (including list-view bulk delete jobs) so child Prefixes, IP addresses, and IP address ranges are reparented to the closest surviving ancestor, matching single-object `Prefix.delete()` behavior.
