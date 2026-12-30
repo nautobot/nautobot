@@ -2,6 +2,7 @@ import re
 
 from django.core.exceptions import ValidationError
 from django.core.validators import validate_ipv46_address
+from django.db import transaction
 from django.db.models import ProtectedError, Q
 import netaddr
 
@@ -198,6 +199,48 @@ class BaseNetworkQuerySet(RestrictedQuerySet):
 class PrefixQuerySet(LocationToLocationsQuerySetMixin, BaseNetworkQuerySet):
     """Queryset for `Prefix` objects."""
 
+    def delete(self):
+        """
+        Reparent child Prefixes, IPAddresses, and IPAddressRanges to the closest surviving
+        ancestor before deleting, mirroring Prefix.delete() for bulk deletes.
+        """
+        from nautobot.ipam.models import IPAddress, IPAddressRange
+
+        with transaction.atomic():
+            prefixes = list(self)
+            prefix_by_pk = {prefix.pk: prefix for prefix in prefixes}
+            parent_by_pk = {prefix.pk: prefix.parent_id for prefix in prefixes}
+            deleted_pks = list(parent_by_pk)
+
+            def surviving_parent(pk):
+                parent_id = parent_by_pk[pk]
+                while parent_id in parent_by_pk:
+                    parent_id = parent_by_pk[parent_id]
+                return parent_id
+
+            replacement = {pk: surviving_parent(pk) for pk in parent_by_pk}
+            for old_parent_id, new_parent_id in replacement.items():
+                self.model.objects.filter(parent_id=old_parent_id).exclude(pk__in=deleted_pks).update(
+                    parent_id=new_parent_id
+                )
+
+            for related_model, label in ((IPAddress, "IP Address"), (IPAddressRange, "IP Address Range")):
+                for old_parent_id, new_parent_id in replacement.items():
+                    children = related_model.objects.filter(parent_id=old_parent_id)
+                    if not children.exists():
+                        continue
+                    if new_parent_id is None:
+                        raise ProtectedError(
+                            msg=(
+                                f"Cannot delete Prefix {prefix_by_pk[old_parent_id]} because it has child "
+                                f"{label} objects that would no longer have a valid parent: "
+                            ),
+                            protected_objects=children,
+                        )
+                    children.update(parent_id=new_parent_id)
+
+            return super().delete()
+
     def net_equals(self, *prefixes):
         query = Q()
         for prefix in prefixes:
@@ -288,58 +331,6 @@ class PrefixQuerySet(LocationToLocationsQuerySetMixin, BaseNetworkQuerySet):
             )
 
         return super().exclude(*args, **kwargs)
-
-    # TODO(jathan): This was copied from `Prefix.delete()` but this won't work in the same way.
-    # Currently the issue is with `queryset.delete()` on bulk delete view from list view, how do we
-    # reference the "parent" that was deleted here? It's not in context on the `ProtectedError`.
-    # raised. This comment can be deleted after this has been successfully unit-tested.
-    def delete(self, *args, **kwargs):
-        """
-        A Prefix with children will be impossible to delete and raise a `ProtectedError`.
-
-        If a Prefix has children, this catch the error and explicitly update the
-        `protected_objects` from the exception setting their parent to the old parent of this
-        prefix, and then this prefix will be deleted.
-        """
-
-        try:
-            return super().delete(*args, **kwargs)
-        except ProtectedError as err:
-            # This will be either IPAddress or Prefix.
-            protected_instance = next(iter(err.protected_objects))
-            protected_model = protected_instance._meta.model
-            protected_parent = protected_instance.parent
-            new_parent = protected_parent.parent_id
-
-            # Prepare a queryset for the protected objects.
-            protected_pks = (po.pk for po in err.protected_objects)
-            protected_objects = protected_model.objects.filter(pk__in=protected_pks)
-
-            # IPAddress objects must have a parent.
-            if protected_model._meta.model_name == "ipaddress" and new_parent is None:
-                # If any of the child IPs would have a null parent after this change, raise an
-                # error.
-                raise ProtectedError(
-                    msg=(
-                        f"Cannot delete Prefix {protected_parent} because it has child IPAddress"
-                        " objects that would no longer have a parent."
-                    ),
-                    protected_objects=err.protected_objects,
-                ) from err
-
-            if protected_model._meta.model_name == "ipaddressrange" and new_parent is None:
-                raise ProtectedError(
-                    msg=(
-                        f"Cannot delete Prefix {protected_parent} because it has child IPAddressRange"
-                        " objects that would no longer have a parent."
-                    ),
-                    protected_objects=err.protected_objects,
-                ) from err
-
-            # Update protected objects to use grand-parent of the parent Prefix and delete the old
-            # parent. This should be equivalent at the row level of saying `parent=self.parent`.
-            protected_objects.update(parent=new_parent)
-            return super().delete(*args, **kwargs)
 
     def _validate_cidr(self, value):
         """

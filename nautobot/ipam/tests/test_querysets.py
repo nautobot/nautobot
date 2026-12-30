@@ -3,6 +3,7 @@ from unittest import skipIf
 
 from django.contrib.contenttypes.models import ContentType
 from django.db import connection, transaction
+from django.db.models import ProtectedError
 import netaddr
 
 from nautobot.core.testing import TestCase
@@ -907,3 +908,79 @@ class IPAddressRangeQuerySetTestCase(TestCase):
         queryset = IPAddressRange.objects.filter(pk__in=[zeros.pk, other.pk])
         self.assertQuerySetEqual(queryset.filter(start_address=netaddr.IPAddress("::")), [zeros])
         self.assertQuerySetEqual(queryset.exclude(start_address=netaddr.IPAddress("::")), [other])
+
+
+class PrefixQuerySetDeleteTestCase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.namespace = Namespace.objects.create(name="Prefix Bulk Delete Test")
+        cls.prefix_status = Status.objects.get_for_model(Prefix).first()
+        cls.ip_status = Status.objects.get_for_model(IPAddress).first()
+        cls.range_status = Status.objects.get_for_model(IPAddressRange).first()
+
+    def _create_hierarchy(self):
+        root = Prefix.objects.create(
+            prefix="10.0.0.0/8",
+            namespace=self.namespace,
+            status=self.prefix_status,
+            type=choices.PrefixTypeChoices.TYPE_CONTAINER,
+        )
+        container = Prefix.objects.create(
+            prefix="10.1.0.0/16",
+            namespace=self.namespace,
+            status=self.prefix_status,
+            type=choices.PrefixTypeChoices.TYPE_CONTAINER,
+        )
+        network = Prefix.objects.create(
+            prefix="10.1.1.0/24",
+            namespace=self.namespace,
+            status=self.prefix_status,
+            type=choices.PrefixTypeChoices.TYPE_CONTAINER,
+        )
+        pool = Prefix.objects.create(
+            prefix="10.1.1.0/26",
+            namespace=self.namespace,
+            status=self.prefix_status,
+            type=choices.PrefixTypeChoices.TYPE_POOL,
+        )
+        ip = IPAddress.objects.create(address="10.1.1.5/32", namespace=self.namespace, status=self.ip_status)
+        ip_range = IPAddressRange.objects.create(
+            start_address="10.1.1.10",
+            end_address="10.1.1.20",
+            namespace=self.namespace,
+            status=self.range_status,
+        )
+        return root, container, network, pool, ip, ip_range
+
+    def test_queryset_delete_reparents_children_to_surviving_ancestor(self):
+        root, container, network, pool, ip, ip_range = self._create_hierarchy()
+        self.assertEqual(pool.parent, network)
+        self.assertEqual(ip.parent, pool)
+        self.assertEqual(ip_range.parent, pool)
+
+        Prefix.objects.filter(pk__in=[container.pk, pool.pk]).delete()
+
+        network.refresh_from_db()
+        ip.refresh_from_db()
+        ip_range.refresh_from_db()
+        self.assertFalse(Prefix.objects.filter(pk__in=[container.pk, pool.pk]).exists())
+        self.assertEqual(network.parent, root)
+        self.assertEqual(ip.parent, network)
+        self.assertEqual(ip_range.parent, network)
+
+    def test_queryset_delete_protects_orphaned_children(self):
+        top = Prefix.objects.create(
+            prefix="10.9.0.0/24",
+            namespace=self.namespace,
+            status=self.prefix_status,
+            type=choices.PrefixTypeChoices.TYPE_NETWORK,
+        )
+        ip = IPAddress.objects.create(address="10.9.0.1/32", namespace=self.namespace, status=self.ip_status)
+        self.assertEqual(ip.parent, top)
+
+        with self.assertRaises(ProtectedError):
+            Prefix.objects.filter(pk=top.pk).delete()
+
+        self.assertTrue(Prefix.objects.filter(pk=top.pk).exists())
+        ip.refresh_from_db()
+        self.assertEqual(ip.parent, top)
