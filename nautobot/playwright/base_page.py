@@ -30,8 +30,8 @@ class BasePage:
     _ENCLOSING_CARD = "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' card ')][1]"
     # One element per message. A toast stays in the DOM after it hides, so check visibility, not presence.
     _FLASH_MESSAGES = "#header_messages .alert, #toast-messages .toast"
-    # `inc/media_failure.html` adds this banner to <body> when a stylesheet or script that calls its
-    # `nb.media.handleFailure` function on error does not load.
+    # `nb.media.handleFailure`, defined in `inc/media_failure.html`, adds this banner to <body>. A <link> or <script>
+    # tag calls it from `onerror` when its file does not load. A tag without that `onerror` never causes the banner.
     _STATIC_MEDIA_FAILURE_BANNER = ".media-failure-banner"
     _HAS_STATIC_MEDIA_FAILURE_HANDLER = "typeof window.nb?.media?.handleFailure === 'function'"
     # The page title star marks itself as the button tracking the current URL, so it needs no structural scoping.

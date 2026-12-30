@@ -1,7 +1,5 @@
 """The "Static Media Failure" banner, which a page shows when one of its static files does not load."""
 
-import re
-
 from playwright.sync_api import expect
 import pytest
 
@@ -23,11 +21,10 @@ class StaticMediaFailureTestCase:
 
     @pytest.mark.parametrize("path", PAGES)
     def test_for_static_media_failure(self, auth_page, base_url, path):
-        """The page opens without a redirect, and all its static files load."""
+        """The page opens without a redirect and does not show the banner."""
         response = auth_page.goto(path)
         assert response.status == 200, f"Expected 200 from {path}, got {response.status}"
-        # GraphiQL can add a fragment to the URL.
-        expect(auth_page).to_have_url(re.compile(rf"^{re.escape(base_url + path)}(#.*)?$"))
+        expect(auth_page).to_have_url(f"{base_url}{path}")
         BasePage(auth_page, base_url).expect_no_static_media_failure()
 
     @pytest.mark.behavioral
