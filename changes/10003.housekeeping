@@ -1,0 +1,1 @@
+Replaced the Selenium static media failure tests with their Playwright equivalents.

@@ -30,6 +30,10 @@ class BasePage:
     _ENCLOSING_CARD = "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' card ')][1]"
     # One element per message. A toast stays in the DOM after it hides, so check visibility, not presence.
     _FLASH_MESSAGES = "#header_messages .alert, #toast-messages .toast"
+    # `nb.media.handleFailure`, defined in `inc/media_failure.html`, adds this banner to <body>. A <link> or <script>
+    # tag calls it from `onerror` when its file does not load. A tag without that `onerror` never causes the banner.
+    _STATIC_MEDIA_FAILURE_BANNER = ".media-failure-banner"
+    _HAS_STATIC_MEDIA_FAILURE_HANDLER = "typeof window.nb?.media?.handleFailure === 'function'"
     # The page title star marks itself as the button tracking the current URL, so it needs no structural scoping.
     _FAVORITE_STAR = "[data-nb-favorite-current]"
     # One anchor per entry in the sidenav favorites flyout, whose `href` is the favorited link.
@@ -112,6 +116,21 @@ class BasePage:
     def expect_flash_message(self, text):
         """Assert (auto-retrying) that a visible flash message contains *text*."""
         expect(self.page.locator(self._FLASH_MESSAGES).filter(has_text=text)).to_be_visible()
+
+    def fail_static_file(self, path):
+        """Make requests for the static file *path*, e.g. "dist/css/nautobot.css", return 404 on later page loads."""
+        self.page.route(f"**/static/{path}*", lambda route: route.fulfill(status=404, body=""))
+
+    def expect_static_media_failure(self):
+        """Assert (auto-retrying) that the page shows the "Static Media Failure" banner."""
+        expect(self.page.locator(self._STATIC_MEDIA_FAILURE_BANNER)).to_be_visible()
+
+    def expect_no_static_media_failure(self):
+        """Assert that the page can show the "Static Media Failure" banner, and that it does not show it."""
+        assert self.page.evaluate(self._HAS_STATIC_MEDIA_FAILURE_HANDLER), (
+            f"{self.page.url} has no static media failure handler, so it can never show the banner"
+        )
+        expect(self.page.locator(self._STATIC_MEDIA_FAILURE_BANNER)).to_have_count(0)
 
     def fill_input(self, field_name, value):
         """Type *value* into the text input or textarea named *field_name*."""

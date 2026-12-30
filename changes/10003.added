@@ -1,0 +1,2 @@
+Added a `fail_static_file` method to the Playwright `BasePage`, which makes requests for one static file return 404.
+Added `expect_static_media_failure` and `expect_no_static_media_failure` methods to the Playwright `BasePage`, which check whether the page shows the "Static Media Failure" banner.
