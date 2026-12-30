@@ -1,5 +1,7 @@
 """Page object for the Locations list view (/dcim/locations/)."""
 
+from playwright.sync_api import expect
+
 from nautobot.playwright.list_page import ListPage
 
 
@@ -20,3 +22,8 @@ class LocationsPage(ListPage):
         self.open_filter_drawer()
         self.pick_filter_value("parent", parent_name, exact=False)
         self.apply_filters()
+
+    def expect_only_location(self, name):
+        """Assert (auto-retrying) that the table shows one row, and that it is the location *name*."""
+        self.expect_row_count(1)
+        expect(self.data_row()).to_contain_text(name)
