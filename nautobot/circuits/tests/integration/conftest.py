@@ -25,5 +25,5 @@ def created_circuit_type(create_object):
 
 @pytest.fixture
 def circuit_status(status_for):
-    """An existing status that is valid for circuits. The test does not own it, so teardown does not delete it."""
+    """An existing status that is valid for circuits. The test did not create it, so teardown does not delete it."""
     return status_for("circuits.circuit")
