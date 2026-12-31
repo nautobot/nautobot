@@ -1,0 +1,1 @@
+Added `go_to_page_with_enter`, `go_to_page_with_button`, `click_page_number`, `click_previous_page`, `click_next_page`, `expect_go_to_page_input`, `expect_no_go_to_page_input`, `expect_page_number` and `expect_only_row` to `nautobot.playwright.list_page.ListPage`.
