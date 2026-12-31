@@ -137,6 +137,11 @@ class ListPage(BasePage):
         """Assert (auto-retrying) that the table shows exactly *expected* data rows."""
         expect(self.page.locator(self._DATA_ROWS)).to_have_count(expected)
 
+    def expect_only_row(self, name):
+        """Assert (auto-retrying) that the table shows one data row, and that its link text is exactly *name*."""
+        self.expect_row_count(1)
+        expect(self.data_row().get_by_role("link", name=name, exact=True)).to_be_visible()
+
     def get_table_column_headers(self) -> list:
         """Text of all column headers, empty for the columns that have none (e.g. the checkbox or overview column).
 

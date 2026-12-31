@@ -34,11 +34,11 @@ class PaginatorTestCase:
 
         locations.go_to_page_with_enter(2)
         locations.expect_page_number(2)
-        locations.expect_only_location(second_child["name"])
+        locations.expect_only_row(second_child["name"])
 
         locations.go_to_page_with_button(1)
         locations.expect_page_number(1)
-        locations.expect_only_location(first_child["name"])
+        locations.expect_only_row(first_child["name"])
 
     @pytest.mark.behavioral
     def test_page_links_pagination(self, auth_page, base_url, created_location_tree):
@@ -49,12 +49,12 @@ class PaginatorTestCase:
 
         locations.click_page_number(2)
         locations.expect_page_number(2)
-        locations.expect_only_location(second_child["name"])
+        locations.expect_only_row(second_child["name"])
 
         locations.click_previous_page()
         locations.expect_page_number(1)
-        locations.expect_only_location(first_child["name"])
+        locations.expect_only_row(first_child["name"])
 
         locations.click_next_page()
         locations.expect_page_number(2)
-        locations.expect_only_location(second_child["name"])
+        locations.expect_only_row(second_child["name"])
