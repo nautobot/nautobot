@@ -13,6 +13,8 @@ from nautobot.playwright.base_page import BasePage
 class BulkDeletePage(BasePage):
     """The confirmation page for deleting the objects selected on a list view."""
 
+    # The confirmation page lists the selected ids as hidden pk inputs.
+    _BULK_DELETE_PKS = "form input[type='hidden'][name='pk']"
     _BULK_DELETE_CONFIRM = "button[name='_confirm'][type='submit']"
     _BULK_DELETE_WARNING = "#confirm-bulk-deletion"
 
@@ -22,6 +24,10 @@ class BulkDeletePage(BasePage):
             f"The following operation will delete {count} "
         )
         expect(self.page.locator(self._BULK_DELETE_CONFIRM)).to_contain_text(f"Delete these {count} ")
+
+    def get_bulk_delete_pks(self) -> list:
+        """IDs of the objects the confirmation page will delete, read from its hidden pk inputs. Reads once, with no retry."""
+        return [pk.get_attribute("value") for pk in self.page.locator(self._BULK_DELETE_PKS).all()]
 
     def confirm_bulk_delete(self) -> str:
         """Confirm the deletion and return the job result ID as soon as the browser starts loading the job result page."""

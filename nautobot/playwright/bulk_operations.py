@@ -25,8 +25,8 @@ from nautobot.playwright.job_result_page import JobResultPage
 from nautobot.playwright.list_page import ListPage
 
 
-# restore_page_size: the cross-page tests save a page size of 1 to the user's config.
-# require_celery_worker: twelve tests start a job, which runs only on a Celery worker.
+# restore_page_size: the tests that set `per_page` save that page size to the user's config.
+# require_celery_worker: fourteen tests start a job, which runs only on a Celery worker.
 @pytest.mark.usefixtures("restore_page_size", "require_celery_worker")
 @pytest.mark.behavioral
 class BulkOperationsTestCase:
@@ -115,6 +115,17 @@ class BulkOperationsTestCase:
             self.list_page.pick_filter_value(field, value, exact=False)
         self.list_page.apply_filters()
 
+    def select_rows_on_first_of_many_pages(self) -> list:
+        """Open the list with two records per page, check the header checkbox, and return the IDs of the two records on the page."""
+        page_size = 2
+        if self.expected_counts["all"] <= page_size:
+            pytest.fail(f"setup_items must create more than {page_size} records, so that the list has a second page.")
+        self.go_to_model_list_page(per_page=page_size)
+        self.list_page.expect_row_count(page_size)
+        page_pks = self.list_page.get_data_row_pks()
+        self.list_page.select_all_rows()
+        return page_pks
+
     def edit_and_apply(self):
         """Fill in model_edit_data on the bulk edit form, submit it, and wait for the job to finish."""
         for field_name, field_value in self.model_edit_data.items():
@@ -164,6 +175,21 @@ class BulkOperationsTestCase:
         self.edit_and_apply()
 
         self.assert_edited_count(self.expected_counts["all"])
+
+    def test_bulk_edit_current_page_only(self):
+        """Checking the header checkbox on a list with several pages edits the records on the open page, and no other."""
+        page_pks = self.select_rows_on_first_of_many_pages()
+        self.list_page.click_edit_selected()
+        self.bulk_edit_page.expect_url_contains(f"{self.list_page.list_url_path}edit/")
+        self.bulk_edit_page.expect_bulk_edit_count(len(page_pks))
+        form_pks = self.bulk_edit_page.get_bulk_edit_pks()
+        assert sorted(form_pks) == sorted(page_pks), f"The form edits {form_pks}, but the page listed {page_pks}"
+
+        self.edit_and_apply()
+
+        self.assert_edited_count(len(page_pks))
+        for pk in page_pks:
+            self.assert_edited_count(1, id=pk)
 
     def test_bulk_edit_one_item(self):
         """Editing one selected row edits exactly one record."""
@@ -258,6 +284,24 @@ class BulkOperationsTestCase:
 
         self.go_to_model_list_page()
         self.list_page.expect_row_count(0)
+
+    def test_bulk_delete_current_page_only(self):
+        """Checking the header checkbox on a list with several pages deletes the records on the open page, and no other."""
+        page_pks = self.select_rows_on_first_of_many_pages()
+        self.list_page.click_delete_selected()
+        self.bulk_delete_page.expect_url_contains(f"{self.list_page.list_url_path}delete/")
+        self.bulk_delete_page.expect_bulk_delete_count(len(page_pks))
+        form_pks = self.bulk_delete_page.get_bulk_delete_pks()
+        assert sorted(form_pks) == sorted(page_pks), f"The form deletes {form_pks}, but the page listed {page_pks}"
+
+        self.confirm_delete()
+        self.assert_remaining_count(self.expected_counts["all"] - len(page_pks))
+        for pk in page_pks:
+            self.assert_remaining_count(0, id=pk)
+
+        # The list above saved its page size to the user's config. Ask for a page size that fits all of this test's records.
+        self.go_to_model_list_page(per_page=self.expected_counts["all"])
+        self.list_page.expect_row_count(self.expected_counts["all"] - len(page_pks))
 
     def test_bulk_delete_one_item(self):
         """Deleting one selected row deletes exactly one record."""

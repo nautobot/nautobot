@@ -130,6 +130,14 @@ class ListPage(BasePage):
         """
         return self.page.locator(self._DATA_ROWS).count()
 
+    def get_data_row_pks(self) -> list:
+        """Return the IDs of the objects in the data rows on the current page, read from their pk checkboxes.
+
+        Reads once, with no retry. Call `expect_row_count` first, so that the rows have loaded.
+        """
+        checkboxes = self.page.locator(f"{self._DATA_ROWS} {self._PK_CHECKBOX}")
+        return [checkbox.get_attribute("value") for checkbox in checkboxes.all()]
+
     def expect_row_count(self, expected):
         """Assert (auto-retrying) that the table shows exactly *expected* data rows."""
         expect(self.page.locator(self._DATA_ROWS)).to_have_count(expected)
