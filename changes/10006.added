@@ -1,0 +1,3 @@
+Added a `get_data_row_pks` method to the Playwright `ListPage`, which returns the IDs of the objects on the current page.
+Added a `get_bulk_delete_pks` method to the Playwright `BulkDeletePage`, which returns the IDs of the objects that the confirmation page will delete.
+Added a `select_rows_on_first_of_many_pages` method to the Playwright `BulkOperationsTestCase`, which selects the rows on the first page with the header checkbox and returns their IDs.

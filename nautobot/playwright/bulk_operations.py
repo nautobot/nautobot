@@ -299,7 +299,8 @@ class BulkOperationsTestCase:
         for pk in page_pks:
             self.assert_remaining_count(0, id=pk)
 
-        # The list above saved its page size to the user's config. Ask for a page size that fits all of this test's records.
+        # The `per_page=2` request above saved a page size of 2 to the user's config, so a list opened
+        # without `per_page` would show two records. Ask for a page size that fits all of this test's records.
         self.go_to_model_list_page(per_page=self.expected_counts["all"])
         self.list_page.expect_row_count(self.expected_counts["all"] - len(page_pks))
 
