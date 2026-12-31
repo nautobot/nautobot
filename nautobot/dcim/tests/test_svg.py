@@ -1,7 +1,11 @@
 """Unit tests for DCIM SVG rendering helpers."""
 
+from decimal import Decimal
 import functools
 import re
+from types import SimpleNamespace
+from unittest import mock
+import uuid
 
 from django.test import SimpleTestCase, tag
 from django.utils.safestring import SafeString
@@ -10,6 +14,8 @@ from nautobot.core.testing import TestCase
 from nautobot.dcim.choices import InterfaceTypeChoices
 from nautobot.dcim.models import (
     Cable,
+    CablePath,
+    CableToCableTermination,
     CableType,
     Device,
     DeviceType,
@@ -360,6 +366,148 @@ class BreakoutDiagramSVGTest(SimpleTestCase):
         self.assertGreater(labeled._total_width(), bare._total_width())
         # Full labels are never truncated, so a longer label always reserves more width.
         self.assertGreater(longer.a_label_area_width, labeled.a_label_area_width)
+
+
+class _TraceStub:
+    """Named stand-in for a model instance, letting `CableTraceSVG` render without a database."""
+
+    def __init__(self, name, model, **attrs):
+        self.name = name
+        self.pk = uuid.uuid4()
+        self._meta = model._meta
+        self.__dict__.update(attrs)
+
+    def __str__(self):
+        return self.name
+
+
+@tag("unit")
+class CableTraceSVGConvergingBreakoutTest(SimpleTestCase):
+    """A breakout fan-out whose legs all rejoin, via a second breakout cable, on one far-end interface.
+
+    [origin] --1x2 breakout-- [Front A1/A2 | Rear A] --trunk-- [Rear B | Front B1/B2] --1x2 breakout-- [destination]
+    """
+
+    def setUp(self):
+        super().setUp()
+        origin = self._termination("origin", Interface)
+        destination = self._termination("destination", Interface)
+        panel_a, panel_b = (_TraceStub(name, Device, location=None) for name in ("Panel A", "Panel B"))
+        rear_a = self._termination("Rear A", RearPort, panel_a)
+        rear_b = self._termination("Rear B", RearPort, panel_b)
+        fronts_a = [self._termination(f"Front A{lane}", FrontPort, panel_a) for lane in (1, 2)]
+        fronts_b = [self._termination(f"Front B{lane}", FrontPort, panel_b) for lane in (1, 2)]
+
+        near_breakout = self._breakout_cable("near-breakout", origin, fronts_a)
+        trunk = self._cable("trunk")
+        far_breakout = self._breakout_cable("far-breakout", destination, fronts_b)
+
+        paths = []
+        for lane, (front_a, front_b) in enumerate(zip(fronts_a, fronts_b, strict=True), start=1):
+            path = mock.Mock(destination=destination, is_active=True, is_split=False, peer_connector=lane)
+            path.trace.return_value = [
+                (origin, near_breakout, front_a),
+                (rear_a, trunk, rear_b),
+                (front_b, far_breakout, destination),
+            ]
+            path.get_total_length.return_value = Decimal("7.0000")
+            paths.append(path)
+
+        content_type = self.enterContext(mock.patch("nautobot.dcim.svg.path_trace.ContentType"))
+        content_type.objects.get_for_model.side_effect = lambda termination: termination._meta
+        self.enterContext(mock.patch.object(CablePath.objects, "filter", return_value=paths))
+        far_rows = [row for row in near_breakout.terminations.all() if row.cable_end == "B"]
+        self.enterContext(mock.patch.object(CableToCableTermination.objects, "filter", return_value=far_rows))
+
+        self.origin = origin
+        self.paths = paths
+
+    def _render(self):
+        return CableTraceSVG(self.origin, cable_path=self.paths[0]).render()
+
+    @staticmethod
+    def _termination(name, model, parent=None):
+        return _TraceStub(name, model, parent=parent or _TraceStub(f"{name}-device", Device, location=None))
+
+    @staticmethod
+    def _cable(name, **attrs):
+        status = SimpleNamespace(name="Connected", color="4caf50")
+        return _TraceStub(name, Cable, **{"color": "", "type": "", "status": status, "cable_type_id": None, **attrs})
+
+    def _breakout_cable(self, name, a_termination, b_terminations):
+        """A 1x2 breakout cable with `a_termination` on A1 and `b_terminations` on B1 and B2."""
+        mapping = generate_cable_breakout_mapping(a_connectors=1, b_connectors=2, total_lanes=2)
+        cable_type = _TraceStub("1x2", CableType, mapping=mapping)
+        rows = [
+            SimpleNamespace(
+                cable_end=cable_end,
+                connector=connector,
+                termination=termination,
+                termination_id=termination.pk,
+                termination_type=termination._meta,
+            )
+            for cable_end, terminations in (("A", [a_termination]), ("B", b_terminations))
+            for connector, termination in enumerate(terminations, start=1)
+        ]
+        terminations = mock.Mock(**{"all.return_value": rows})
+        return self._cable(name, cable_type=cable_type, cable_type_id=cable_type.pk, terminations=terminations)
+
+    def test_footer_reports_completion_and_shared_length(self):
+        """With a single far end and equal-length legs, the trace has one end state and one length to report."""
+        svg = self._render()
+        self.assertIn("Trace completed", svg)
+        self.assertIn("Total segments: 3", svg)
+        self.assertIn("Total length: 7 Meters", svg)
+
+    def test_footer_omits_length_when_legs_differ(self):
+        """Legs of different lengths still complete the trace, but there is no single length to report."""
+        self.paths[1].get_total_length.return_value = Decimal("8.0000")
+        svg = self._render()
+        self.assertIn("Trace completed", svg)
+        self.assertIn("Total length: N/A", svg)
+
+    def test_footer_omits_segment_count_when_legs_differ(self):
+        """A leg with an extra hop still completes the trace, but there is no single segment count to report."""
+        extra_hop = (self._termination("Rear C", RearPort), self._cable("patch"), self._termination("Rear D", RearPort))
+        self.paths[1].trace.return_value.insert(1, extra_hop)
+        svg = self._render()
+        self.assertIn("Trace completed", svg)
+        self.assertIn("Total segments: N/A", svg)
+        # The legs reach the far breakout cable in different rows, so it is drawn once per leg.
+        self.assertEqual(svg.count("far-breakout"), 2)
+
+    def test_footer_stays_neutral_when_legs_do_not_share_a_destination(self):
+        """One leg reaching the far end doesn't complete the trace if another leg ends elsewhere, or nowhere."""
+        for destination in (None, self._termination("elsewhere", Interface)):
+            with self.subTest(destination=str(destination)):
+                self.paths[1].destination = destination
+                svg = self._render()
+                self.assertIn("Breakout fan-out", svg)
+                self.assertNotIn("Trace completed", svg)
+
+    def test_linear_dead_end_segment_count(self):
+        """A linear trace counts the segment `CablePath.trace()` pads out for a pass-through with no onward cable."""
+        front, rear = self._termination("Front", FrontPort), self._termination("Rear", RearPort)
+        path = mock.Mock(destination=None, is_split=False)
+        path.trace.return_value = [(self.origin, self._cable("patch"), front), (rear, None, None)]
+        path.get_total_length.return_value = None
+        svg = CableTraceSVG(self.origin, cable_path=path).render()
+        self.assertIn("Trace incomplete", svg)
+        self.assertIn("Total segments: 2", svg)
+
+    def test_far_breakout_cable_renders_as_fan_in(self):
+        """The far breakout cable is drawn as a fan-in mirroring the origin's fan-out, not as one straight bar."""
+        tops_by_bottom = {}
+        bottoms_by_top = {}
+        for x1, y1, x2, y2 in _line_endpoints(self._render()):
+            if x1 == x2:
+                continue
+            top, bottom = sorted([(x1, y1), (x2, y2)], key=lambda point: point[1])
+            tops_by_bottom.setdefault(bottom, set()).add(top)
+            bottoms_by_top.setdefault(top, set()).add(bottom)
+
+        self.assertEqual([len(ends) for ends in bottoms_by_top.values() if len(ends) > 1], [2], "one 2-way fan-out")
+        self.assertEqual([len(ends) for ends in tops_by_bottom.values() if len(ends) > 1], [2], "one 2-way fan-in")
 
 
 class CableTraceSVGTestCase(TestCase):

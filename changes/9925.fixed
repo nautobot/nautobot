@@ -1,0 +1,1 @@
+Fixed the cable trace diagram to show completion, total length, and a fan-in when all lanes of a breakout cable rejoin at the same destination.
