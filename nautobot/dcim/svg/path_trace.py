@@ -140,6 +140,8 @@ class CableTraceSVG:
                 "termination": far_end,
                 "connector_label": "",
                 "child_label": "",
+                "cable_path": self.cable_path,
+                "segment_count": len(self.traced_path),
                 "trace": self._expand_trace_segments(self.traced_path[1:]),
             }
         ]
@@ -217,11 +219,13 @@ class CableTraceSVG:
             termination = far_row.termination if far_row is not None else None
 
             leg_trace = []
+            segment_count = 0
             cable_path = path_by_peer_connector.get(far_connector)
             if cable_path is not None:
                 # Reconstruct the trace from the CablePath, stripping the first hop (the breakout
                 # cable itself) since the renderer's header already shows it.
                 full_trace = cable_path.trace()
+                segment_count = len(full_trace)
                 if len(full_trace) > 1:
                     leg_trace = self._expand_trace_segments(full_trace[1:])
 
@@ -239,6 +243,8 @@ class CableTraceSVG:
                     "termination": termination,
                     "connector_label": connector_label,
                     "child_label": child_label,
+                    "cable_path": cable_path,
+                    "segment_count": segment_count,
                     "trace": leg_trace,
                 }
             )
@@ -428,6 +434,7 @@ class CableTraceSVG:
              "arriving": [obj, ...], "departing": [obj, ...], "parent_key": str}
             {"type": "cable", "col": int, "cable": obj, "near": obj, "far": obj}
             {"type": "grouped_cable", "col": int, "colspan": int, "cable": obj, "near": obj, "far": obj}
+            {"type": "fan_in_cable", "col": int, "colspan": int, "cable": obj, "near_ends": [obj, ...]}
             {"type": "spanned", "col": int}  — covered by a grouped cell in a prior column
             {"type": "empty", "col": int}  — column padding where a shorter leg has ended
 
@@ -592,6 +599,14 @@ class CableTraceSVG:
                             "departing": [row[c]["departing"] for c in spanned],
                             "parent_key": group_key,
                         }
+                    elif self._is_fan_in([row[c] for c in spanned]):
+                        row[col_idx] = {
+                            "type": "fan_in_cable",
+                            "col": col_idx,
+                            "colspan": colspan,
+                            "cable": cell["cable"],
+                            "near_ends": [row[c]["near"] for c in spanned],
+                        }
                     else:  # cable shared across legs (a fan-in/fan-out trunk)
                         row[col_idx] = {
                             "type": "grouped_cable",
@@ -753,7 +768,7 @@ class CableTraceSVG:
             elif cell["type"] in ("passthrough_node", "grouped_passthrough_node"):
                 # Arriving termination + free text area + departing termination.
                 row_h = max(row_h, 2 * self.TERM_H + self.NODE_TEXT_AREA_H)
-            elif cell["type"] in ("cable", "grouped_cable"):
+            elif cell["type"] in ("cable", "grouped_cable", "fan_in_cable"):
                 row_h = max(row_h, self.CABLE_H)
         return row_h
 
@@ -775,6 +790,9 @@ class CableTraceSVG:
                     self._draw_cable(
                         dwg, self._group_cx(cell, col_centers), y, cell["cable"], cell.get("near"), cell.get("far")
                     )
+
+                elif cell["type"] == "fan_in_cable":
+                    self._draw_fan_in_cable(dwg, y, cell, col_centers)
 
                 elif cell["type"] == "node":
                     if cell["termination"] is None:
@@ -947,11 +965,18 @@ class CableTraceSVG:
         """True if both are the same non-None termination (shared port)."""
         return first is not None and second is not None and first.pk == second.pk
 
-    def _draw_termination_row(self, dwg, terminations, term_y, start_col, col_centers):
-        """Draw a grouped cell's termination boxes at `term_y`.
+    def _is_fan_in(self, cells):
+        """True if a cable shared by these `cable` cells is entered at several ports but left through one."""
+        near_end, far_end = cells[0]["near"], cells[0]["far"]
+        return all(self._same_termination(cell["far"], far_end) for cell in cells) and not all(
+            self._same_termination(cell["near"], near_end) for cell in cells
+        )
+
+    def _termination_runs(self, terminations, start_col, col_centers):
+        """Yield `(termination, center x)` for each termination box of a grouped cell.
 
         A run of consecutive columns sharing the same termination — a fan-in/fan-out trunk port
-        reached by several legs — is drawn once, centered over the columns it spans, rather than
+        reached by several legs — is yielded once, centered over the columns it spans, rather than
         redundantly per column. (All-or-nothing won't do: a grouped device can mix a shared trunk
         port with other, distinct ports.)
         """
@@ -964,8 +989,13 @@ class CableTraceSVG:
                 run_end += 1
             first_cx = col_centers[start_col + index]
             last_cx = col_centers[start_col + run_end - 1]
-            self._draw_termination_box(dwg, (first_cx + last_cx) / 2, term_y, termination)
+            yield termination, (first_cx + last_cx) / 2
             index = run_end
+
+    def _draw_termination_row(self, dwg, terminations, term_y, start_col, col_centers):
+        """Draw a grouped cell's termination boxes at `term_y`, one per run (see `_termination_runs`)."""
+        for termination, cx in self._termination_runs(terminations, start_col, col_centers):
+            self._draw_termination_box(dwg, cx, term_y, termination)
 
     def _draw_grouped_node_cell(self, dwg, y, cell, col_centers):
         """Draw a device box spanning multiple columns with side-by-side termination boxes at top."""
@@ -1020,6 +1050,31 @@ class CableTraceSVG:
         self._draw_cable_label(dwg, cx, y, bar_h, cable, near_end, far_end)
 
         return y + bar_h
+
+    def _draw_fan_in_cable(self, dwg, y, cell, col_centers):
+        """Draw a breakout cable on which several legs rejoin: the header's fan-out, upside down.
+
+        One branch per near-end port, labeled with its connector, converges on a short trunk that
+        leads down to the shared far end.
+        """
+        cable = cell["cable"]
+        cable_color = f"#{cable.color}" if cable.color else constants.COLOR_SECONDARY
+        is_connected = cable.status.name == "Connected"
+
+        trunk_cx = self._group_cx(cell, col_centers)
+        trunk_y = y + self.CABLE_H - self.BREAKOUT_TRUNK_H
+        near_ends = list(self._termination_runs(cell["near_ends"], cell["col"], col_centers))
+
+        segments = [((trunk_cx, trunk_y), (trunk_cx, y + self.CABLE_H))]
+        segments += [((trunk_cx, trunk_y), (cx, y)) for _, cx in near_ends]
+        self._draw_cable_fan(dwg, segments, cable_color, is_connected)
+        self._draw_cable_label(dwg, trunk_cx, trunk_y, self.BREAKOUT_TRUNK_H, cable)
+
+        for near_end, cx in near_ends:
+            near_row = self._cable_lane_info(cable, near_end)
+            if near_row is not None:
+                connector_label = f"{near_row.cable_end}{near_row.connector}"
+                self._draw_branch_label(dwg, (trunk_cx + cx) / 2, (trunk_y + y) / 2, connector_label, cable_color)
 
     def _draw_cable_label(self, dwg, cx, y, bar_h, cable, near_end=None, far_end=None):
         """Draw a cable's side label — bold name, muted detail lines, then the status badge — as a
@@ -1240,7 +1295,8 @@ class CableTraceSVG:
         """Descriptors `(text, font_size, font_weight, fill, url)` for the trace-end footer.
 
         For a branched (breakout) trace, a single neutral aggregate line — there is no one end state
-        to report, and each lane's outcome is already shown in its own column. For a split path
+        to report, and each lane's outcome is already shown in its own column — unless every branch
+        reaches the same destination, which is summarized like any other completed trace. For a split path
         (`CablePath.is_split`): a "Path split!" heading and the selectable next-hop nodes to continue
         through. Otherwise a completion summary with the total segment count and linear length (when
         available), mirroring the legacy `cable_trace.html` footer. Centralizing the content here
@@ -1250,8 +1306,10 @@ class CableTraceSVG:
         lines = []
 
         # A branched trace's `cable_path`/`traced_path` only describe the first lane, so a single
-        # completion/split/totals summary would misrepresent the other branches.
-        if len(self.fanout_paths) > 1:
+        # completion/split/totals summary would misrepresent the other branches, unless they all
+        # rejoin at one destination.
+        destinations = [leg["cable_path"].destination if leg["cable_path"] else None for leg in self.fanout_paths]
+        if len(destinations) > 1 and not all(self._same_termination(dest, destinations[0]) for dest in destinations):
             return [(f"Breakout fan-out — {len(self.fanout_paths)} branches", constants.FONT_SIZE, "bold", None, None)]
 
         # A split path forks into multiple onward segments the user must choose between. A
@@ -1283,8 +1341,12 @@ class CableTraceSVG:
                 None,
             )
         )
-        lines.append((f"Total segments: {len(self.traced_path)}", constants.FONT_SIZE_SM, "normal", None, None))
-        total_length = cable_path.get_total_length() if cable_path is not None else None
+        # Rejoining branches may still differ in segments or length; only report a total they all share.
+        segment_counts = {leg["segment_count"] for leg in self.fanout_paths}
+        total_segments = segment_counts.pop() if len(segment_counts) == 1 else "N/A"
+        lines.append((f"Total segments: {total_segments}", constants.FONT_SIZE_SM, "normal", None, None))
+        lengths = {leg["cable_path"].get_total_length() for leg in self.fanout_paths}
+        total_length = lengths.pop() if len(lengths) == 1 else None
         if total_length:
             length_text = (
                 f"Total length: {self._format_length(total_length)} Meters"
