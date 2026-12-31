@@ -1,0 +1,1 @@
+Added Playwright tests to check that the header checkbox on a list view selects only the rows on the current page for bulk edit and bulk delete.
